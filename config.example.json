@@ -1,0 +1,40 @@
+{
+  "_comment": "复制成 config.json 再改；所有路径都用绝对路径",
+
+  "adb": {
+    "path": "E:\\MuMu Player 12-1\\shell\\adb.exe",
+    "serial": "127.0.0.1:16384"
+  },
+
+  "umaai": {
+    "dir": "F:\\UmaAiUAF",
+    "exe": "UmaAi.exe",
+    "calc_timeout_sec": 180
+  },
+
+  "source": "ocr",
+  "_source_comment": "ocr = 截图识别（默认，零风险）；packet = 抓包（需 root，未实现）",
+
+  "packet": {
+    "ws_url": "ws://127.0.0.1:4693"
+  },
+
+  "policy": {
+    "confirm_each_turn": true,
+    "race_loss_threshold": 150,
+    "rest_when_vital_below": 30,
+    "vital_bar_resync_every": 3,
+    "use_consult_when_gain_above": 50,
+    "refill_vital_below": 20,
+    "refill_prefer": "item",
+    "max_runs": 1
+  },
+
+  "paths": {
+    "card_db": "F:\\UmaAiUAF\\db\\cardDB.json",
+    "uma_db": "F:\\UmaAiUAF\\db\\umaDB.json",
+    "events": "F:\\UmaAuto\\data\\events.json",
+    "skills": "F:\\UmaAuto\\data\\skills.json",
+    "runtime": "F:\\UmaAuto\\runtime"
+  }
+}
