@@ -167,6 +167,9 @@ def main(argv: list[str] | None = None) -> int:
                 state = read_screen(shot, state)
                 if args.uaf or args.panel:
                     state = apply_uaf(state, shot, adb, args.panel)
+                saved = glyphs.capture_remaining(shot, state.get("turn"))
+                if saved.exists():
+                    print(f"[glyph] 存了一张「剩餘」样本：{saved.name}")
                 v = stats.vital(shot)
                 if v["ok"]:
                     mx = int(state.get("maxVital") or 100)

@@ -133,3 +133,26 @@ def read_number(
     if not digits:
         return {"value": None, "digits": [], "ok": False, "detail": detail}
     return {"value": int("".join(map(str, digits))), "digits": digits, "ok": True, "detail": detail}
+
+
+# ---------------------------------------------------------------- 顺手存样本
+
+REMAIN_CROP = (20, 45, 150, 155)   # 左上「剩餘 N 回合」整块（含标签，方便以后量）
+CAPTURE_DIR = Path(r"F:\UmaAuto\runtime\glyphs_capture")
+
+
+def capture_remaining(shot: str | Path, turn: int | None) -> Path:
+    """把「剩餘 N 回合」那块裁下来存一份，留着以后做模板。
+
+    单独一个数字读不准，就先攒样本：每见一个新回合存一张，文件名带回合数，
+    以后用 `read_number(..., mode="warm")` 反查哪张对应哪个数，直接把字形抠出来当模板。
+    """
+    from PIL import Image
+
+    CAPTURE_DIR.mkdir(parents=True, exist_ok=True)
+    tag = f"turn{turn:02d}" if isinstance(turn, int) else "turnNN"
+    dst = CAPTURE_DIR / f"remaining_{tag}.png"
+    if dst.exists():
+        return dst
+    Image.open(shot).convert("RGB").crop(REMAIN_CROP).save(dst)
+    return dst
