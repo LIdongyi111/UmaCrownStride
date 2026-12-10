@@ -2,3 +2,4 @@
 *.pyc
 runtime/
 config.json
+data/card_index.npz
