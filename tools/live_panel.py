@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import consult, uaf, vision
+from app.core import consult, stats, uaf, vision
 from app.core.adb import Adb, AdbConfig
 from app.core.ocr import numbers_in
 from app.core.umaai import STATE as UMA_STATE
@@ -167,6 +167,12 @@ def main(argv: list[str] | None = None) -> int:
                 state = read_screen(shot, state)
                 if args.uaf or args.panel:
                     state = apply_uaf(state, shot, adb, args.panel)
+                v = stats.vital(shot)
+                if v["ok"]:
+                    state["vital"] = v["value"]
+                    state["maxVital"] = v["max"]
+                else:
+                    print("[warn] 体力条没量出来，沿用旧值")
                 state["uaf_xiangtanRemain"] = consult.remaining()  # 记账法，不走 OCR
             STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
