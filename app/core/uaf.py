@@ -247,3 +247,29 @@ def describe(shot: str | Path) -> str:
     bits = [f"{TILE_NAME[i]}:{COLOR_CN.get(c, '?') if c else '?'}" for i, c in enumerate(colors)]
     head = f"选中 {TILE_NAME[sel] if sel is not None else '?'}（{COLOR_CN.get(colors[sel], '?') if sel is not None else '?'}）"
     return head + "  " + " ".join(bits)
+
+
+# ---------------------------------------------------------------- 界面判定（多证据投票）
+
+def training_screen_evidence(shot: str | Path) -> dict:
+    """训练界面 vs 育成主界面：四条证据里满足几条。
+
+    为什么要多证据：主界面**也有**属性行和左侧类別面板，只看数字会把主界面当训练界面
+    （2026-12-11 踩过：在主界面按训练格坐标点，点开了「商量」弹窗）。
+    训练界面独有的是：① y185~235 那条「球類/搏鬥/自由 + 設施名」横幅，
+    ② 底部 5 个训练格（点得到分类徽章），③「確定/連結」角标一带的 tile_row 模板分。
+    主界面只有属性行和类別面板。
+    """
+    from app.core import vision
+    from app.core.ocr import numbers_in
+
+    ev = {}
+    ev["banner"] = read_selected_color(shot) is not None
+    colors = read_tile_colors(shot, None)
+    ev["tiles"] = sum(1 for c in colors if c) >= 4
+    sc = vision.scores(vision.load(shot))
+    ev["tile_row"] = sc["tile_row"] >= 0.28
+    ev["stats"] = len(numbers_in(shot, (55, 846, 665, 884), scale=2)) >= 5
+    ev["count"] = sum(1 for k, v in ev.items() if k != "count" and v)
+    ev["is_training"] = ev["banner"] and ev["count"] >= 3
+    return ev

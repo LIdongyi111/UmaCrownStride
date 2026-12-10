@@ -61,10 +61,9 @@ def main(argv: list[str] | None = None) -> int:
     # ⚠️ 主界面也有属性行和类別面板，光看数字会把主界面当训练界面（2026-12-11 踩过：
     #    在主界面按格子坐标点下去，点开了「商量」弹窗）。训练界面独有的硬证据是
     #    y≈185~235 那条「球類/搏鬥/自由 + 設施名」横幅——主界面那个位置是天空/类別面板。
-    from app.core.ocr import numbers_in
-    sc = vision.scores(vision.load(entry))
-    if uaf.read_selected_color(entry) is None or len(numbers_in(entry, (55, 846, 665, 884), scale=2)) < 5:
-        print(f"不在训练界面（没有训练横幅 / 属性行不全，confirm_badge={sc['confirm_badge']}）")
+    ev = uaf.training_screen_evidence(entry)
+    if not ev["is_training"]:
+        print(f"不在训练界面，一下都不点：{ev}")
         return 1
 
     selected = uaf.selected_tile(entry)
