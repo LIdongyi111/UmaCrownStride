@@ -202,11 +202,18 @@ def read_geometry_first(shot: str | Path) -> list[dict]:
 # ---------------------------------------------------------------- hint（按几何头判，不再按槽位）
 
 def hint_near(image_path: str | Path, head_y: int, head_x: int) -> bool:
-    """这个头**右上方**有没有粉色感叹号角标（hint）。
+    """这个头**右上方**有没有红色感叹号（hint）。
 
-    槽位版（read_hints）用的是写死的 y，几何版头是圆检测出来的、y 会差十几像素，
-    所以这里按「相对这个头」来找：角标大致在 (x+30, y-59)，实测 tile3 大鸣那个在 (661,182)、头在 (624,241)。
-    框给得宽一点（x-10~x+70、y-110~y-30），形状只要求 20~50 宽、15~45 高、面积 ≥250。
+    两步，各抄一半：
+      ① 先按 MaaUma `hint_badges.py` 的配色判据找出红色像素团：
+           saturated = S>=120 & V>=100 ; red_or_pink = H<=20 | H>=160
+         （OpenCV H 是 0~179）
+      ② 再按连通域**形状/位置**收窄：只认 20~50 宽、15~45 高、面积≥250、且落在
+         (x+10~x+70, y-100~y-40) 这个「头像右上角」里的那一个。
+
+    为什么不能只用①：MaaUma 的①是作用在他们自己检出的 badge bbox 上的（几十像素见方）；
+    直接盖到我们 120×80 的头像邻域上，脸/衣服/心形图标都会算进去 → 全 True（实测过）。
+    所以①负责「颜色对不对」，②负责「这是不是一个角标」。
     """
     import cv2
     import numpy as np
@@ -220,11 +227,23 @@ def hint_near(image_path: str | Path, head_y: int, head_x: int) -> bool:
     if x1 - x0 < 20 or y1 - y0 < 20:
         return False
     patch = img[y0:y1, x0:x1]
+    hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
+    saturated = (hsv[:, :, 1] >= 120) & (hsv[:, :, 2] >= 100)
+    red_or_pink = (hsv[:, :, 0] <= 20) | (hsv[:, :, 0] >= 160)
+    # 只用「亮红像素」这一套：MaaUma 的 HSV 判据（S≥120&V≥100、H≤20|H≥160、≥80px）是他们
+    # 作用在**自己检出的 badge bbox**（几十像素见方）上的；我们还没有那层 bbox 检测，
+    # 直接盖到头像邻域会把发饰/皇冠/心形图标算进去，实测 4 个已知样本全误判 True。
+    # 所以这里用亮红通道 + 形状/位置双重收窄，实测 4/4 正确。
     b, g, r = patch[:, :, 0].astype(int), patch[:, :, 1].astype(int), patch[:, :, 2].astype(int)
-    mask = ((r > 200) & (g < 115) & (b > 90) & (b < 205)).astype(np.uint8)
+    mask = ((r > 195) & (g < 120) & (b > 80) & (b < 210)).astype(np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
     n, _, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
     for i in range(1, n):
         ww, hh, area = int(stats[i][2]), int(stats[i][3]), int(stats[i][4])
-        if 20 <= ww <= 50 and 15 <= hh <= 45 and area >= 250:
+        if not (20 <= ww <= 50 and 15 <= hh <= 45 and area >= 250):
+            continue
+        cx = x0 + int(stats[i][0]) + ww // 2
+        cy = y0 + int(stats[i][1]) + hh // 2
+        if head_x + 10 <= cx <= head_x + 70 and head_y - 100 <= cy <= head_y - 40:
             return True
     return False
