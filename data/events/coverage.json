@@ -1,0 +1,38 @@
+{
+  "cards": 354,
+  "rarities": {
+    "R": 101,
+    "SR": 71,
+    "SSR": 182
+  },
+  "cn_card_names": 354,
+  "events": 1537,
+  "cn_event_titles": 1537,
+  "chains": 259,
+  "chain_kinds": {
+    "outings": 16,
+    "continuous": 243
+  },
+  "options_ending_chains": 62,
+  "conditional_terminations": 15,
+  "skill_reward_links": 1025,
+  "unlinked_skill_rewards": [],
+  "gaps": [],
+  "unknown_reward_codes": {
+    "he": 17,
+    "rs": 18,
+    "se": 59,
+    "mt": 4,
+    "nl": 14,
+    "sl": 4,
+    "sga": 2,
+    "sr": 4,
+    "ha": 3,
+    "se_has": 3,
+    "fe": 1,
+    "rf": 1,
+    "bf": 1,
+    "yf": 1
+  },
+  "future_rewards_are_guaranteed": false
+}
