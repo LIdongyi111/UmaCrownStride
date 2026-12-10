@@ -1,0 +1,120 @@
+"""站位采集：遍历 5 个训练格 → 每格认人头 → 拼 personDistribution 写进状态。
+
+为什么必须遍历：人头只显示「当前选中」那个训练。旧会话实测过，点 1/2/3/4 格、跳过挂着
+「確定」的那格，不会触发训练，所以遍历是安全的。
+
+顺带在每次选中时读左侧「類別」的 +N 徽章 → 该训练当前的颜色（比按格子坐标取样稳，
+因为换选中格时整排格子会挪位置）。
+
+用法：
+    python tools/read_placement.py            # 真机跑一遍
+    python tools/read_placement.py --dry      # 只看结果，不写 state
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.core import cards, heads, uaf, vision
+from app.core.adb import Adb, AdbConfig
+
+ROOT = Path(r"F:\UmaAuto")
+IMG = ROOT / "runtime" / "img"
+STATE_FILE = ROOT / "runtime" / "state.json"
+DECK_JSON = ROOT / "runtime" / "deck.json"
+TILE_TAP_Y = 1085
+SETTLE = 1.8
+
+
+def deck_chara_map() -> dict[int, int]:
+    """charaId → persons 下标（persons 前 6 个按卡组顺序排，见 tools/read_deck.py）。"""
+    if not DECK_JSON.exists():
+        raise SystemExit("还没有 runtime/deck.json，先跑 tools/read_deck.py")
+    deck = json.loads(DECK_JSON.read_text(encoding="utf-8"))["cardIds"]
+    db = cards.card_db()
+    return {db[cid]["charaId"]: i for i, cid in enumerate(deck) if cid}
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry", action="store_true", help="只打印，不写 state")
+    args = ap.parse_args(argv)
+
+    adb = Adb(AdbConfig())
+    entry = IMG / "place_selected.png"
+    adb.screenshot(entry)
+    if vision.classify(vision.load(entry)) != "training":
+        print("不在训练界面")
+        return 1
+
+    selected = uaf.selected_tile(entry)
+    print(f"入口选中第 {selected + 1 if selected is not None else '?'} 格")
+
+    shots: dict[int, Path] = {selected: entry} if selected is not None else {}
+    for i in [i for i in range(5) if i != selected]:
+        x = (uaf.TILE_X[i][0] + uaf.TILE_X[i][1]) // 2
+        adb.tap(x, TILE_TAP_Y, settle=SETTLE)
+        shots[i] = IMG / f"tile{i}.png"
+        adb.screenshot(shots[i])
+    if selected is not None:
+        x = (uaf.TILE_X[selected][0] + uaf.TILE_X[selected][1]) // 2
+        adb.tap(x, TILE_TAP_Y, settle=SETTLE)
+        print(f"已点回第 {selected + 1} 格")
+
+    chara2person = deck_chara_map()
+    entry_colors = uaf.read_tile_colors(entry, selected)  # 兜底：入口截图按徽章/底色读一遍
+    colors: list[str | None] = [None] * 5
+    distribution: list[list[int]] = []
+    unknown: list[str] = []
+
+    for i in range(5):
+        shot = shots.get(i)
+        if shot is None:
+            distribution.append([])
+            continue
+        color = uaf.boosted_color(shot)
+        if color is None:
+            color = entry_colors[i]  # +N 徽章没读到就退回入口截图的读法
+        colors[i] = color
+        got = [r for r in heads.read(shot) if r["ok"]]
+        persons = [chara2person[r["chara_id"]] for r in got if r["chara_id"] in chara2person]
+        others = [r for r in got if r["chara_id"] not in chara2person]
+        distribution.append(persons)
+        line = f"  {uaf.TILE_NAME[i]}({uaf.COLOR_CN.get(color, '?') if color else '?'}) 人头 {len(got)}: "
+        line += " ".join(f"人{p}" for p in persons) or "-"
+        if others:
+            line += "  | 未识别: " + " ".join(f"{r['chara_id']}({r['score']})" for r in others)
+            unknown.extend(f"{uaf.TILE_NAME[i]}:{r['chara_id']}" for r in others)
+        print(line)
+
+    if any(c is None for c in colors):
+        print(f"[warn] 有训练颜色没读出来：{colors}（保持原值）")
+    else:
+        idx = [uaf.COLORS.index(c) + 1 for c in colors]
+        print(f"→ uaf_trainingColor = {idx}")
+
+    if unknown:
+        print(f"[warn] 有 {len(unknown)} 个人头认不出来（可能是记者/理事长，或没抓到头像的马娘）：{unknown}")
+
+    print(f"→ personDistribution = {distribution}")
+
+    if args.dry:
+        return 0
+
+    state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    if all(colors):
+        state["uaf_trainingColor"] = [uaf.COLORS.index(c) + 1 for c in colors]
+    padded = [row + [-1] * (5 - len(row)) for row in distribution]
+    state["personDistribution"] = [row[:5] for row in padded]
+    STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"已写 {STATE_FILE}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

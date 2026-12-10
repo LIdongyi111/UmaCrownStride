@@ -95,20 +95,29 @@ def _fractions(patch) -> dict[str, float]:
     }
 
 
-def read_boosted_color(shot: str | Path) -> str | None:
-    """左侧「類別」里带 +N 徽章的那一行 = 当前选中训练所属颜色。"""
+def boosted_color(shot: str | Path, min_margin: float = 0.015) -> str | None:
+    """左侧「類別」里带 +N 徽章的那一行 = 当前选中训练所属颜色。
+
+    三行的橙色像素占比天然不同（黄行底板本来就偏橙），所以不用固定阈值，改成「谁最高」，
+    但最高与次高差不够就返回 None（说明这三行都没徽章，别硬猜）。
+    实测：速黄 0.217/0.108、耐红 0.142/0.033、力蓝 0.29/0.167、根蓝 0.129/0.020、智蓝 0.129/0.020。
+    """
     import numpy as np
     from PIL import Image
 
     im = np.asarray(Image.open(shot).convert("RGB")).astype(int)
-    best, best_frac = None, 0.0
+    frac: dict[str, float] = {}
     for name, y in BOOST_BOX_Y.items():
         patch = im[y : y + 40, BOOST_BOX_X[0] : BOOST_BOX_X[1]]
         r, g, b = patch[:, :, 0], patch[:, :, 1], patch[:, :, 2]
-        frac = float(((r > 195) & (g > 85) & (g < 185) & (b < 130)).mean())
-        if frac > best_frac:
-            best, best_frac = name, frac
-    return best if best_frac > 0.13 else None
+        frac[name] = float(((r > 195) & (g > 85) & (g < 185) & (b < 130)).mean())
+    order = sorted(frac, key=lambda k: frac[k], reverse=True)
+    return order[0] if frac[order[0]] - frac[order[1]] >= min_margin else None
+
+
+def read_boosted_color(shot: str | Path) -> str | None:
+    """兼容旧名字。"""
+    return boosted_color(shot)
 
 
 def read_tile_colors(shot: str | Path, selected: int | None = None) -> list[str | None]:
