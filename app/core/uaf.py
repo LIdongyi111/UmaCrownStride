@@ -193,6 +193,50 @@ def selected_tile(shot_path: str | Path) -> int | None:
     return None
 
 
+def find_consult_badge(shot: str | Path) -> dict:
+    """找「商量」牌子右上角那个粉色数字角标，并把白字抠出来。
+
+    返回 {"rect": (x,y,w,h), "glyph": 0/1 掩码 ndarray 或 None}；找不到 rect=None。
+
+    现状（2026-12-11）：**角标能稳定定位、白字能干净抠出来，但还没有「认数字」的可靠办法**——
+    Windows OCR 对这种 11×16 的白字死活不出数；`data/digit_templates` 那 72 张是 40×50 的
+    增益数字，二值化后是大块实心，拿来做 IoU 比对上会全部撞在一起（5/8/9 分不开）。
+    要真正读出来，需要 1/2/3 三档各一张真实角标样本做模板。
+    """
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    im = np.asarray(Image.open(shot).convert("RGB")).astype(int)
+    region = im[620:820, 20:260]
+    r, g, b = region[:, :, 0], region[:, :, 1], region[:, :, 2]
+    pink = ((r > 190) & (g < 130) & (b > 80) & (b < 200)).astype(np.uint8)
+    n, lab, stats, cent = cv2.connectedComponentsWithStats(pink, 8)
+    cands = [
+        (stats[i][0] + 20, stats[i][1] + 620, stats[i][2], stats[i][3], stats[i][4])
+        for i in range(1, n)
+        if 20 <= stats[i][2] <= 45 and 20 <= stats[i][3] <= 45 and stats[i][4] >= 250
+    ]
+    if not cands:
+        return {"rect": None, "glyph": None}
+    x, y, w, h, _ = max(cands, key=lambda t: t[4])
+    patch = im[y : y + h, x : x + w].astype(np.uint8)
+    white = ((patch[:, :, 0] > 200) & (patch[:, :, 1] > 200) & (patch[:, :, 2] > 200)).astype(np.uint8)
+    white = cv2.morphologyEx(white, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+    nn, ll, ss, cc = cv2.connectedComponentsWithStats(white, 8)
+    best = None
+    for i in range(1, nn):
+        cx, cy = cc[i]
+        if ss[i][4] >= 25 and ((cx - w / 2) ** 2 + (cy - h / 2) ** 2) ** 0.5 < 10:
+            if best is None or ss[i][4] > best[0]:
+                best = (ss[i][4], i, ss[i])
+    glyph = None
+    if best:
+        _, i, st = best
+        glyph = (ll == i).astype(np.uint8)[st[1] : st[1] + st[3], st[0] : st[0] + st[2]]
+    return {"rect": (int(x), int(y), int(w), int(h)), "glyph": glyph}
+
+
 # ---------------------------------------------------------------- 一览
 
 
