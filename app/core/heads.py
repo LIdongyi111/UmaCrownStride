@@ -197,3 +197,34 @@ def read_geometry_first(shot: str | Path) -> list[dict]:
                     "chara_id": int(top[1]) if ok else None, "guess": int(top[1]) if top[1] else None,
                     "score": round(top[0], 3), "margin": round(top[0] - second, 3), "ok": ok})
     return out
+
+
+# ---------------------------------------------------------------- hint（按几何头判，不再按槽位）
+
+def hint_near(image_path: str | Path, head_y: int, head_x: int) -> bool:
+    """这个头**右上方**有没有粉色感叹号角标（hint）。
+
+    槽位版（read_hints）用的是写死的 y，几何版头是圆检测出来的、y 会差十几像素，
+    所以这里按「相对这个头」来找：角标大致在 (x+30, y-59)，实测 tile3 大鸣那个在 (661,182)、头在 (624,241)。
+    框给得宽一点（x-10~x+70、y-110~y-30），形状只要求 20~50 宽、15~45 高、面积 ≥250。
+    """
+    import cv2
+    import numpy as np
+
+    img = _imread(Path(image_path))
+    if img is None:
+        return False
+    h, w = img.shape[:2]
+    x0, x1 = max(0, head_x - 10), min(w, head_x + 70)
+    y0, y1 = max(0, head_y - 110), min(h, head_y - 30)
+    if x1 - x0 < 20 or y1 - y0 < 20:
+        return False
+    patch = img[y0:y1, x0:x1]
+    b, g, r = patch[:, :, 0].astype(int), patch[:, :, 1].astype(int), patch[:, :, 2].astype(int)
+    mask = ((r > 200) & (g < 115) & (b > 90) & (b < 205)).astype(np.uint8)
+    n, _, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
+    for i in range(1, n):
+        ww, hh, area = int(stats[i][2]), int(stats[i][3]), int(stats[i][4])
+        if 20 <= ww <= 50 and 15 <= hh <= 45 and area >= 250:
+            return True
+    return False
