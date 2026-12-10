@@ -135,3 +135,65 @@ def read_hints(shot: str | Path) -> list[int]:
                 out.append(slot)
                 break
     return out
+
+
+# ---------------------------------------------------------------- 几何优先（抄 MaaUma 的第 1/3 层思路）
+
+def _bars(img: np.ndarray) -> list[int]:
+    """找出右侧竖排所有「羁绊条」所在的 y（条子上边界的 y）。
+
+    MaaUma 的第一层是「先测几何、再认身份」——他们用圆检测，我们用羁绊条当几何锚点：
+    每个头像**下方必有一条羁绊条**（48px 宽、9px 高、上下两道纯灰暗线），
+    比圆检测稳得多（头像本身跟背景容易糊在一起）。
+    """
+    from app.core import bond
+
+    rows: list[int] = []
+    for y in range(160, min(img.shape[0], 800)):
+        row = img[y, 590:700]
+        mask = [bond._near(px, bond.BORDER_TOP, 14) for px in row]
+        if bond._longest_run(mask) >= 55:
+            if not rows or y - rows[-1] > 4:
+                rows.append(y)
+    return rows
+
+
+def read_geometry_first(shot: str | Path) -> list[dict]:
+    """几何优先版：羁绊条定位 → 每个条子上方开窗认身份 → 认不出标 None（不丢人）。
+
+    ⚠️ 还没接进 read_placement：`_bars` 目前会误命中其它横向深灰线（属性和分隔线），
+    一格里能找出 6 条「条子」。要收紧成「宽≈48px、下方 6px 必须是空槽灰(109,108,117)或青(42,192,255)」，
+    再加「相邻条子间距≈105」的约束。
+    """
+    import numpy as np
+
+    img = _imread(Path(shot))
+    if img is None:
+        return []
+    if img.shape[:2] != (1280, 720):
+        cv2.resize(img, (720, 1280), interpolation=cv2.INTER_AREA)
+    bars = _bars(img)
+    if not bars:
+        return read(shot)  # 备份：退回固定槽位
+    ids = sorted(p.stem for p in PORTRAITS.glob("*.png"))
+    out: list[dict] = []
+    for slot, bar_y in enumerate(bars):
+        cy = bar_y - 16  # 羁绊条上边界往上 16px ≈ 头像中心
+        region = img[max(0, cy - 45) : cy + 40, 555:705]
+        scored: list[tuple[float, str]] = []
+        for cid in ids:
+            best = 0.0
+            for tpl in templates(cid):
+                if region.shape[0] < tpl.shape[0] or region.shape[1] < tpl.shape[1]:
+                    continue
+                best = max(best, float(cv2.matchTemplate(region, tpl, cv2.TM_CCOEFF_NORMED).max()))
+            if best > 0:
+                scored.append((best, cid))
+        scored.sort(reverse=True)
+        top = scored[0] if scored else (0.0, "")
+        second = scored[1][0] if len(scored) > 1 else 0.0
+        ok = top[0] >= THRESHOLD and (top[0] - second) >= MARGIN
+        out.append({"slot": slot, "y": cy, "bar_y": bar_y,
+                    "chara_id": int(top[1]) if ok else None, "guess": int(top[1]) if top[1] else None,
+                    "score": round(top[0], 3), "margin": round(top[0] - second, 3), "ok": ok})
+    return out
