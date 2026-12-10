@@ -169,10 +169,13 @@ def main(argv: list[str] | None = None) -> int:
                     state = apply_uaf(state, shot, adb, args.panel)
                 v = stats.vital(shot)
                 if v["ok"]:
-                    state["vital"] = v["value"]
-                    state["maxVital"] = v["max"]
+                    mx = int(state.get("maxVital") or 100)
+                    state["maxVital"] = mx
+                    state["vital"] = int(round(v["value"] * mx / 100))
+                    print(f"[vital] 现在 {v['value']}% · 训练后 {v['after']}% "
+                          f"(normal={v['normal']} cost={v['cost']} recov={v['recovery']})")
                 else:
-                    print("[warn] 体力条没量出来，沿用旧值")
+                    print(f"[warn] 体力条没量出来（{v.get('why')}），沿用旧值")
                 state["uaf_xiangtanRemain"] = consult.remaining()  # 记账法，不走 OCR
             STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 

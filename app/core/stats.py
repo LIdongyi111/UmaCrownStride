@@ -15,39 +15,65 @@ from pathlib import Path
 
 import numpy as np
 
-BAR_BOX = (230, 148, 505, 178)  # 体力条：左, 上, 右, 下
+BAR_ROI = (228, 158, 578, 166)  # 抄 MaaUma larc_vitality_preview._ROI：条子中间那一条带
 REMAIN_BOX = (30, 45, 130, 140)  # 左上「剩餘 N 回合」的大数字区
 
 
-def _dark_brown(px: np.ndarray) -> bool:
-    r, g, b = int(px[0]), int(px[1]), int(px[2])
-    return r < 130 and g < 100 and b < 80 and r >= g >= b
+def _runs(labels):
+    import numpy as np
 
-
-def _vivid(px: np.ndarray) -> bool:
-    return int(px.max()) >= 150 and (int(px.max()) - int(px.min())) >= 40
+    edges = np.r_[0, np.flatnonzero(labels[1:] != labels[:-1]) + 1, len(labels)]
+    return [(int(a), int(b), int(labels[a])) for a, b in zip(edges[:-1], edges[1:])]
 
 
 def vital(shot: str | Path) -> dict:
-    """返回 {"value": 0~100, "max": 100, "ok": bool, "row": y}。
+    """体力条：抄 MaaUma `pacer/backend/core/auto_trainer/larc_vitality_preview.py`。
 
-    取条子中间那一行，逐列算亮度：>120 算「有体力」（彩虹段），≤110 算「空」（深褐段）。
-    条子左右各内缩 6px 避开圆角白边。
+    关键认识（之前我读错就是漏了这条）：条子分三段——
+      · 亮色彩虹 = 现在真正剩下的体力（normal）
+      · **深褐 = 这次训练要扣掉的量**（cost），它还属于「现在」，不是空的
+      · 淡色 = 训练会回复的量（recovery，只有智训练才有）
+    所以「当前体力」= (normal + cost) / 条宽，「训练后」= normal / 条宽。全部按 HSV 分类：
+      empty  S<35  & 95<=V<=140
+      normal S>=150 & V>=205
+      cost   S>=100 & 85<=V<=185
+      recov  30<=S<150 & V>=225
     """
+    import cv2
+    import numpy as np
     from PIL import Image
 
-    im = np.asarray(Image.open(shot).convert("RGB")).astype(int)
-    x0, y0, x1, y1 = BAR_BOX
-    y = (y0 + y1) // 2  # 取条子正中间那一行；别扫全框，否则会选中亮成一片的上下白边
-    if y >= im.shape[0]:
-        return {"value": None, "max": None, "ok": False, "row": None}
-    v = im[y, x0 + 6 : x1 - 6].mean(axis=1)
-    width = len(v)
-    bright = int((v > 120).sum())
-    dark = int((v < 110).sum())
-    if dark == 0 and bright < width * 0.5:  # 一片糊、既没亮也没褐 → 不是血条
-        return {"value": None, "max": None, "ok": False, "row": y}
-    return {"value": int(round(bright / width * 100)), "max": 100, "ok": True, "row": y}
+    rgb = np.asarray(Image.open(shot).convert("RGB"))
+    if rgb.shape[:2] != (1280, 720):
+        return {"value": None, "after": None, "ok": False, "why": "not_720x1280"}
+    bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    x1, y1, x2, y2 = BAR_ROI
+    crop = bgr[y1:y2, x1:x2]
+    profile = np.median(crop, axis=0).astype(np.uint8)
+    hsv = cv2.cvtColor(profile[None], cv2.COLOR_BGR2HSV)[0]
+    sat, val = hsv[:, 1], hsv[:, 2]
+    labels = np.zeros(len(profile), dtype=np.uint8)
+    labels[(sat < 35) & (val >= 95) & (val <= 140)] = 1
+    labels[(sat >= 150) & (val >= 205)] = 2
+    labels[(sat >= 100) & (val >= 85) & (val <= 185)] = 3
+    labels[(sat >= 30) & (sat < 150) & (val >= 225)] = 4
+
+    end = next((a for a, b, kind in _runs(labels) if kind == 0 and b - a >= 3), None)
+    if end is None or not 265 <= end <= 340:
+        return {"value": None, "after": None, "ok": False, "why": f"bar_geometry_unrecognized(end={end})"}
+    body = labels[:end].copy()
+    for a, b, kind in _runs(body):
+        if kind == 0:
+            body[a:b] = body[a - 1] if a else body[b]
+    normal = int(np.count_nonzero(body == 2))
+    cost = int(np.count_nonzero(body == 3))
+    recovery = int(np.count_nonzero(body == 4))
+    if normal + cost + recovery == 0:
+        return {"value": None, "after": None, "ok": False, "why": "no_segments"}
+    now = round(100 * (normal + cost) / end, 1)
+    after = round(100 * normal / end, 1)
+    return {"value": now, "after": after, "ok": True, "why": "",
+            "normal": normal, "cost": cost, "recovery": recovery, "width": int(end)}
 
 
 def remaining_turns(shot: str | Path) -> int | None:
