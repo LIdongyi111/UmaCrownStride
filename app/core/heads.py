@@ -28,7 +28,7 @@ HEAD_BOX = (75, 60)  # 相对候选点：左右 ±75，上 -60，下 +45
 SCALES = (0.40, 0.45, 0.50, 0.55, 0.60)
 FACE = (slice(65, 185), slice(55, 200))
 THRESHOLD = 0.62
-MARGIN = 0.10
+MARGIN = 0.08  # 0.10 会把黄金巨匠(0.654/0.099)挤掉；空槽位分都 ≤0.61，靠 THRESHOLD 就挡住
 
 
 def _imread(path: Path) -> np.ndarray | None:
