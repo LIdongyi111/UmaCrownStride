@@ -86,7 +86,6 @@ HOUGH_PARAM2 = (18, 20, 22, 24)  # param2 扫描：单一阈值在 4 张不同�
 # ---------------------------------------------------------------- 判据阈值
 RING_WHITE_MIN = 0.55  # 白环覆盖率下限（真头实测 0.61~0.93；栏杆/“+2+9”UI ≤0.50）
 BAR_GAUGE_MIN = 0.30  # 羁绊条像不像（真头 0.42~0.94；“良好”气泡 ≤0.19；纯背景 0.00）
-INTERIOR_STD_MIN = 25.0  # 圆内亮度标准差（真头 40~78；天空/白墙 0~22）
 CLUSTER_RATIO = 0.50  # 同一个圆被检出多次时的合并距离 = 0.50*P0
 COLUMN_RATIO = 0.30  # 头像列容忍宽度 = 0.30W（远处别的圆形控件不在这一列）
 LATTICE_TOL_RATIO = 0.25  # 槽位节距容忍 = 0.25*P0
@@ -244,34 +243,6 @@ def _bond_bar_score(hsv: np.ndarray, cx: float, cy: float, r: float) -> float:
     return best
 
 
-def _interior_std(gray: np.ndarray, cx: float, cy: float, r: float) -> float:
-    """圆内（0.7r 内切圆）的亮度标准差。
-
-    用途：把「圆里是一片平坦天空/白墙」的假圆筛掉（真头是脸，std 40~78；
-    栏杆后面的天空 std 5~22）。这一条是自写的——MaaUma 的 `_portrait_visual_evidence`
-    用的是「肤色占比 ≥0.18」的判据，我们实测在深色皮肤/侧脸上会掉到 0.19，
-    而亮度标准差在 5 张图上都能把纯背景和脸分开。
-    注意**不要**反过来用「环内近白像素占比」当判据：tile2 的 1115（白毛白背景）实测
-    环内近白占比 0.78，比「類別詳情」白色胶囊还高，正判会直接筛掉真头。
-    """
-    h, w = gray.shape[:2]
-    ri = int(round(0.70 * r))
-    if ri < 4:
-        return 0.0
-    x1, x2 = max(0, int(round(cx)) - ri), min(w, int(round(cx)) + ri + 1)
-    y1, y2 = max(0, int(round(cy)) - ri), min(h, int(round(cy)) + ri + 1)
-    if x2 - x1 < 4 or y2 - y1 < 4:
-        return 0.0
-    yy, xx = np.ogrid[y1 - int(round(cy)) : y2 - int(round(cy)), x1 - int(round(cx)) : x2 - int(round(cx))]
-    mask = yy * yy + xx * xx <= ri * ri
-    if not bool(mask.any()):
-        return 0.0
-    return float(gray[y1:y2, x1:x2][mask].std())
-
-
-# ---------------------------------------------------------------- 2) 过滤 + 对位
-
-
 def _detect_slots(frame: np.ndarray) -> list[dict]:
     """几何层 + 过滤层：返回「有几个头、圆心/半径在哪」（不含身份）。"""
     height, width = frame.shape[:2]
@@ -287,6 +258,10 @@ def _detect_slots(frame: np.ndarray) -> list[dict]:
     white = (hsv[:, :, 1] < 60) & (hsv[:, :, 2] > 180)
 
     # 2.1 候选 + 逐项验证 -------------------------------------------------
+    # 只留两道门：白环（这是一颗圆头像）+ 正下方的羁绊条（这是一颗**支援卡**头像）。
+    # 故意不加「圆内方差 ≥25」那类真假判据：实测它在本项目所有训练页截图上一票都不投
+    # （去掉后 20+ 张截图结果完全一致），却会在脸糊掉/平涂时把真头一起筛掉——
+    # 正是本模块要避免的「丢头」。
     cands: list[dict] = []
     for cx, cy, r in _hough_circles(gray):
         if not (HOUGH_R_MIN * roi_w * 0.9 <= r <= HOUGH_R_MAX * roi_w * 1.1):
@@ -297,9 +272,6 @@ def _detect_slots(frame: np.ndarray) -> list[dict]:
         bar = _bond_bar_score(hsv, bx, by, br)
         if bar < BAR_GAUGE_MIN:
             continue
-        std = _interior_std(gray, bx, by, br)
-        if std < INTERIOR_STD_MIN:
-            continue
         cands.append(
             {
                 "x": float(bx),
@@ -307,7 +279,6 @@ def _detect_slots(frame: np.ndarray) -> list[dict]:
                 "radius": float(br),
                 "ring": ring,
                 "bar": bar,
-                "std": std,
                 "score": ring + 0.5 * bar,
             }
         )
@@ -335,8 +306,12 @@ def _detect_slots(frame: np.ndarray) -> list[dict]:
 
     # 2.4 竖直槽位节距 ----------------------------------------------------
     # 抄 geometry.py::_detect_avatar_candidates 的「upper band + 节距向下延伸」：
-    # 先只信 ROI 上半段（0.55H 以内）的候选，若它们能连成一条 0.71W 左右节距的竖列，
-    # 才允许继续向下延伸；否则就只认上半段。
+    #   * ROI 上半段（0.55H 以内）里通过验证的候选**一律保留**——它们已经过了白环 + 羁绊条
+    #     两道门，再拿节距去卡就会误杀（比如某一格的头刚好被弹窗盖住，节距在这里断一次，
+    #     下面的真头就全被吞掉，那正是本模块要避免的「丢头」）；
+    #   * 只有下半段（0.55H 以外，那里是 +2/+9 结算面板和各种圆形控件）才要求
+    #     「接着已有节距往下数」才收——MaaUma 原文就是
+    #     `lower roster slots are admitted only as a continuation of an existing lattice`。
     clusters.sort(key=lambda c: c["y"])
     upper_limit = 0.55 * roi.shape[0]
     upper = [c for c in clusters if c["y"] <= upper_limit]
@@ -353,15 +328,7 @@ def _detect_slots(frame: np.ndarray) -> list[dict]:
             expected = pitch
     else:
         expected = pitch
-    # 节距吸附：从最上面那个头开始，按 expected 往下走，跳空一步以内也算（漏检时补位）
-    accepted = [upper[0]] if upper else []
-    for cand in (upper[1:] if upper else []):
-        if not accepted:
-            accepted.append(cand)
-            continue
-        prev = accepted[-1]
-        if abs(cand["y"] - (prev["y"] + expected)) <= LATTICE_TOL_RATIO * pitch:
-            accepted.append(cand)
+    accepted = list(upper)
     tail = accepted[-1]["y"] if accepted else 0.0
     for cand in lower:
         gap = cand["y"] - tail
@@ -406,16 +373,16 @@ def _match_identity(frame: np.ndarray, y: int, x: int, radius: int) -> tuple[int
     身份层原样复用 `app.core.heads`：templates() 已经把头像库图片缩到 256×256、
     按 FACE 裁脸、生成 SCALES 五个尺度；这里只负责开窗 + 取最高分（TM_CCOEFF_NORMED）。
     窗口以**几何圆心**为中心（不是 heads.py 里写死的槽位 y），上下给得宽一点，
-    因为 9001/9044 这两张是自采头像，脸裁框相对圆心偏下 ~25px，库里的头像大约居中。
-    radius 只做形状校验用（保留参数以便以后按半径缩放窗口）。
+    因为 9001/9044 这两张是自采头像，脸裁框相对圆心偏下 ~25px，库里的头像大约居中；
+    半径大的头像给大一点的窗（1.6r），换分辨率/缩放时也不会切到脸。
     """
     height, width = frame.shape[:2]
     # 720×1280 时 ROI 宽固定 160（正是 compute_roi 的 1120→1440 那一段）；
     # 换分辨率时按同一个比例跟着缩放。
     rx1, _, rx2, _ = compute_roi(width, height)
     roi_w = rx2 - rx1
-    hw = int(round(WIN_HALF_W * roi_w))
-    hh = int(round(WIN_HALF_H * PITCH_RATIO * roi_w))
+    hw = max(int(round(WIN_HALF_W * roi_w)), int(round(1.6 * radius)))
+    hh = max(int(round(WIN_HALF_H * PITCH_RATIO * roi_w)), int(round(1.6 * radius)))
     x0, x1 = max(0, x - hw), min(width, x + hw)
     y0, y1 = max(0, y - hh), min(height, y + hh)
     window = frame[y0:y1, x0:x1]

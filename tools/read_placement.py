@@ -23,7 +23,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import bond, cards, heads, uaf, vision
+from app.core import bond, cards, heads, heads_geometry, uaf, vision
 from app.core.adb import Adb, AdbConfig
 
 ROOT = Path(r"F:\UmaAuto")
@@ -100,8 +100,11 @@ def main(argv: list[str] | None = None) -> int:
             color = entry_colors[i]
         colors[i] = color
         img = np.asarray(Image.open(shot).convert("RGB"))
-        got = [r for r in heads.read(shot) if r["ok"]]
+        # 几何优先：先由圆检测+白环+羁绊条定「几个头、在哪」，身份只负责命名
+        got = [r for r in heads_geometry.read_heads(shot) if r["ok"]]
         hint_slots = set(heads.read_hints(shot))
+        # 槽位号 → 几何头的 y：hint 角标挂在头像右上，按 y 就近匹配
+        hint_ys = [heads.HEAD_YS[s] for s in hint_slots]
         persons = [chara2person[r["chara_id"]] for r in got if r["chara_id"] in chara2person]
         others = [r for r in got if r["chara_id"] not in chara2person]
         distribution.append(persons)
@@ -110,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
             if r["chara_id"] not in chara2person:
                 continue
             person = chara2person[r["chara_id"]]
-            if r["slot"] in hint_slots:
+            if any(abs(r["y"] - hy) <= 25 for hy in hint_ys):
                 hints.add(person)
             m = bond.measure(img, r["y"])
             if m["ok"]:
