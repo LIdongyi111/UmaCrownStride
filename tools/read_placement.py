@@ -83,6 +83,7 @@ def main(argv: list[str] | None = None) -> int:
     colors: list[str | None] = [None] * 5
     distribution: list[list[int]] = []
     friendship: dict[int, int] = {}
+    hints: set[int] = set()
     unknown: list[str] = []
 
     for i in range(5):
@@ -96,16 +97,20 @@ def main(argv: list[str] | None = None) -> int:
         colors[i] = color
         img = np.asarray(Image.open(shot).convert("RGB"))
         got = [r for r in heads.read(shot) if r["ok"]]
+        hint_slots = set(heads.read_hints(shot))
         persons = [chara2person[r["chara_id"]] for r in got if r["chara_id"] in chara2person]
         others = [r for r in got if r["chara_id"] not in chara2person]
         distribution.append(persons)
-        # 羁绊条：谁站在这格，就顺手量谁的羁绊
+        # 羁绊条 + hint：谁站在这格，就顺手量谁的
         for r in got:
             if r["chara_id"] not in chara2person:
                 continue
+            person = chara2person[r["chara_id"]]
+            if r["slot"] in hint_slots:
+                hints.add(person)
             m = bond.measure(img, r["y"])
             if m["ok"]:
-                friendship[chara2person[r["chara_id"]]] = m["friendship"]
+                friendship[person] = m["friendship"]
         line = f"  {uaf.TILE_NAME[i]}({uaf.COLOR_CN.get(color, '?') if color else '?'}) 人头 {len(got)}: "
         line += " ".join(f"人{p}" for p in persons) or "-"
         if others:
@@ -124,6 +129,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"→ personDistribution = {distribution}")
     print(f"→ 羁绊 = { {p: f for p, f in sorted(friendship.items())} }")
+    print(f"→ 有 hint(感叹号) 的人 = {sorted(hints)}")
 
     if args.dry:
         return 0
@@ -142,6 +148,8 @@ def main(argv: list[str] | None = None) -> int:
     for idx, val in friendship.items():
         if idx < len(persons):
             persons[idx]["friendship"] = val
+    for idx, person in enumerate(persons):
+        person["isHint"] = idx in hints
     state["persons"] = persons
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"已写 {STATE_FILE}")

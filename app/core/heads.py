@@ -102,3 +102,36 @@ def read(shot: str | Path) -> list[dict]:
 def chara_ids(shot: str | Path) -> list[int]:
     """只要认出来的 charaId（按槽位从上到下）。"""
     return [r["chara_id"] for r in read(shot) if r["ok"]]
+
+
+# ---------------------------------------------------------------- hint 感叹号
+
+# 感叹号在头像**右上方**：x≈661、y≈head_y-86，一块 36×37 的洋红圆牌（白感叹号在里面）
+HINT_DX = (630, 710)
+HINT_DY = (-115, -50)
+
+
+def read_hints(shot: str | Path) -> list[int]:
+    """返回「挂着头像感叹号」的槽位号（0~4）。"""
+    import cv2
+
+    img = _imread(Path(shot))
+    if img is None:
+        return []
+    if img.shape[:2] != (1280, 720):
+        img = cv2.resize(img, (720, 1280), interpolation=cv2.INTER_AREA)
+    out: list[int] = []
+    for slot, y in enumerate(HEAD_YS):
+        y0, y1 = max(0, y + HINT_DY[0]), min(img.shape[0], y + HINT_DY[1])
+        if y1 - y0 < 20:
+            continue
+        patch = img[y0:y1, HINT_DX[0] : HINT_DX[1]]
+        b, g, r = patch[:, :, 0].astype(int), patch[:, :, 1].astype(int), patch[:, :, 2].astype(int)
+        pink = ((r > 200) & (g < 110) & (b > 90) & (b < 200)).astype(np.uint8)
+        n, _, stats, _ = cv2.connectedComponentsWithStats(pink, 8)
+        for i in range(1, n):
+            w, h, area = stats[i][2], stats[i][3], stats[i][4]
+            if 25 <= w <= 50 and 25 <= h <= 50 and area >= 300:
+                out.append(slot)
+                break
+    return out
