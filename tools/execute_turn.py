@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -84,7 +85,21 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.confirm:
         adb.tap(x, CONFIRM_Y, settle=2.0)
-        print("已点「確定」——训练开始，回合一经消耗不可逆")
+        # ⚠️ 必须验证「训练真的开始了」：之前只打印一句话就返回 0，
+        # 实际点空了也报成功（白跑 4 回合，属性和剩餘都没动）。
+        ok = False
+        for _ in range(4):
+            p2 = IMG / "exec_verify.png"
+            adb.screenshot(p2)
+            still_training = uaf.training_screen_evidence(p2)["is_training"]
+            if not still_training:
+                ok = True
+                break
+            time.sleep(1.5)
+        if not ok:
+            print("[fail] 点了「確定」但一直停在训练界面——这一下没生效，回合没消耗")
+            return 2
+        print("已点「確定」并确认离开训练界面：训练已开始，回合已消耗")
     return 0
 
 
