@@ -176,6 +176,12 @@ def main(argv: list[str] | None = None) -> int:
                           f"(normal={v['normal']} cost={v['cost']} recov={v['recovery']})")
                 else:
                     print(f"[warn] 体力条没量出来（{v.get('why')}），沿用旧值")
+                m = stats.motivation(shot)
+                if m["ok"]:
+                    state["motivation"] = m["level"]
+                    print(f"[mood] 干劲 {m['name']}（H={m['hue']}）")
+                else:
+                    print("[warn] 干劲标签没认出来，沿用旧值")
                 state["uaf_xiangtanRemain"] = consult.remaining()  # 记账法，不走 OCR
             STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 

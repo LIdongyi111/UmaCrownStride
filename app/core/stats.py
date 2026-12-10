@@ -92,3 +92,47 @@ def turn_from_remaining(n: int | None) -> int | None:
     if n is None or not (0 <= n <= 11):
         return None
     return 11 - n
+
+
+# ---------------------------------------------------------------- 干劲（干劲标签）
+
+MOTIV_BOX = (540, 148, 620, 176)  # 体力条右边那个「良好 / 普通 …」标签
+MOTIV_NAMES = {5: "絕佳", 4: "良好", 3: "普通", 2: "不佳", 1: "極差"}
+
+
+def motivation(shot: str | Path) -> dict:
+    """干劲：按标签底色判档（不 OCR 中文）。
+
+    取标签里高饱和像素的中位 HSV 的 H 判：
+      良好 ≈ H12（橙 255,163,60）· 普通 ≈ H20（金黄 255,195,25，实测）
+      不佳 ≈ H105~125（蓝）· 極差 ≈ H130~155（紫）· 絕佳 ≈ H>=155 或 <5（洋红）
+    H 用 OpenCV 的 0~179 标度。
+    """
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    rgb = np.asarray(Image.open(shot).convert("RGB"))
+    x0, y0, x1, y1 = MOTIV_BOX
+    crop = rgb[y0:y1, x0:x1]
+    if crop.size == 0:
+        return {"level": None, "name": None, "ok": False}
+    hsv = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
+    h, s, v = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
+    mask = (s > 120) & (v > 120)
+    if int(mask.sum()) < 200:
+        return {"level": None, "name": None, "ok": False}
+    hue = float(np.median(h[mask]))
+    sat = float(np.median(s[mask]))
+    if hue >= 155 or hue < 5:
+        level = 5
+    elif 95 <= hue < 130:
+        level = 2
+    elif 130 <= hue < 155:
+        level = 1
+    elif hue < 17:
+        level = 4
+    else:
+        level = 3
+    return {"level": level, "name": MOTIV_NAMES[level], "ok": True,
+            "hue": round(hue, 1), "sat": round(sat, 1)}
