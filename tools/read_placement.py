@@ -18,9 +18,12 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
+from PIL import Image
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import cards, heads, uaf, vision
+from app.core import bond, cards, heads, uaf, vision
 from app.core.adb import Adb, AdbConfig
 
 ROOT = Path(r"F:\UmaAuto")
@@ -30,6 +33,8 @@ DECK_JSON = ROOT / "runtime" / "deck.json"
 TILE_TAP_Y = 1085
 SETTLE = 1.8
 
+NPC_PERSON = {9001: 6, 9002: 7, 9003: 8}  # 理事长/记者…（自采头像用的合成 charaId）
+
 
 def deck_chara_map() -> dict[int, int]:
     """charaId → persons 下标（persons 前 6 个按卡组顺序排，见 tools/read_deck.py）。"""
@@ -37,7 +42,9 @@ def deck_chara_map() -> dict[int, int]:
         raise SystemExit("还没有 runtime/deck.json，先跑 tools/read_deck.py")
     deck = json.loads(DECK_JSON.read_text(encoding="utf-8"))["cardIds"]
     db = cards.card_db()
-    return {db[cid]["charaId"]: i for i, cid in enumerate(deck) if cid}
+    out = {db[cid]["charaId"]: i for i, cid in enumerate(deck) if cid}
+    out.update(NPC_PERSON)
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -70,6 +77,7 @@ def main(argv: list[str] | None = None) -> int:
     entry_colors = uaf.read_tile_colors(entry, selected)  # 兜底：入口截图按徽章/底色读一遍
     colors: list[str | None] = [None] * 5
     distribution: list[list[int]] = []
+    friendship: dict[int, int] = {}
     unknown: list[str] = []
 
     for i in range(5):
@@ -81,10 +89,18 @@ def main(argv: list[str] | None = None) -> int:
         if color is None:
             color = entry_colors[i]  # +N 徽章没读到就退回入口截图的读法
         colors[i] = color
+        img = np.asarray(Image.open(shot).convert("RGB"))
         got = [r for r in heads.read(shot) if r["ok"]]
         persons = [chara2person[r["chara_id"]] for r in got if r["chara_id"] in chara2person]
         others = [r for r in got if r["chara_id"] not in chara2person]
         distribution.append(persons)
+        # 羁绊条：谁站在这格，就顺手量谁的羁绊
+        for r in got:
+            if r["chara_id"] not in chara2person:
+                continue
+            m = bond.measure(img, r["y"])
+            if m["ok"]:
+                friendship[chara2person[r["chara_id"]]] = m["friendship"]
         line = f"  {uaf.TILE_NAME[i]}({uaf.COLOR_CN.get(color, '?') if color else '?'}) 人头 {len(got)}: "
         line += " ".join(f"人{p}" for p in persons) or "-"
         if others:
@@ -102,6 +118,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[warn] 有 {len(unknown)} 个人头认不出来（可能是记者/理事长，或没抓到头像的马娘）：{unknown}")
 
     print(f"→ personDistribution = {distribution}")
+    print(f"→ 羁绊 = { {p: f for p, f in sorted(friendship.items())} }")
 
     if args.dry:
         return 0
@@ -111,6 +128,16 @@ def main(argv: list[str] | None = None) -> int:
         state["uaf_trainingColor"] = [uaf.COLORS.index(c) + 1 for c in colors]
     padded = [row + [-1] * (5 - len(row)) for row in distribution]
     state["personDistribution"] = [row[:5] for row in padded]
+
+    persons = state.get("persons", [])
+    while len(persons) < 9:  # 非卡角色（理事长/记者…）也要有位置
+        persons.append({"isCard": False, "cardID": 0, "personType": 0, "friendship": 0,
+                        "isHint": False, "cardRecord": 0, "friendOrGroupCardStage": 0,
+                        "groupCardShiningContinuousTurns": 0})
+    for idx, val in friendship.items():
+        if idx < len(persons):
+            persons[idx]["friendship"] = val
+    state["persons"] = persons
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"已写 {STATE_FILE}")
     return 0
