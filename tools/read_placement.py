@@ -55,8 +55,13 @@ def main(argv: list[str] | None = None) -> int:
     adb = Adb(AdbConfig())
     entry = IMG / "place_selected.png"
     adb.screenshot(entry)
-    if vision.classify(vision.load(entry)) != "training":
-        print("不在训练界面")
+    # 别卡在 vision.classify 上：它靠 vital_bar 模板，换个场景（练功房/泳池）就掉到 0.7 判成 unknown。
+    # 训练界面的硬证据是「確定」角标 + 那一排训练格。
+    sc = vision.scores(vision.load(entry))
+    if vision.classify(vision.load(entry)) != "training" and not (
+        sc["confirm_badge"] > 0.82 and sc["tile_row"] > 0.25
+    ):
+        print(f"不在训练界面（confirm_badge={sc['confirm_badge']} tile_row={sc['tile_row']}）")
         return 1
 
     selected = uaf.selected_tile(entry)
