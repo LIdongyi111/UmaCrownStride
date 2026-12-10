@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import uaf, vision
+from app.core import consult, uaf, vision
 from app.core.adb import Adb, AdbConfig
 from app.core.ocr import numbers_in
 from app.core.umaai import STATE as UMA_STATE
@@ -167,10 +167,13 @@ def main(argv: list[str] | None = None) -> int:
                 state = read_screen(shot, state)
                 if args.uaf or args.panel:
                     state = apply_uaf(state, shot, adb, args.panel)
+                state["uaf_xiangtanRemain"] = consult.remaining()  # 记账法，不走 OCR
             STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
             t0 = time.time()
             panel = ai.analyze(state)
+            if panel.date:
+                consult.update_label(panel.date)  # 换半年就自动清零
             show(panel, shot, state, time.time() - t0)
             if not args.watch:
                 return 0 if panel.ok else 1
