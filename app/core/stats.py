@@ -70,6 +70,9 @@ def vital(shot: str | Path) -> dict:
     recovery = int(np.count_nonzero(body == 4))
     if normal + cost + recovery == 0:
         return {"value": None, "after": None, "ok": False, "why": "no_segments"}
+    # UAF 剧本：智力训练**也扣体力、不回复**（用户确认），所以淡色段（MaaUma 里的 recovery）
+    # 在 UAF 一律按「要扣掉的量」算，并进 cost。
+    cost += recovery
     now = round(100 * (normal + cost) / end, 1)
     after = round(100 * normal / end, 1)
     return {"value": now, "after": after, "ok": True, "why": "",
