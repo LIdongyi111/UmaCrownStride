@@ -90,6 +90,8 @@ def show(panel: Panel, shot: Path | None, state: dict, elapsed: float) -> None:
         consult = "" if not rec or rec.consult in (None, "无") else f"（相谈 {rec.consult}）"
         print(f"\n>>> 推荐：{rec.action if rec else '?'}{consult} · 评分 {panel.score}"
               f"（乐观+{panel.optimistic}） · 本局 {panel.luck} · 回合 {panel.turn}/{panel.total_turns}")
+        print(f">>> 体力：当前 {state.get('vital')}/{state.get('maxVital')}"
+              f"（训练后会降到面板里那一列的数字）")
         if panel.levels and not panel.levels_ok:
             print(f"[warn] 三色等级和与合計不符：{panel.level_totals} vs {panel.levels}")
     else:
@@ -176,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
                     mx = int(state.get("maxVital") or 100)
                     state["maxVital"] = mx
                     state["vital"] = int(round(v["value"] * mx / 100))
-                    print(f"[vital] 现在 {v['value']}% · 训练后 {v['after']}% "
+                    print(f"[vital] 当前体力 {v['value']}% · 训练后 {v['after']}% "
                           f"(normal={v['normal']} cost={v['cost']} recov={v['recovery']})")
                 else:
                     print(f"[warn] 体力条没量出来（{v.get('why')}），沿用旧值")

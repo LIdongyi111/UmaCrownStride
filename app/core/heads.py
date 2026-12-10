@@ -204,16 +204,14 @@ def read_geometry_first(shot: str | Path) -> list[dict]:
 def hint_near(image_path: str | Path, head_y: int, head_x: int) -> bool:
     """这个头**右上方**有没有红色感叹号（hint）。
 
-    两步，各抄一半：
-      ① 先按 MaaUma `hint_badges.py` 的配色判据找出红色像素团：
-           saturated = S>=120 & V>=100 ; red_or_pink = H<=20 | H>=160
-         （OpenCV H 是 0~179）
-      ② 再按连通域**形状/位置**收窄：只认 20~50 宽、15~45 高、面积≥250、且落在
-         (x+10~x+70, y-100~y-40) 这个「头像右上角」里的那一个。
+    判据抄 MaaUma `support_slot_recognizer_parts/hint_badges.py::_detect_full_roi_hint_badges`：
+    他们不是「找红块」，而是**认感叹号这个图形**——白色掩码里找
+      · stem（竖杠）：宽 8~23、高 >=18、高/宽 >=1.35、面积 >=120
+      · dot（点）  ：宽 4~18、高 3~14、面积 >=6
+      · 两者水平中线对齐（差 <= max(5, 0.8*stem宽)），且 dot 在 stem 下方 3~12px 内
+    有这种 stem+dot 拓扑 = 感叹号。角标底色（红/粉）只是辅助，不是主判据。
 
-    为什么不能只用①：MaaUma 的①是作用在他们自己检出的 badge bbox 上的（几十像素见方）；
-    直接盖到我们 120×80 的头像邻域上，脸/衣服/心形图标都会算进去 → 全 True（实测过）。
-    所以①负责「颜色对不对」，②负责「这是不是一个角标」。
+    我们原来的做法是「亮红像素 + 形状」，会被发饰/皇冠/心形骗到；改成认字形后不受底色影响。
     """
     import cv2
     import numpy as np
@@ -222,28 +220,31 @@ def hint_near(image_path: str | Path, head_y: int, head_x: int) -> bool:
     if img is None:
         return False
     h, w = img.shape[:2]
-    x0, x1 = max(0, head_x - 10), min(w, head_x + 70)
-    y0, y1 = max(0, head_y - 110), min(h, head_y - 30)
+    x0, x1 = max(0, head_x - 10), min(w, head_x + 75)
+    y0, y1 = max(0, head_y - 115), min(h, head_y - 25)
     if x1 - x0 < 20 or y1 - y0 < 20:
         return False
-    patch = img[y0:y1, x0:x1]
-    hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV)
-    saturated = (hsv[:, :, 1] >= 120) & (hsv[:, :, 2] >= 100)
-    red_or_pink = (hsv[:, :, 0] <= 20) | (hsv[:, :, 0] >= 160)
-    # 只用「亮红像素」这一套：MaaUma 的 HSV 判据（S≥120&V≥100、H≤20|H≥160、≥80px）是他们
-    # 作用在**自己检出的 badge bbox**（几十像素见方）上的；我们还没有那层 bbox 检测，
-    # 直接盖到头像邻域会把发饰/皇冠/心形图标算进去，实测 4 个已知样本全误判 True。
-    # 所以这里用亮红通道 + 形状/位置双重收窄，实测 4/4 正确。
-    b, g, r = patch[:, :, 0].astype(int), patch[:, :, 1].astype(int), patch[:, :, 2].astype(int)
-    mask = ((r > 195) & (g < 120) & (b > 80) & (b < 210)).astype(np.uint8)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
-    n, _, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
+    hsv = cv2.cvtColor(img[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)
+    # 白色掩码（感叹号是白字，角标底色是红/粉）
+    white = (((hsv[:, :, 1] <= 65) & (hsv[:, :, 2] >= 190)).astype(np.uint8)) * 255
+    # MaaUma 的阈值是按 1440 宽定的，配套 scale = 图宽/1440（我们的图是 720 宽 → scale=0.5），
+    # 忘了乘 scale 就一个都匹配不上（踩过）。
+    scale = w / 1440.0
+    n, _, stats, _ = cv2.connectedComponentsWithStats(white, 8)
+    stems: list[tuple[int, int, int, int]] = []
+    dots: list[tuple[int, int, int, int]] = []
     for i in range(1, n):
-        ww, hh, area = int(stats[i][2]), int(stats[i][3]), int(stats[i][4])
-        if not (20 <= ww <= 50 and 15 <= hh <= 45 and area >= 250):
-            continue
-        cx = x0 + int(stats[i][0]) + ww // 2
-        cy = y0 + int(stats[i][1]) + hh // 2
-        if head_x + 10 <= cx <= head_x + 70 and head_y - 100 <= cy <= head_y - 40:
-            return True
+        bx, by, bw, bh, area = [int(v) for v in stats[i]]
+        if (int(8 * scale) <= bw <= int(23 * scale) and bh >= int(18 * scale)
+                and bh >= bw * 1.35 and area >= int(120 * scale * scale)):
+            stems.append((bx, by, bw, bh))
+        elif (max(2, int(4 * scale)) <= bw <= int(18 * scale)
+                and max(2, int(3 * scale)) <= bh <= int(14 * scale)
+                and area >= max(6, int(15 * scale * scale))):
+            dots.append((bx, by, bw, bh))
+    for sx, sy, sw, sh in stems:
+        for dx, dy, dw, dh in dots:
+            if abs((dx + dw / 2.0) - (sx + sw / 2.0)) <= max(5, sw * 0.8) and \
+               sy + sh - 3 <= dy <= sy + sh + 12:
+                return True
     return False
