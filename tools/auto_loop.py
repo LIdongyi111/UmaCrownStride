@@ -49,15 +49,22 @@ def ensure_training(adb: Adb) -> bool:
     ev = uaf.training_screen_evidence(p)
     if ev["is_training"]:
         return True
-    if vision.classify(vision.load(p)) != "home":
-        print(f"[stop] 既不在训练界面也不在主界面：{ev}")
+    # home 判定别用 vision.classify（它靠 vital_bar 那个脆模板，主界面常掉到 0.67 → unknown）。
+    # 主界面的硬证据：类別面板模板分高 + 5 个属性数字读得全，且不是训练界面。
+    sc = vision.scores(vision.load(p))
+    is_home = sc["class_panel"] >= 0.85 and ev["stats"]
+    if not is_home:
+        print(f"[stop] 既不在训练界面也不在主界面：{ev} class_panel={sc['class_panel']}")
         return False
     adb.tap(*TRAIN_BTN, settle=SETTLE)
-    ev = uaf.training_screen_evidence(shot(adb, "loop_screen.png"))
-    if not ev["is_training"]:
-        print(f"[stop] 点「訓練」后仍不是训练界面：{ev}")
-        return False
-    return True
+    # 切场景有动画，一次没认出来不算失败：最多再等 3 次（每次 1.5s）
+    for attempt in range(3):
+        ev = uaf.training_screen_evidence(shot(adb, "loop_screen.png"))
+        if ev["is_training"]:
+            return True
+        print(f"[wait] 点「訓練」后第 {attempt + 1} 次仍不是训练界面，再等 1.5s… {ev}")
+        time.sleep(1.5)
+    return False
 
 
 def handle_event(adb: Adb) -> None:
