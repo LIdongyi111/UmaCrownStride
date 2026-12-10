@@ -104,6 +104,7 @@ def apply_uaf(state: dict, shot: Path, adb: Adb | None, panel: Path | None) -> d
           + " ".join(f"{uaf.TILE_NAME[i]}:{uaf.COLOR_CN.get(c, '?')}" for i, c in enumerate(colors)))
     if all(colors):
         state["uaf_trainingColor"] = [uaf.COLORS.index(c) + 1 for c in colors]
+    # 颜色以 tools/read_placement.py（逐格点选读横幅）为准；这里读不全就别覆盖
     else:
         print("[warn] 有格子颜色没认出来，uaf_trainingColor 保持原值")
 

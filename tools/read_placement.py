@@ -58,10 +58,13 @@ def main(argv: list[str] | None = None) -> int:
     # 别卡在 vision.classify 上：它靠 vital_bar 模板，换个场景（练功房/泳池）就掉到 0.7 判成 unknown。
     # 训练界面的硬证据是「確定」角标 + 那一排训练格。
     # 训练界面的硬证据：底部那行「119/1704 135/1500 …」五个属性数字能读全
+    # ⚠️ 主界面也有属性行和类別面板，光看数字会把主界面当训练界面（2026-12-11 踩过：
+    #    在主界面按格子坐标点下去，点开了「商量」弹窗）。训练界面独有的硬证据是
+    #    y≈185~235 那条「球類/搏鬥/自由 + 設施名」横幅——主界面那个位置是天空/类別面板。
     from app.core.ocr import numbers_in
     sc = vision.scores(vision.load(entry))
-    if len(numbers_in(entry, (55, 846, 665, 884), scale=2)) < 5:
-        print(f"不在训练界面（属性行读不全，confirm_badge={sc['confirm_badge']}）")
+    if uaf.read_selected_color(entry) is None or len(numbers_in(entry, (55, 846, 665, 884), scale=2)) < 5:
+        print(f"不在训练界面（没有训练横幅 / 属性行不全，confirm_badge={sc['confirm_badge']}）")
         return 1
 
     selected = uaf.selected_tile(entry)
