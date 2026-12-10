@@ -32,6 +32,12 @@ TILE_X = [(25, 155), (160, 290), (292, 422), (425, 555), (558, 690)]
 TILE_NAME = ("速", "耐", "力", "根", "智")
 EMBLEM_BOX = (14, 1114, 52, 1148)  # 相对每格左上角
 
+# 2026-12-11 实测修正：格子行左右边界稳定在 ≈49/158/285/413/540/667（换选中格只挪 ±6px），
+# 所以直接用这五个中心点，比按 TILE_X 算准（老坐标 102/230/358/486/614 后面几格偏了 11px）
+TILE_CENTERS = (103, 221, 349, 476, 603)
+EMBLEM_REL = (-55, 1110, -10, 1150)  # 相对中心：左下角分类徽章
+BANNER_SCAN = (60, 330, 150, 270)    # 选中训练上方那条「搏鬥 神速空手道」横幅的扫描范围
+
 PANEL_I = (167, 330)  # 训练页 類別 右上角的 i
 PANEL_CLOSE = (360, 1180)
 
@@ -95,24 +101,18 @@ def _fractions(patch) -> dict[str, float]:
     }
 
 
+def _classify(patch, min_frac: float = 0.25) -> tuple[str | None, float]:
+    frac = _fractions(patch)
+    name = max(frac, key=lambda k: frac[k])
+    return (name, frac[name]) if frac[name] >= min_frac else (None, frac[name])
+
+
 def boosted_color(shot: str | Path, min_margin: float = 0.015) -> str | None:
-    """左侧「類別」里带 +N 徽章的那一行 = 当前选中训练所属颜色。
+    """已废弃：侧栏 +N 判颜色在这台设备上不稳（背景一变就全判蓝），改用 read_tile_colors。
 
-    三行的橙色像素占比天然不同（黄行底板本来就偏橙），所以不用固定阈值，改成「谁最高」，
-    但最高与次高差不够就返回 None（说明这三行都没徽章，别硬猜）。
-    实测：速黄 0.217/0.108、耐红 0.142/0.033、力蓝 0.29/0.167、根蓝 0.129/0.020、智蓝 0.129/0.020。
+    保留这个名字只是为了不让老代码炸；一律返回 None，让调用方走新路径。
     """
-    import numpy as np
-    from PIL import Image
-
-    im = np.asarray(Image.open(shot).convert("RGB")).astype(int)
-    frac: dict[str, float] = {}
-    for name, y in BOOST_BOX_Y.items():
-        patch = im[y : y + 40, BOOST_BOX_X[0] : BOOST_BOX_X[1]]
-        r, g, b = patch[:, :, 0], patch[:, :, 1], patch[:, :, 2]
-        frac[name] = float(((r > 195) & (g > 85) & (g < 185) & (b < 130)).mean())
-    order = sorted(frac, key=lambda k: frac[k], reverse=True)
-    return order[0] if frac[order[0]] - frac[order[1]] >= min_margin else None
+    return None
 
 
 def read_boosted_color(shot: str | Path) -> str | None:
@@ -120,22 +120,57 @@ def read_boosted_color(shot: str | Path) -> str | None:
     return boosted_color(shot)
 
 
-def read_tile_colors(shot: str | Path, selected: int | None = None) -> list[str | None]:
-    """五个格子各自的颜色；被选中的那格用「類別」+N 行判定（徽章被 確定 挡住）。"""
+def read_selected_color(shot: str | Path) -> str | None:
+    """选中训练上方那条横幅（「搏鬥 神速空手道」）的底色 = 该训练当前的颜色。
+
+    为什么读横幅：选中那格的格子会被金色高亮盖住，底色读出来是黄的；横幅没被盖，颜色是真的。
+    做法：在扫描范围里逐行给整行分类，取最长的同色连续行段（横幅有 30~40px 高）。
+    """
     import numpy as np
     from PIL import Image
 
     im = np.asarray(Image.open(shot).convert("RGB")).astype(int)
-    boosted = read_boosted_color(shot)
+    x0, x1, y0, y1 = BANNER_SCAN
+    runs: list[tuple[str, int]] = []
+    for y in range(y0, min(y1, im.shape[0])):
+        name, _ = _classify(im[y : y + 1, x0:x1], min_frac=0.5)
+        if name:
+            runs.append((name, y))
+    if not runs:
+        return None
+    best = ("", 0, 0)  # (颜色, 起点下标, 长度)
+    start = 0
+    for i in range(1, len(runs) + 1):
+        broken = (
+            i == len(runs)
+            or runs[i][0] != runs[start][0]
+            or runs[i][1] - runs[i - 1][1] > 2
+        )
+        if broken:
+            if i - start > best[2]:
+                best = (runs[start][0], start, i - start)
+            start = i
+    return best[0] if best[2] >= 10 else None
+
+
+def read_tile_colors(shot: str | Path, selected: int | None = None) -> list[str | None]:
+    """五格各自的颜色。
+
+    非选中格：读左下角的分类徽章（在格子上，不会被高亮盖住）。
+    选中格：读上方横幅底色（格子本身被金色高亮盖了）。
+    """
+    import numpy as np
+    from PIL import Image
+
+    im = np.asarray(Image.open(shot).convert("RGB")).astype(int)
     out: list[str | None] = []
-    for i, (x0, _) in enumerate(TILE_X):
-        l, t, r, b = EMBLEM_BOX
-        patch = im[t:b, x0 + l : x0 + r]
-        frac = _fractions(patch)
-        name = max(frac, key=lambda k: frac[k])
-        out.append(name if frac[name] > 0.25 else None)
+    for c in TILE_CENTERS:
+        l, t, r, b = EMBLEM_REL
+        out.append(_classify(im[t:b, max(0, c + l) : c + r])[0])
     if selected is not None and 0 <= selected < 5:
-        out[selected] = boosted or out[selected]
+        banner = read_selected_color(shot)
+        if banner:
+            out[selected] = banner
     return out
 
 

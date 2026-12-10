@@ -57,11 +57,11 @@ def main(argv: list[str] | None = None) -> int:
     adb.screenshot(entry)
     # 别卡在 vision.classify 上：它靠 vital_bar 模板，换个场景（练功房/泳池）就掉到 0.7 判成 unknown。
     # 训练界面的硬证据是「確定」角标 + 那一排训练格。
+    # 训练界面的硬证据：底部那行「119/1704 135/1500 …」五个属性数字能读全
+    from app.core.ocr import numbers_in
     sc = vision.scores(vision.load(entry))
-    if vision.classify(vision.load(entry)) != "training" and not (
-        sc["confirm_badge"] > 0.82 and sc["tile_row"] > 0.25
-    ):
-        print(f"不在训练界面（confirm_badge={sc['confirm_badge']} tile_row={sc['tile_row']}）")
+    if len(numbers_in(entry, (55, 846, 665, 884), scale=2)) < 5:
+        print(f"不在训练界面（属性行读不全，confirm_badge={sc['confirm_badge']}）")
         return 1
 
     selected = uaf.selected_tile(entry)
@@ -91,9 +91,11 @@ def main(argv: list[str] | None = None) -> int:
         if shot is None:
             distribution.append([])
             continue
-        color = uaf.boosted_color(shot)
+        color = uaf.read_selected_color(shot)  # 这格刚被点中，上方横幅底色就是它当前的颜色
         if color is None:
-            color = entry_colors[i]  # +N 徽章没读到就退回入口截图的读法
+            color = uaf.read_tile_colors(shot, i)[i]
+        if color is None:
+            color = entry_colors[i]
         colors[i] = color
         img = np.asarray(Image.open(shot).convert("RGB"))
         got = [r for r in heads.read(shot) if r["ok"]]
