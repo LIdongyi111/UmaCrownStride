@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import consult, stats, uaf, vision
+from app.core import consult, glyphs, stats, uaf, vision
 from app.core.adb import Adb, AdbConfig
 from app.core.ocr import numbers_in
 from app.core.umaai import STATE as UMA_STATE
@@ -182,7 +182,12 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"[mood] 干劲 {m['name']}（H={m['hue']}）")
                 else:
                     print("[warn] 干劲标签没认出来，沿用旧值")
-                state["uaf_xiangtanRemain"] = consult.remaining()  # 记账法，不走 OCR
+                badge = glyphs.read_number(shot, (123, 675, 155, 706), mode="bright",
+                                           min_area=20, min_h=6)
+                if badge["ok"] and 0 <= badge["value"] <= 3:
+                    consult.adopt(badge["value"])  # 读到了就以角标为准
+                    print(f"[consult] 角标读到 {badge['value']} 次")
+                state["uaf_xiangtanRemain"] = consult.remaining()
             STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
             t0 = time.time()

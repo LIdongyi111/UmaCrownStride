@@ -68,6 +68,14 @@ def update_label(label: str | None) -> dict:
     return lg
 
 
+def adopt(observed: int) -> dict:
+    """把「角标上读到的剩余次数」反写成账本（读到了就以它为准）。"""
+    lg = load()
+    lg["used"] = max(0, PER_HALF_YEAR - int(observed))
+    save(lg)
+    return lg
+
+
 def sync_state() -> int:
     """把剩余次数写进 runtime/state.json，返回写进去的值。"""
     left = remaining()
