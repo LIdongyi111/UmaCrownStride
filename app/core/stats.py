@@ -250,7 +250,13 @@ def uaf_remaining(shot: str | Path) -> int | None:
     comps = []
     for i in range(1, n):
         x, y, w, h, area = [int(v) for v in st[i]]
-        if area >= 50 and 10 <= h <= 40 and 3 <= w <= 60:
+        # 2026-12-12 修：原来只有 `area >= 50`，把「11」的第二个 1 滤掉了
+        # （实测左 1 面积 55、右 1 面积 42 → 只剩一个，11 读成 1，回合数因此会漂）。
+        # 同时盒子里 x≈65 混进了「回合」两个字的笔画（2×13、面积 26），一放宽就会被当成数字，
+        # 所以按 x 把标签区切掉：数字都在 x≤43，x>52 一律不要。
+        if x > 52 or area < 25:
+            continue
+        if 12 <= h <= 30 and 2 <= w <= 20:
             comps.append((x, y, w, h, area, i, labels))
     if not comps:
         return None
