@@ -362,16 +362,43 @@ def outing_available(shot: str | Path) -> bool:
 
 # ---------------------------------------------------------------- 激化（buff）状态
 
-BUFF_ROWS = {"blue": (350, 470), "red": (470, 590), "yellow": (590, 720)}
+BUFF_HUE = {"blue": (95, 125), "red": None, "yellow": (18, 38)}
+
+
+# 「類別」三行圆标的 y（固定 UI，实测 378 / 500 / 622，间距 122）
+ROW_ANCHORS = {"blue": 378, "red": 500, "yellow": 622}
+
+
+def _row_anchors(hsv, cv2):
+    """三行「类別」的彩色圆标 y 坐标（蓝/红/黄各一个）。胶囊标在它上面。"""
+    import numpy as np
+
+    anchors: dict[str, int] = {}
+    for color, (lo, hi) in (("blue", (95, 125)), ("red", (0, 12)), ("yellow", (18, 38))):
+        sub = hsv[340:790, 80:210]
+        m = ((sub[:, :, 0] >= lo) & (sub[:, :, 0] <= hi)
+             & (sub[:, :, 1] > 120) & (sub[:, :, 2] > 120)).astype(np.uint8)
+        n, _, st, cen = cv2.connectedComponentsWithStats(m, 8)
+        best = None
+        for i in range(1, n):
+            area = int(st[i][4])
+            if area >= 900:
+                cy = int(cen[i][1]) + 340
+                if best is None or area > best[0]:
+                    best = (area, cy)
+        if best:
+            anchors[color] = best[1]
+    return anchors
 
 
 def read_buffs(shot: str | Path) -> dict:
-    """读左侧「類別」三行里的「還剩N次」粉色小标 → 激化(buff)状态。
+    """读左侧「類別」三行的「還剩N次」粉色小标 → 激化(buff)状态。
 
-    规则（用户确认）：某色竞技设施**合计等级到 50** 就触发「激化」，持续 **2 回合**，多个激化可叠加。
-    UmaAi 对应字段：`uaf_buffActivated`（3 个，蓝/红/黄，是否激活）、`uaf_buffNum`（3 个，剩余次数）。
-    实测：激活时该行会出现「還剩N次」的粉色胶囊，再往上是 Lv 数；把胶囊里的白字抠出来，
-    取匹配分最高的那个字形（中文会被误认成数字，但数字的分数明显更高，实测 2 → 0.74，中文 0.54~0.58）。
+    规则（用户确认）：某色竞技设施**合计等级到 50** 触发「激化」，持续 **2 回合**，可叠加。
+    UmaAi 字段：`uaf_buffActivated` / `uaf_buffNum`（3 个，蓝/红/黄）。
+
+    ⚠️ 行归属不能按固定 y 段分（踩过：把黄色的胶囊算成红色了）。
+    正确做法：先找三行各自的**彩色圆标**当锚点，再看胶囊落在**哪个锚点上方 20~110px**。
     """
     import cv2
     import numpy as np
@@ -381,27 +408,32 @@ def read_buffs(shot: str | Path) -> dict:
 
     img = np.asarray(Image.open(shot).convert("RGB"))
     hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
-    out: dict = {}
-    for color, (y0, y1) in BUFF_ROWS.items():
-        band = hsv[y0:y1, 20:215]
-        mask = (((band[:, :, 0] >= 155) | (band[:, :, 0] <= 8))
-                & (band[:, :, 1] > 140) & (band[:, :, 2] > 150)).astype(np.uint8)
-        n, _, st, _ = cv2.connectedComponentsWithStats(mask, 8)
-        pill = None
-        for i in range(1, n):
-            x, y, w, h, area = [int(v) for v in st[i]]
-            if 40 <= w <= 110 and 14 <= h <= 40 and area >= 300:
-                if pill is None or area > pill[4]:
-                    pill = (x, y, w, h, area)
-        if pill is None:
-            out[color] = {"active": False, "num": 0}
+    anchors = dict(ROW_ANCHORS)  # 用固定行锚点（自动找锚点会误抓下方的红色元素）
+    out = {c: {"active": False, "num": 0} for c in ("blue", "red", "yellow")}
+    if not anchors:
+        return out
+
+    band = hsv[340:790, 20:215]
+    mask = (((band[:, :, 0] >= 155) | (band[:, :, 0] <= 8))
+            & (band[:, :, 1] > 140) & (band[:, :, 2] > 150)).astype(np.uint8)
+    n, _, st, _ = cv2.connectedComponentsWithStats(mask, 8)
+    pills = []
+    for i in range(1, n):
+        x, y, w, h, area = [int(v) for v in st[i]]
+        if 40 <= w <= 110 and 14 <= h <= 32 and area >= 300:
+            pills.append((x, y + 340, w, h, area))
+
+    bank = _g.bank()
+    for x, y, w, h, _ in pills:
+        # 归到「下方 20~110px 内最近的锚点」
+        cands = [(ay - y, c) for c, ay in anchors.items() if 20 <= (ay - y) <= 110]
+        if not cands:
             continue
-        x, y, w, h, _ = pill
-        crop = img[y0 + y : y0 + y + h, 20 + x : 20 + x + w]
+        _, color = min(cands)
+        crop = img[y : y + h, 20 + x : 20 + x + w]
         chsv = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
         white = ((chsv[:, :, 1] < 90) & (chsv[:, :, 2] > 190)).astype(np.uint8)
         cn, lab, cst, _ = cv2.connectedComponentsWithStats(white, 8)
-        bank = _g.bank()
         best = (0.0, None)
         for j in range(1, cn):
             gx, gy, gw, gh, ga = [int(v) for v in cst[j]]
