@@ -105,14 +105,19 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     adb.tap(target["cx"], target["cy"], settle=1.5)
-    p2 = shot(adb, "consult_preview.png")
-    btn = uaf.find_green_button(p2)  # 「決定」是绿色大按钮
-    if btn is None:
-        print("[stop] 点完没出现「決定」按钮，停手")
-        return 1
-    print(f"決定 @ {btn}")
-    adb.tap(*btn, settle=2.5)
-    p3 = shot(adb, "consult_done.png")
+    # 商量有两级确认：选完按钮 →「決定」→「確認商量內容」弹窗 →「商量」
+    # 两个按钮都是底部绿色大盘，所以循环「找绿色按钮就点」直到弹窗关掉（最多 3 次）
+    for step in range(3):
+        p2 = shot(adb, f"consult_step{step}.png")
+        btn = uaf.find_green_button(p2)
+        if btn is None:
+            print(f"  第 {step + 1} 次：已无绿色按钮，认为流程结束")
+            break
+        print(f"  第 {step + 1} 次：点绿色按钮 {btn}")
+        adb.tap(*btn, settle=2.2)
+    else:
+        print("[warn] 连点 3 次还有绿色按钮，可能没走完")
+    p3 = shot(adb, "consult_done.png")    p3 = shot(adb, "consult_done.png")
     print("class:", vision.classify(vision.load(p3)))
     return 0
 
