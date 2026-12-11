@@ -95,7 +95,17 @@ def handle_event(adb: Adb) -> None:
             break
     opts = info.get("options") or []
     if not opts:
-        print("[event] 识别成事件但没解析出选项，停手等你")
+        # **没有选项的剧情事件**（左上角会出现支援卡/育成马娘图标）。
+        # MaaUma 的做法（advance/handlers/dialogue_and_events.py）：认右下角那个「白+橙」的继续箭头，
+        # 位置 (655,1215)，点它翻页。剧情可能好几页，所以点几次直到框消失。
+        print(f"[event] 无选项剧情事件 {info.get('title')!r} → 点继续箭头翻页")
+        for _ in range(6):
+            adb.tap(655, 1215, settle=1.6)
+            p2 = shot(adb, "loop_after.png")
+            if not events.parse_event(p2).get("is_event"):
+                print("[event] 剧情结束")
+                return
+        print("[event] 点了 6 次还在剧情里，停手")
         return
     x, y = opts[0]["center"]
     print(f"[event] {info.get('title')!r} → 默认选第一个：{opts[0].get('text')!r} @ ({x},{y})")
