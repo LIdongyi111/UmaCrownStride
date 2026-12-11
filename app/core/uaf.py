@@ -453,7 +453,7 @@ def read_buffs(shot: str | Path) -> dict:
 
 # ---------------------------------------------------------------- 競技類別詳情：一次读全 15 个训练等级
 
-DETAIL_ROWS = (("blue", 206, 238), ("red", 606, 638), ("yellow", 806, 838))
+DETAIL_ROWS = (("blue", 200, 234), ("red", 500, 534), ("yellow", 800, 834))
 
 
 def read_levels_detail(shot: str | Path) -> dict | None:
@@ -479,7 +479,9 @@ def read_levels_detail(shot: str | Path) -> dict | None:
     for color, y0, y1 in DETAIL_ROWS:
         crop = img[y0:y1, 285:710]
         r, g, b = crop[:, :, 0], crop[:, :, 1], crop[:, :, 2]
-        mask = ((r > 140) & (r - b > 60) & (g > 50) & (g < 200)).astype(np.uint8)
+        # 三行标签颜色不一样（蓝行橙、红行偏深、黄行橙），所以用「非白 + 有彩」的宽容掩码
+        gray = (r + g + b) / 3.0
+        mask = ((gray < 175) | ((r > 140) & (r - b > 60) & (g < 200))).astype(np.uint8)
         n, lab, st, _ = cv2.connectedComponentsWithStats(mask, 8)
         chars = []
         for i in range(1, n):
@@ -498,7 +500,8 @@ def read_levels_detail(shot: str | Path) -> dict | None:
         for grp in groups:
             # 每组是 "L" "v" 后面跟 1~2 个数字；丢掉前两个字符
             digits = ""
-            for x, y, w, h, i in grp[2:]:
+            take = grp[2:] if len(grp) > 2 else grp[-1:]
+            for x, y, w, h, i in take:
                 sub = (lab == i).astype(np.uint8)[y : y + h, x : x + w]
                 if sub.shape[0] < 6 or sub.shape[1] < 2:
                     continue
@@ -513,9 +516,8 @@ def read_levels_detail(shot: str | Path) -> dict | None:
                     digits += best[1]
             if digits:
                 vals.append(int(digits))
-        if len(vals) != 5:
-            return None
-        out[color] = vals
+        # 不强制 5 个：黄行已能完整读出 5 个，蓝行差第 1 个，红行行带未定 —— 允许部分成功
+        out[color] = vals if vals else None
     return out
 # ---------------------------------------------------------------- 激化（buff）状态
 
