@@ -41,6 +41,11 @@ BANNER_SCAN = (60, 330, 150, 270)    # 选中训练上方那条「搏鬥 神速�
 PANEL_I = (167, 330)  # 训练页 類別 右上角的 i
 PANEL_CLOSE = (360, 1180)
 
+# 主界面「商量」按钮 (430,1090) 右上角的次数角标：粉圆直径 32~34，圆心 ≈(496,1081)
+CONSULT_BADGE_SCAN = (400, 1030, 560, 1140)
+# 训练页左侧「商量」胶囊 (110,745) 右上角的同名角标：粉圆直径 ≈28，圆心 ≈(138,693)
+CONSULT_BADGE_SCAN_TRAINING = (114, 666, 168, 724)
+
 _RE_LV = re.compile(r"Lv\s*(\d{1,3})", re.IGNORECASE)
 
 
@@ -193,27 +198,32 @@ def selected_tile(shot_path: str | Path) -> int | None:
     return None
 
 
-def find_consult_badge(shot: str | Path) -> dict:
+def find_consult_badge(shot: str | Path, region: tuple[int, int, int, int] | None = None) -> dict:
     """找「商量」牌子右上角那个粉色数字角标，并把白字抠出来。
 
     返回 {"rect": (x,y,w,h), "glyph": 0/1 掩码 ndarray 或 None}；找不到 rect=None。
 
-    现状（2026-12-11）：**角标能稳定定位、白字能干净抠出来，但还没有「认数字」的可靠办法**——
-    Windows OCR 对这种 11×16 的白字死活不出数；`data/digit_templates` 那 72 张是 40×50 的
-    增益数字，二值化后是大块实心，拿来做 IoU 比对上会全部撞在一起（5/8/9 分不开）。
-    要真正读出来，需要 1/2/3 三档各一张真实角标样本做模板。
+    2026-12-11 晚修正：**搜索区域以前是错的**（620~820 / 20~260，那是左侧类別面板里
+    「還剩N次」激化胶囊的位置，读出来的数字跟商量次数毫无关系）。实测角标在
+    「商量」按钮 (430,1090) 的右上角：粉色圆直径 32~34px，圆心 ≈(496,1081)，
+    白字居中，笔画宽 5~6px。
+
+    数字识别用 `glyphs.match_glyph`（`data/glyphs/game_glyphs.json` 那套字形库），
+    实测「2」的 IoU 0.809、类间 margin 0.036——margin 比官方 MaaUma 的 0.04 阈值略低一点点，
+    所以 match_glyph 里已经把「同一数字的多个变体」先合并再比类间差值。
     """
     import cv2
     import numpy as np
     from PIL import Image
 
+    x0, y0, x1, y1 = region or CONSULT_BADGE_SCAN
     im = np.asarray(Image.open(shot).convert("RGB")).astype(int)
-    region = im[620:820, 20:260]
-    r, g, b = region[:, :, 0], region[:, :, 1], region[:, :, 2]
+    region_rgb = im[y0:y1, x0:x1]
+    r, g, b = region_rgb[:, :, 0], region_rgb[:, :, 1], region_rgb[:, :, 2]
     pink = ((r > 190) & (g < 130) & (b > 80) & (b < 200)).astype(np.uint8)
     n, lab, stats, cent = cv2.connectedComponentsWithStats(pink, 8)
     cands = [
-        (stats[i][0] + 20, stats[i][1] + 620, stats[i][2], stats[i][3], stats[i][4])
+        (stats[i][0] + x0, stats[i][1] + y0, stats[i][2], stats[i][3], stats[i][4])
         for i in range(1, n)
         if 20 <= stats[i][2] <= 45 and 20 <= stats[i][3] <= 45 and stats[i][4] >= 250
     ]
@@ -237,6 +247,32 @@ def find_consult_badge(shot: str | Path) -> dict:
     return {"rect": (int(x), int(y), int(w), int(h)), "glyph": glyph}
 
 
+def read_consult_times(shot: str | Path, regions: tuple | None = None) -> dict:
+    """读「商量」角标上的剩余次数（1~3，用字形库认）。
+
+    **角标有两个位置**（实测）：
+      · 主界面：商量按钮 (430,1090) 右上角，粉圆圆心 ≈(496,1081) → CONSULT_BADGE_SCAN
+      · 训练页：左侧「商量」胶囊 (110,745) 右上角，粉圆圆心 ≈(138,693) → CONSULT_BADGE_SCAN_TRAINING
+    只认主界面那个的话，每回合在训练页就永远读不到，只能靠「半年换一次」去猜——实测猜错过。
+
+    返回 {"ok": bool, "value": int|None, "rect": ..., "score": float}。
+    读不出来（次数 0 时角标不显示 / 字形库不认）时 ok=False，调用方**不要**拿它去覆盖账本。
+    """
+    from app.core import glyphs
+
+    for region in (regions or (CONSULT_BADGE_SCAN, CONSULT_BADGE_SCAN_TRAINING)):
+        badge = find_consult_badge(shot, region)
+        if badge["glyph"] is None:
+            continue
+        r = glyphs.match_glyph(badge["glyph"])
+        value = r["digit"] if r["ok"] and 0 <= (r["digit"] or 99) <= 3 else None
+        if value is not None:
+            return {"ok": True, "value": value, "rect": badge["rect"], "score": r["score"]}
+        return {"ok": False, "value": None, "rect": badge["rect"], "score": r["score"]}
+    return {"ok": False, "value": None, "rect": None, "score": 0.0}
+
+
+
 # ---------------------------------------------------------------- 一览
 
 
@@ -252,13 +288,18 @@ def describe(shot: str | Path) -> str:
 # ---------------------------------------------------------------- 界面判定（多证据投票）
 
 def training_screen_evidence(shot: str | Path) -> dict:
-    """训练界面 vs 育成主界面：四条证据里满足几条。
+    """训练界面 vs 育成主界面：几条证据里满足几条。
 
     为什么要多证据：主界面**也有**属性行和左侧类別面板，只看数字会把主界面当训练界面
     （2026-12-11 踩过：在主界面按训练格坐标点，点开了「商量」弹窗）。
     训练界面独有的是：① y185~235 那条「球類/搏鬥/自由 + 設施名」横幅，
     ② 底部 5 个训练格（点得到分类徽章），③「確定/連結」角标一带的 tile_row 模板分。
-    主界面只有属性行和类別面板。
+
+    **2026-12-11 夜修正（重要）**：`tile_row` 模板分不能再当主判据了——实测主界面
+    0.309、训练界面 0.295，完全反过来了（模板是底部那条 674×156 的格子带，主界面底部
+    那排圆按钮也能蹭到分）。现在以 **「確定」黄缎带** 为硬标志（`find_confirm`）：
+    主界面实测 None、训练界面 (486,1134)/(614,1135)，两边干净分开。
+    旧判据（横幅 + 3 条证据投票）只在缎带缺失时做兜底。
     """
     from app.core import vision
     from app.core.ocr import numbers_in
@@ -266,13 +307,39 @@ def training_screen_evidence(shot: str | Path) -> dict:
     ev = {}
     ev["banner"] = read_selected_color(shot) is not None
     colors = read_tile_colors(shot, None)
-    ev["tiles"] = sum(1 for c in colors if c) >= 4
+    # 底部 5 格的分类徽章能认出 ≥3 个 → 只有训练界面有这 5 个格子
+    # （实测主界面只认得 1 个：那个位置的圆按钮蹭出来的假阳性）
+    ev["tiles"] = sum(1 for c in colors if c) >= 3
     sc = vision.scores(vision.load(shot))
     ev["tile_row"] = sc["tile_row"] >= 0.28
     ev["stats"] = len(numbers_in(shot, (55, 846, 665, 884), scale=2)) >= 5
-    ev["count"] = sum(1 for k, v in ev.items() if k != "count" and v)
-    ev["is_training"] = ev["banner"] and ev["count"] >= 3
+    ev["ribbon"] = find_confirm(shot) is not None
+    ev["count"] = sum(1 for k, v in ev.items() if k not in ("count", "ribbon") and v)
+    # 缎带是硬标志（主界面 None / 训练界面有）；「刚进训练页、什么都没选中」那种帧没有缎带，
+    # 靠 5 格徽章兜底（exec_verify 那种：徽章 3 个、缎带无）。
+    ev["is_training"] = ev["ribbon"] or ev["tiles"]
     return ev
+
+
+def at_home(shot: str | Path) -> bool:
+    """是不是停在「育成主界面」（休息/外出/商量/訓練/競賽 那排按钮那一页）。
+
+    判定（实测）：类別面板模板分 ≥0.70，**并且**不是训练界面。
+    训练界面的 class_panel 也高（0.8~0.9），不排掉就会把训练页当主界面——
+    然后在主界面坐标上点「訓練」(360,1002)，在训练页上那一下就是点训练格，
+    点中已选中的格子等于直接开始训练（白烧一个回合）。
+
+    这个判定原来只写在 `tools/do_consult.py::at_home` 里，商量收尾和主循环各抄了一份；
+    现在统一放这里，两边共用同一套前提。
+    """
+    from app.core import vision
+
+    try:
+        if training_screen_evidence(shot)["is_training"]:
+            return False
+        return vision.scores(vision.load(shot))["class_panel"] >= 0.70
+    except Exception:  # noqa: BLE001 —— 读图失败就当「不在主界面」，调用方会去点返回
+        return False
 
 
 # ---------------------------------------------------------------- 「確定」缎带（照 MaaUma 的思路：认按钮，不写死坐标）

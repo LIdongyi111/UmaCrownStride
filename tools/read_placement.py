@@ -24,8 +24,9 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import bond, cards, heads, heads_geometry, uaf, vision
+from app.core import bond, cards, consult, heads, heads_geometry, uaf, vision
 from app.core.adb import Adb, AdbConfig
+from app.core.ocr import numbers_in
 
 ROOT = Path(r"F:\UmaAuto")
 IMG = ROOT / "runtime" / "img"
@@ -45,6 +46,25 @@ def deck_chara_map() -> dict[int, int]:
     db = cards.card_db()
     out = {db[cid]["charaId"]: i for i, cid in enumerate(deck) if cid}
     out.update(NPC_PERSON)
+    return out
+
+
+def deck_chara_type() -> dict[str, str]:
+    """charaId → 卡种（速/耐/力/根/智/友），给 heads_geometry 用卡种徽章筛候选用。
+
+    卡种直接从 deck.json 的卡名前缀取（`[友]都留岐凉花` → `友`），不用再查一次卡库。
+    """
+    if not DECK_JSON.exists():
+        return {}
+    deck = json.loads(DECK_JSON.read_text(encoding="utf-8"))
+    db = cards.card_db()
+    out: dict[str, str] = {}
+    for i, cid in enumerate(deck.get("cardIds") or []):
+        if not cid:
+            continue
+        name = (deck.get("names") or [""] * 6)[i]
+        if len(name) >= 3 and name[0] == "[" and name[2] == "]":
+            out[str(db[cid]["charaId"])] = name[1]
     return out
 
 
@@ -88,20 +108,46 @@ def main(argv: list[str] | None = None) -> int:
     print(f"入口选中第 {selected + 1 if selected is not None else '?'} 格")
 
     shots: dict[int, Path] = {selected: entry} if selected is not None else {}
+
+    def which_tile(shot_path: Path) -> int | None:
+        """这张图里「確定」缎带落在第几格（0 基）；没认出来给 None。"""
+        rib = uaf.find_confirm(shot_path)
+        if rib is None:
+            return None
+        idx = min(range(5), key=lambda k: abs(uaf.TILE_CENTERS[k] - rib[0]))
+        return idx if abs(uaf.TILE_CENTERS[idx] - rib[0]) <= 45 else None
+
     for i in [i for i in range(5) if i != selected]:
         x = (uaf.TILE_X[i][0] + uaf.TILE_X[i][1]) // 2
-        adb.tap(x, TILE_TAP_Y, settle=SETTLE)
         shots[i] = IMG / f"tile{i}.png"
-        adb.screenshot(shots[i])
+        # 点完必须**核对选中的是不是第 i 格**：实测有一次点「力」却选到了「智」，
+        # 于是两格读到同一组人头（同一张卡出现在两个训练上，UmaAi 直接算错）。
+        # 重试是安全的**只因为**我们确认了「选中的是别的格」——如果压根没认出缎带，
+        # 就绝不能重点（那一格可能已经是选中状态，再点一下 = 直接开始训练、白烧回合）。
+        for attempt in range(3):
+            adb.tap(x, TILE_TAP_Y, settle=SETTLE)
+            adb.screenshot(shots[i])
+            got = which_tile(shots[i])
+            if got == i:
+                break
+            if got is None:
+                print(f"[stop] 点第 {i + 1} 格后连「確定」缎带都找不到，"
+                      f"不敢再点（再点可能直接开练），停手")
+                return 1
+            print(f"[warn] 点第 {i + 1} 格后选中的是第 {got + 1} 格，重试（{attempt + 1}/3）")
+        else:
+            print(f"[stop] 第 {i + 1} 格连点 3 次都选不中，停手不猜")
+            return 1
     # ⚠️ 千万别点回原来那格：**点已经选中的格子 = 直接开始训练**（会消耗回合）。
     # 之前就是「遍历完点回去」，结果一采集完就把回合用掉了、界面也切走了。
     # 现在采完就停在最后被选中的那格，由 execute_turn 按「確定」缎带位置自己判断该点谁。
     print(f"采完停在最后选中的那格（原来入口是第 {selected + 1 if selected is not None else '?'} 格）")
 
     chara2person = deck_chara_map()
+    chara2type = deck_chara_type()
     entry_colors = uaf.read_tile_colors(entry, selected)  # 兜底：入口截图按徽章/底色读一遍
     colors: list[str | None] = [None] * 5
-    distribution: list[list[int]] = []
+    per_tile: list[list[dict]] = [[] for _ in range(5)]
     friendship: dict[int, int] = {}
     hints: set[int] = set()
     unknown: list[str] = []
@@ -109,7 +155,6 @@ def main(argv: list[str] | None = None) -> int:
     for i in range(5):
         shot = shots.get(i)
         if shot is None:
-            distribution.append([])
             continue
         color = uaf.read_selected_color(shot)  # 这格刚被点中，上方横幅底色就是它当前的颜色
         if color is None:
@@ -117,27 +162,61 @@ def main(argv: list[str] | None = None) -> int:
         if color is None:
             color = entry_colors[i]
         colors[i] = color
-        img = np.asarray(Image.open(shot).convert("RGB"))
-        # 几何优先：先由圆检测+白环+羁绊条定「几个头、在哪」，身份只负责命名
-        # 圆检测 ∪ 羁绊条锚点（纯圆检测在「3 个人头竖排」时会漏，实测只出 1 个）
-        got = [r for r in heads.read_heads_union(shot) if r["ok"]]
-        # hint 按「这个头」判（几何头的 y 和写死槽位对不上，老的槽位法会漏）
+        # 几何优先：固定 5 槽位（242 + 115*slot）→ 每个槽位用「圆 ∪ 下半弧白环+羁绊条圆帽」确认，
+        # 再认身份。**只在卡组这 8 个人里认**（6 张卡 + 记者/理事长），这是 MaaUma
+        # `LarcSupportReader` 的 identity_matcher 设计（caller 提供已验证的卡组）。
+        # 2026-12-11 夜：闪彩（羁绊第 4 格起）会把白环顶掉、把条子变金色，老的两道门
+        # （白环≥0.55 且青色条≥0.30）会把整个头丢掉——速格「神鹰(MAX)+大鸣大放」只认出大鸣。
+        per_tile[i] = heads_geometry.read_heads(
+            shot, candidates=[str(c) for c in chara2person], types=chara2type)
 
+    # **同一个人在整屏只可能站一个训练格**：5 格扫完再统一去重，重复的只留分高的那格。
+    # （单格内「两个头不可能是同一张卡」已经在 heads_geometry.read_heads 里做掉了，这里管跨格。）
+    # 注意同分的情况也要去重：实测「力」和「智」两格都匹配到黄金巨匠且分数一样(0.650)，
+    # 用 `<` 比就会把两格都留下 → 同一张卡出现在两个训练上。
+    owner: dict[int, tuple[int, float]] = {}
+    for tile_index, rows in enumerate(per_tile):
+        for r in rows:
+            if not r["ok"]:
+                continue
+            keep = owner.get(r["chara_id"])
+            if keep is None or r["score"] > keep[1]:
+                owner[r["chara_id"]] = (tile_index, r["score"])
+
+    distribution: list[list[int]] = []
+    for i in range(5):
+        shot = shots.get(i)
+        rows = per_tile[i]
+        got: list[dict] = []
+        for r in rows:
+            if not r["ok"]:
+                continue
+            if owner.get(r["chara_id"], (None, 0.0))[0] != i:
+                # 同一张卡已经判给别格（分数更高或同分取先出现的），这格这份不算
+                r = {**r, "ok": False, "dup_of_tile": owner.get(r["chara_id"])}
+            got.append(r)
         persons = [chara2person[r["chara_id"]] for r in got if r["chara_id"] in chara2person]
         others = [r for r in got if r["chara_id"] not in chara2person]
+        unidentified = [r for r in rows if not r["ok"]]
         distribution.append(persons)
         # 羁绊条 + hint：谁站在这格，就顺手量谁的
-        for r in got:
-            if r["chara_id"] not in chara2person:
-                continue
-            person = chara2person[r["chara_id"]]
-            if heads.hint_near(shot, r["y"], r["x"]):
-                hints.add(person)
-            m = bond.measure(img, r["y"])
-            if m["ok"]:
-                friendship[person] = m["friendship"]
-        line = f"  {uaf.TILE_NAME[i]}({uaf.COLOR_CN.get(color, '?') if color else '?'}) 人头 {len(got)}: "
+        if shot is not None:
+            img = np.asarray(Image.open(shot).convert("RGB"))
+            for r in got:
+                if r["chara_id"] not in chara2person:
+                    continue
+                person = chara2person[r["chara_id"]]
+                if heads.hint_near(shot, r["y"], r["x"]):
+                    hints.add(person)
+                m = bond.measure(img, r["y"])
+                if m["ok"]:
+                    friendship[person] = m["friendship"]
+        line = f"  {uaf.TILE_NAME[i]}({uaf.COLOR_CN.get(colors[i], '?') if colors[i] else '?'}) 人头 {len(rows)}: "
         line += " ".join(f"人{p}" for p in persons) or "-"
+        if unidentified:
+            line += "  | 认不出: " + " ".join(
+                f"y={r['y']} best={r['score']}(margin {r['margin']})" for r in unidentified)
+            unknown.extend(f"{uaf.TILE_NAME[i]}:y{r['y']}" for r in unidentified)
         if others:
             line += "  | 未识别: " + " ".join(f"{r['chara_id']}({r['score']})" for r in others)
             unknown.extend(f"{uaf.TILE_NAME[i]}:{r['chara_id']}" for r in others)
@@ -156,12 +235,63 @@ def main(argv: list[str] | None = None) -> int:
     print(f"→ 羁绊 = { {p: f for p, f in sorted(friendship.items())} }")
     print(f"→ 有 hint(感叹号) 的人 = {sorted(hints)}")
 
+    # ---- 15 个训练等级（UAF 专属，每回合都会涨）--------------------------------
+    # 一局里三色设施 Lv 每回合都在变，UmaAi 拿它算「相谈怎么改」「训练收益」，
+    # 不重读就一直在用开局那份 [1,1,1,...]。做法照 live_panel --uaf：点「類別」旁 ⓘ →
+    # 截图 → 读三色 Lv → 關閉。读完必须确认回到训练界面，否则上层一点就会乱点。
+    levels_state: list[int] | None = None
+    if args.dry:
+        print("（--dry：不点 ⓘ、不读等级和技能Pt，也不写 state）")
+        return 0
+    if not args.no_levels:
+        levels = uaf.read_levels_live(adb, IMG / "uaf_levels.png")
+        detail = {c: levels[c]["levels"] for c in uaf.COLORS}
+        if all(levels[c]["ok"] for c in uaf.COLORS):
+            levels_state = uaf.flatten(levels)
+            print("→ uaf_trainingLevel = " + " / ".join(
+                f"{uaf.COLOR_CN[c]}Lv{sum(levels[c]['levels'])}" for c in uaf.COLORS)
+                + f" {levels_state}")
+        else:
+            print(f"[warn] 三色等级没读全（保持原值）：{detail}")
+        back = IMG / "place_back.png"
+        adb.screenshot(back)
+        if not (uaf.training_screen_evidence(back)["is_training"] or uaf.at_home(back)):
+            print("[stop] 读完等级没回到训练界面，上层别乱点")
+            return 1
+
+    # ---- 商量剩余次数（训练页左侧「商量」角标）------------------------------
+    # 每半年刷新 3 次、不累积，是 UmaAi 算「相谈」的资源。**以角标为准**，
+    # 别再靠「日期标签换半年」去猜——实测猜错过（屏幕 1 次，账本算成 3 次）。
+    badge_shot = IMG / "place_back.png"
+    adb.screenshot(badge_shot)
+    badge = uaf.read_consult_times(badge_shot)
+    if badge["ok"]:
+        consult.adopt(badge["value"])
+        print(f"→ uaf_xiangtanRemain = {badge['value']}（角标，字形分 {badge['score']}）")
+    else:
+        print(f"[warn] 商量角标没读出来（rect={badge['rect']}），沿用账本值 {consult.remaining()}")
+
+    # ---- 技能 Pt（右侧「技能Pt」框）每回合都会涨，面板的预测分要用它 -------------
+    skill_pt: int | None = None
+    pt_shot = IMG / "place_pt.png"
+    adb.screenshot(pt_shot)
+    pts = numbers_in(pt_shot, (600, 840, 700, 900), scale=2)
+    if pts:
+        skill_pt = pts[0]
+        print(f"→ skillPt = {skill_pt}")
+    else:
+        print("[warn] 技能Pt 没读到，沿用旧值")
+
     if args.dry:
         return 0
 
     state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
     if all(colors):
         state["uaf_trainingColor"] = [uaf.COLORS.index(c) + 1 for c in colors]
+    if levels_state is not None:
+        state["uaf_trainingLevel"] = levels_state
+    if skill_pt is not None:
+        state["skillPt"] = skill_pt
     padded = [row + [-1] * (5 - len(row)) for row in distribution]
     state["personDistribution"] = [row[:5] for row in padded]
 

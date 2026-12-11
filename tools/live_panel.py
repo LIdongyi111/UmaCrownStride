@@ -188,18 +188,24 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"[mood] 干劲 {m['name']}（H={m['hue']}）")
                 else:
                     print("[warn] 干劲标签没认出来，沿用旧值")
-                badge = glyphs.read_number(shot, (123, 675, 155, 706), mode="bright",
-                                           min_area=20, min_h=6)
-                if badge["ok"] and 0 <= badge["value"] <= 3:
+                badge = uaf.read_consult_times(shot)
+                badge_ok = badge["ok"]
+                if badge_ok:
                     consult.adopt(badge["value"])  # 读到了就以角标为准
-                    print(f"[consult] 角标读到 {badge['value']} 次")
+                    print(f"[consult] 角标读到 {badge['value']} 次（字形分 {badge['score']}）")
+                else:
+                    print(f"[warn] 商量角标没读出来（rect={badge['rect']}），沿用账本值")
                 state["uaf_xiangtanRemain"] = consult.remaining()
+            else:
+                badge_ok = False
             STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
             t0 = time.time()
             panel = ai.analyze(state)
-            if panel.date:
-                consult.update_label(panel.date)  # 换半年就自动清零
+            # 「换半年清零」只是**角标读不出来时的兜底**：角标是屏幕上的真值，
+            # 让它去覆盖会把读到的 1 次又算回 3 次（实测踩过）。
+            if panel.date and not badge_ok:
+                consult.update_label(panel.date)
             show(panel, shot, state, time.time() - t0)
             if not args.watch:
                 return 0 if panel.ok else 1

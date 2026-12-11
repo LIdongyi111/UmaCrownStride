@@ -65,18 +65,25 @@ def match_glyph(mask: np.ndarray) -> dict:
     w = xs.max() - xs.min() + 1
     aspect = w / h if h else 0.0
     b = bank()
-    scores: list[tuple[float, str]] = []
+    # **每个数字只留最高分的那个变体**，再在「数字类」之间比 margin。
+    # 直接在变体之间比会冤枉变体多的数字（2 有 6 个变体，真实角标 "2" 内部 margin 只有 0.036
+    # 被卡掉）。MaaUma 也是这么做的：main_menu_state_parts/glyphs.py::_rank_glyph_digits
+    # 先 best_by_digit 合并，再算相邻分差。
+    best_by_digit: dict[int, float] = {}
     for i, tmpl in enumerate(b["masks"]):
         inter = float((q & tmpl).sum())
         union = float((q | tmpl).sum()) or 1.0
         iou = inter / union
         penalty = min(0.25, abs(aspect - b["aspects"][i]) * 0.35)
-        scores.append((iou - penalty, b["labels"][i]))
-    scores.sort(reverse=True)
-    best, second = scores[0], scores[1][0] if len(scores) > 1 else 0.0
-    ok = best[0] >= 0.55 and (best[0] - second) >= 0.04
-    return {"digit": int(best[1]) if ok else None, "score": round(best[0], 3),
-            "margin": round(best[0] - second, 3), "ok": ok}
+        digit = int(b["labels"][i])
+        if digit not in best_by_digit or iou - penalty > best_by_digit[digit]:
+            best_by_digit[digit] = iou - penalty
+    ranked = sorted(best_by_digit.items(), key=lambda kv: kv[1], reverse=True)
+    best_digit, best_score = ranked[0]
+    second = ranked[1][1] if len(ranked) > 1 else 0.0
+    ok = best_score >= 0.55 and (best_score - second) >= 0.04
+    return {"digit": best_digit if ok else None, "score": round(best_score, 3),
+            "margin": round(best_score - second, 3), "ok": ok}
 
 
 def _components(mask: np.ndarray, min_area: int, min_h: int) -> list[tuple[int, int, int, int]]:

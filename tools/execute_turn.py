@@ -87,13 +87,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[stats] 五维 {vals}（总 {sum(vals)}）")
     else:
         print(f"[warn] 五维没读全：{vals}")
-    # 友人卡阶段：一旦「外出」按钮上出现红小人（可外出），就说明已经解锁外出 → 第 4 项
+    # 友人卡阶段：一旦「外出」按钮上出现红小人（可外出），就说明已经解锁外出
+    # → 我们账本记 4（After unlocking outgoing），写状态时换算成 UmaAi 的
+    # `lianghua_outgoingStage = 2`（**只能是 0/1/2**，填 3 以上 UmaAi 会断言崩溃）。
     if uaf.outing_available(shot):
         cur = friend.load()
-        if cur.get("stage") != friend.STAGE_AFTER_UNLOCK:
+        if cur.get("stage") in (None, friend.STAGE_NO_CARD, friend.STAGE_BEFORE_FIRST_CLICK,
+                                friend.STAGE_BEFORE_UNLOCK):
             friend.save({**cur, "stage": friend.STAGE_AFTER_UNLOCK})
-            friend.apply_to_state()
-            print(f"[friend] 外出已解锁 → 友人卡阶段 = {friend.STAGE_AFTER_UNLOCK}（After unlocking outgoing）")
+            print(f"[friend] 外出已解锁 → 友人卡阶段 = {friend.STAGE_AFTER_UNLOCK}"
+                  f"（UmaAi lianghua_outgoingStage = 2）")
     vit = stats.vital(shot)
     if vit.get("ok"):
         state["vital"] = round(vit["value"])
@@ -120,6 +123,9 @@ def main(argv: list[str] | None = None) -> int:
         v = stats.vital(shot)
         if v["ok"]:
             state["vital"] = int(round(v["value"] * int(state.get("maxVital") or 100) / 100))
+        # 友人卡阶段**必须在问之前同步进内存这份 state**：apply_to_state() 只改磁盘，
+        # 内存里还是旧值 → UmaAi 一直看到 lianghua_outgoingStage=0 → 那行永远写「友人卡未点击」。
+        friend.apply_to_dict(state)
         panel = ai.analyze(state)
     finally:
         ai.stop()
@@ -187,15 +193,21 @@ def main(argv: list[str] | None = None) -> int:
             subprocess.run([sys.executable, "tools/do_consult.py",
                             "--from", cn_to_cn[src], "--to", cn_to_cn[dst], "--go"],
                            cwd=str(ROOT), check=False)
-        # 商量完回训练界面：**先确认在主界面**再点「訓練」（之前直接点，可能点进别的页）
+        # 商量完回训练界面：**先确认在主界面**再点「訓練」（之前直接点，可能点进别的页；
+        # 更糟的是判错成主界面后在训练页上点 (360,1002) = 点训练格，点中已选中的格子就直接开练）
         shot2 = IMG / "after_consult.png"
         adb.screenshot(shot2)
+        home = False
         for _ in range(3):
-            if vision.scores(vision.load(shot2))["class_panel"] >= 0.70:
+            if uaf.at_home(shot2):
+                home = True
                 break
             print("  商量后不在主界面 → 点「返回」")
             adb.tap(*BACK_BTN, settle=1.8)
             adb.screenshot(shot2)
+        if not home:
+            print("[stop] 商量后退不回主界面，不敢点「訓練」，停手")
+            return 3
         adb.tap(360, 1002, settle=2.5)
         ok = False
         for _ in range(3):
@@ -207,6 +219,11 @@ def main(argv: list[str] | None = None) -> int:
         if not ok:
             print("[stop] 商量后没回到训练界面，停手")
             return 3
+        # **商量会改颜色、也可能改掉「谁被选中」**，所以必须重新截一张，
+        # 不能拿商量前那张旧图去找「確定」缎带（旧图里缎带在原来的格子上，直接点等于瞎点）
+        shot = IMG / "exec_after_consult.png"
+        adb.screenshot(shot)
+        print("  商量完重新截图，按新画面找「確定」缎带")
 
     idx = ACTION_TO_TILE[action]
     x = uaf.TILE_CENTERS[idx]

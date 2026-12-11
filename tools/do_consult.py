@@ -22,6 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core import uaf, vision
+from app.core import consult as consult_ledger
 from app.core.adb import Adb, AdbConfig
 
 ROOT = Path(r"F:\UmaAuto")
@@ -42,13 +43,8 @@ def shot(adb: Adb, name: str) -> Path:
 
 
 def at_home(shot_path: Path) -> bool:
-    """主界面判定：类別面板模板分高（实测主界面 0.83~0.91、商量弹窗 0.2~0.25）。"""
-    try:
-        if uaf.training_screen_evidence(shot_path)["is_training"]:
-            return False   # 训练界面也算「类別面板分高」，必须排掉，否则会误判成在主界面
-        return vision.scores(vision.load(shot_path))["class_panel"] >= 0.70
-    except Exception:
-        return False
+    """主界面判定：统一用 `uaf.at_home`（类別面板分高 **且** 不是训练界面）。"""
+    return uaf.at_home(shot_path)
 
 
 def find_color_discs(shot_path: Path) -> list[dict]:
@@ -98,6 +94,11 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     adb = Adb(AdbConfig())
+    # 「商量」角标上的剩余次数（实测能读了：粉圆 + 白字字形库，见 uaf.read_consult_times）。
+    # 执行前读一次，收尾回主界面再读一次：**次数真的掉 1** 才算这次商量生效了。
+    before_times = uaf.read_consult_times(shot(adb, "consult_before.png"))
+    print(f"商量前角标：{before_times['value'] if before_times['ok'] else '读不出'}"
+          f"（rect={before_times['rect']}）")
     adb.tap(*CONSULT_BTN, settle=2.0)
     p = shot(adb, "consult_dialog.png")
     discs = find_color_discs(p)
@@ -142,6 +143,25 @@ def main(argv: list[str] | None = None) -> int:
         adb.tap(*BACK_BTN, settle=1.8)
         p_back = shot(adb, "consult_back.png")
     print("回主界面：", at_home(p_back))
+
+    # 记账 + 校验：商量次数必须在主界面角标上真的少 1（以前只「点了」就当成功，账本从没记过账，
+    # 导致 UmaAi 以为还有 2 次，后续的「相谈 X->Y」建议全建在错的前提上）
+    after_times = uaf.read_consult_times(p_back)
+    print(f"商量后角标：{after_times['value'] if after_times['ok'] else '读不出'}")
+    if before_times["ok"] and after_times["ok"]:
+        if after_times["value"] < before_times["value"]:
+            consult_ledger.adopt(after_times["value"])
+            print(f"[ok] 商量生效：{before_times['value']} → {after_times['value']} 次（账本已同步）")
+        else:
+            print(f"[fail] 角标次数没变（{before_times['value']} → {after_times['value']}），商量可能没执行")
+            return 2
+    elif before_times["ok"]:
+        # 次数归 0 时角标就不显示了，读不到也算「用掉一次」
+        consult_ledger.use(1)
+        print("[warn] 商量后角标消失（多半是次数归 0），账本记 1 次")
+    else:
+        consult_ledger.use(1)
+        print("[warn] 角标读不出来，按「用掉 1 次」记账")
 
     p3 = shot(adb, "consult_done.png")
     print("class:", vision.classify(vision.load(p3)))
