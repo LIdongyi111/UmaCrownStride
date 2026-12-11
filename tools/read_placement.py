@@ -50,6 +50,7 @@ def deck_chara_map() -> dict[int, int]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--no-levels", action="store_true", help="跳过训练等级读取")
     ap.add_argument("--dry", action="store_true", help="只打印，不写 state")
     args = ap.parse_args(argv)
 

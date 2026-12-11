@@ -128,9 +128,9 @@ def main(argv: list[str] | None = None) -> int:
         # 回合数用屏幕上的「剩餘 N」反推（字形库读得出来了），不再盲目 +1
         probe = shot(adb, "loop_turn.png")
         rem = stats.remaining_turns(probe)
-        uaf = stats.uaf_remaining(probe)
+        uaf_left = stats.uaf_remaining(probe)
         hint_turn = stats.turn_from_remaining(rem)      # 由「剩餘 N」推：turn = 11 − N（出道前才成立）
-        uaf_turn = stats.turn_from_uaf(uaf, hint_turn)  # 由「U.A.F.剩餘」推：U.A.F. 在第 24 回合结束后来一次，之后每 12 回合
+        uaf_turn = stats.turn_from_uaf(uaf_left, hint_turn)  # 由「U.A.F.剩餘」推：U.A.F. 在第 24 回合结束后来一次，之后每 12 回合
         if uaf_turn is not None and hint_turn is not None and uaf_turn != hint_turn:
             print(f"[warn] 两个数推出来的回合不一致：剩餘推 {hint_turn} / UAF 推 {uaf_turn}，以 UAF 为准")
         turn = uaf_turn if uaf_turn is not None else (
@@ -143,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
             turn = prev + 1
         if uaf_turn is None and hint_turn is None:
             print(f"[warn] 两个数都读不出来，沿用 state.turn={turn}")
-        print(f"[counts] 剩餘 {rem} · U.A.F.剩餘 {uaf} → 回合 {turn}"
+        print(f"[counts] 剩餘 {rem} · U.A.F.剩餘 {uaf_left} → 回合 {turn}"
               + (f"（state 里原本 {state.get('turn')}，已校正）" if turn != state.get("turn") else ""))
         state["turn"] = turn
         # 主界面上「外出」有红小人 = 外出已解锁 → 友人卡阶段第 4 项

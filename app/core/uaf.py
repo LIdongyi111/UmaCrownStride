@@ -459,13 +459,13 @@ DETAIL_ROWS = (("blue", 200, 234), ("red", 500, 534), ("yellow", 800, 834))
 def read_levels_detail(shot: str | Path) -> dict | None:
     """「競技類別詳情」面板 → 三色 × 五训练 的等级。
 
-    界面：左侧「類別」旁边点 ⓘ（约 (190,350)）打开；**一屏同时列出三色**，每色右边 5 个小图标，
-    下面写 LvN（速/耐/力/根/智 顺序）。实测：球類58→[6,12,13,17,10]、搏鬥27→[1,5,4,11,6]、
-    自由102→[26,16,21,26,13]。
+    点「類別」右边的 ⓘ（约 (190,350)）打开，**一屏同时列出三色**；每色右侧 5 个图标下面写 LvN
+    （速/耐/力/根/智）。实测真值：球類 → [6,12,13,17,10]，搏鬥 → [1,5,4,11,6]，自由 → [26,16,21,26,13]。
 
-    读法：那些 LvN 是**橙色小字**（Windows OCR 完全读不出，实测 2x/3x 放大、多个 y 带都是空），
-    所以走字形库：橙掩码 → 连通域按 x 排序 → 按「x 间距 >12」分组＝5 个标签 →
-    每组里字形匹配分 ≥0.60 的当数字（"L" 和 "v" 分数低，自然被筛掉）。
+    读法（踩了很多坑后的做法）：
+      · 这 5 个标签的 x 是固定的（绝对 300/385/465/545/630），y 是三行固定带
+      · 字色**不统一**（橙 / 深色 / 同一行里混着来），所以每个标签**两种掩码都试一遍**，取匹配分高的
+      · 每组是 "L" "v" + 1~2 个数字，跳过前面两个字符；少于 3 个字符时取最后一个
     """
     import cv2
     import numpy as np
@@ -473,140 +473,69 @@ def read_levels_detail(shot: str | Path) -> dict | None:
 
     from app.core import glyphs as _g
 
-    img = np.asarray(Image.open(shot).convert("RGB"))
+    img = np.asarray(Image.open(shot).convert("RGB")).astype(int)
     bank = _g.bank()
+    x_centers = (300, 385, 465, 545, 630)
     out: dict = {}
     for color, y0, y1 in DETAIL_ROWS:
-        crop = img[y0:y1, 285:710]
-        r, g, b = crop[:, :, 0], crop[:, :, 1], crop[:, :, 2]
-        # 蓝行/黄行的 LvN 是橙色（实测能读）；红行颜色偏深，暂时读不到（见 commit 说明）
-        mask = ((r > 140) & (r - b > 60) & (g > 50) & (g < 200)).astype(np.uint8)
-        n, lab, st, _ = cv2.connectedComponentsWithStats(mask, 8)
-        chars = []
-        for i in range(1, n):
-            x, y, w, h, area = [int(v) for v in st[i]]
-            # 这些 LvN 只有 ~12px 高，逐字符（L / v / 数字）分开
-            if area >= 15 and 3 <= w <= 16 and 9 <= h <= 18:
-                chars.append((x, y, w, h, i))
-        chars.sort(key=lambda c: c[0])
-        groups: list[list] = []
-        for c in chars:
-            if groups and c[0] - (groups[-1][-1][0] + groups[-1][-1][2]) <= 5:
-                groups[-1].append(c)
-            else:
-                groups.append([c])
-        vals = []
-        for grp in groups:
-            # 每组是 "L" "v" 后面跟 1~2 个数字；丢掉前两个字符
-            digits = ""
-            take = grp[2:] if len(grp) > 2 else grp[-1:]
-            for x, y, w, h, i in take:
-                sub = (lab == i).astype(np.uint8)[y : y + h, x : x + w]
-                if sub.shape[0] < 6 or sub.shape[1] < 2:
+        vals: list[int] = []
+        for cx in x_centers:
+            box = img[y0:y1, max(0, cx - 30) : cx + 32]
+            if box.size == 0:
+                vals = []
+                break
+            r, g, b = box[:, :, 0], box[:, :, 1], box[:, :, 2]
+            gray = (r + g + b) / 3.0
+            masks = {
+                "orange": ((r > 140) & (r - b > 60) & (g > 50) & (g < 200)).astype(np.uint8),
+                "dark": (gray < 150).astype(np.uint8),
+            }
+            best_digit = (0.0, None)
+            for mask in masks.values():
+                n, lab, st, _ = cv2.connectedComponentsWithStats(mask, 8)
+                chars = []
+                for i in range(1, n):
+                    x, y, w, h, area = [int(v) for v in st[i]]
+                    if area >= 12 and 3 <= w <= 16 and 9 <= h <= 18:
+                        chars.append((x, y, w, h, i))
+                if not chars:
                     continue
-                q = cv2.resize((sub * 255), (24, 32), interpolation=cv2.INTER_AREA)
-                qm = (q > 110).astype(np.uint8)
-                best = (0.0, None)
-                for k, t in enumerate(bank["masks"]):
-                    sc = int((qm & t).sum()) / max(int((qm | t).sum()), 1)
-                    if sc > best[0]:
-                        best = (sc, bank["labels"][k])
-                if best[1] is not None and best[0] >= 0.45:
-                    digits += best[1]
-            if digits:
-                vals.append(int(digits))
-        # 不强制 5 个：黄行已能完整读出 5 个，蓝行差第 1 个，红行行带未定 —— 允许部分成功
-        out[color] = vals if vals else None
-    return out
-# ---------------------------------------------------------------- 激化（buff）状态
-
-BUFF_HUE = {"blue": (95, 125), "red": None, "yellow": (18, 38)}
-
-
-# 「類別」三行圆标的 y（固定 UI，实测 378 / 500 / 622，间距 122）
-ROW_ANCHORS = {"blue": 378, "red": 500, "yellow": 622}
-
-
-def _row_anchors(hsv, cv2):
-    """三行「类別」的彩色圆标 y 坐标（蓝/红/黄各一个）。胶囊标在它上面。"""
-    import numpy as np
-
-    anchors: dict[str, int] = {}
-    for color, (lo, hi) in (("blue", (95, 125)), ("red", (0, 12)), ("yellow", (18, 38))):
-        sub = hsv[340:790, 80:210]
-        m = ((sub[:, :, 0] >= lo) & (sub[:, :, 0] <= hi)
-             & (sub[:, :, 1] > 120) & (sub[:, :, 2] > 120)).astype(np.uint8)
-        n, _, st, cen = cv2.connectedComponentsWithStats(m, 8)
-        best = None
-        for i in range(1, n):
-            area = int(st[i][4])
-            if area >= 900:
-                cy = int(cen[i][1]) + 340
-                if best is None or area > best[0]:
-                    best = (area, cy)
-        if best:
-            anchors[color] = best[1]
-    return anchors
-
-
-def read_buffs(shot: str | Path) -> dict:
-    """读左侧「類別」三行的「還剩N次」粉色小标 → 激化(buff)状态。
-
-    规则（用户确认）：某色竞技设施**合计等级到 50** 触发「激化」，持续 **2 回合**，可叠加。
-    UmaAi 字段：`uaf_buffActivated` / `uaf_buffNum`（3 个，蓝/红/黄）。
-
-    ⚠️ 行归属不能按固定 y 段分（踩过：把黄色的胶囊算成红色了）。
-    正确做法：先找三行各自的**彩色圆标**当锚点，再看胶囊落在**哪个锚点上方 20~110px**。
-    """
-    import cv2
-    import numpy as np
-    from PIL import Image
-
-    from app.core import glyphs as _g
-
-    img = np.asarray(Image.open(shot).convert("RGB"))
-    hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
-    anchors = dict(ROW_ANCHORS)  # 用固定行锚点（自动找锚点会误抓下方的红色元素）
-    out = {c: {"active": False, "num": 0} for c in ("blue", "red", "yellow")}
-    if not anchors:
-        return out
-
-    band = hsv[340:790, 20:215]
-    mask = (((band[:, :, 0] >= 155) | (band[:, :, 0] <= 8))
-            & (band[:, :, 1] > 140) & (band[:, :, 2] > 150)).astype(np.uint8)
-    n, _, st, _ = cv2.connectedComponentsWithStats(mask, 8)
-    pills = []
-    for i in range(1, n):
-        x, y, w, h, area = [int(v) for v in st[i]]
-        if 40 <= w <= 110 and 14 <= h <= 32 and area >= 300:
-            pills.append((x, y + 340, w, h, area))
-
-    bank = _g.bank()
-    for x, y, w, h, _ in pills:
-        # 归到「下方 20~110px 内最近的锚点」
-        cands = [(ay - y, c) for c, ay in anchors.items() if 20 <= (ay - y) <= 110]
-        if not cands:
-            continue
-        _, color = min(cands)
-        crop = img[y : y + h, 20 + x : 20 + x + w]
-        chsv = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
-        white = ((chsv[:, :, 1] < 90) & (chsv[:, :, 2] > 190)).astype(np.uint8)
-        cn, lab, cst, _ = cv2.connectedComponentsWithStats(white, 8)
-        best = (0.0, None)
-        for j in range(1, cn):
-            gx, gy, gw, gh, ga = [int(v) for v in cst[j]]
-            if not (8 <= gw <= 22 and 10 <= gh <= 26 and ga >= 20):
-                continue
-            m = (lab == j).astype(np.uint8)[gy : gy + gh, gx : gx + gw]
-            q = cv2.resize((m * 255), (24, 32), interpolation=cv2.INTER_AREA)
-            qm = (q > 110).astype(np.uint8)
-            for k, t in enumerate(bank["masks"]):
-                sc = int((qm & t).sum()) / max(int((qm | t).sum()), 1)
-                if sc > best[0]:
-                    best = (sc, bank["labels"][k])
-        num = int(best[1]) if best[1] is not None and best[0] >= 0.60 else None
-        out[color] = {"active": True, "num": num, "score": round(best[0], 2)}
-    return out
-
-
-
+                chars.sort(key=lambda c: c[0])
+                take = chars[2:] if len(chars) > 2 else chars[-1:]
+                digits, score = "", 0.0
+                for x, y, w, h, i in take:
+                    sub = (lab == i).astype(np.uint8)[y : y + h, x : x + w]
+                    q = cv2.resize((sub * 255), (24, 32), interpolation=cv2.INTER_AREA)
+                    qm = (q > 110).astype(np.uint8)
+                    bd = (0.0, None)
+                    for k, t in enumerate(bank["masks"]):
+                        sc = int((qm & t).sum()) / max(int((qm | t).sum()), 1)
+                        if sc > bd[0]:
+                            bd = (sc, bank["labels"][k])
+                    if bd[1] is not None and bd[0] >= 0.45:
+                        digits += bd[1]
+                        score += bd[0]
+                # 两位数被吃掉一位的兜底：字符 ≥4 个却只读出 1 位，就再试「从第 2 个字符起」并取 2 位
+                if len(digits) == 1 and len(chars) >= 4:
+                    alt = ""
+                    for x, y, w, h, i in chars[1:]:
+                        sub = (lab == i).astype(np.uint8)[y : y + h, x : x + w]
+                        q = cv2.resize((sub * 255), (24, 32), interpolation=cv2.INTER_AREA)
+                        qm = (q > 110).astype(np.uint8)
+                        bd = (0.0, None)
+                        for k, t in enumerate(bank["masks"]):
+                            sc = int((qm & t).sum()) / max(int((qm | t).sum()), 1)
+                            if sc > bd[0]:
+                                bd = (sc, bank["labels"][k])
+                        if bd[1] is not None and bd[0] >= 0.45:
+                            alt += bd[1]
+                    if len(alt) == 2:
+                        digits, score = alt, score + 0.1
+                if digits and score > best_digit[0]:
+                    best_digit = (score, digits)
+            if best_digit[1] is None:
+                vals = []
+                break
+            vals.append(int(best_digit[1]))
+        out[color] = vals if len(vals) == 5 else None
+    return out if any(out.values()) else None
