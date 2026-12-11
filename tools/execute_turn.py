@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import consult, glyphs, stats, uaf, vision
+from app.core import consult, friend, glyphs, stats, uaf, vision
 from app.core.adb import Adb, AdbConfig
 from app.core.umaai import UmaAi
 
@@ -29,6 +29,7 @@ STATE = ROOT / "runtime" / "state.json"
 TILE_TAP_Y = 1085
 BACK_BTN = (85, 1225)      # 训练界面左下「返回」
 REST_BTN = (110, 1030)     # 主界面左边「休息」
+OUTING_BTN = (320, 1090)   # 主界面下方「外出」
 SETTLE = 1.8
 CONFIRM_Y = 1200  # 「確定」角标在选中格正下方，x 跟着选中的格子走
 
@@ -74,20 +75,47 @@ def main(argv: list[str] | None = None) -> int:
     action = panel.mc.action
     print(f"UmaAi 推荐：{action}" + (f"（相谈 {panel.mc.consult}）" if panel.mc.consult not in (None, "无") else "")
           + f" · 评分 {panel.score}")
-    if action == "休息":
-        # 休息在主界面点：先退出训练界面（返回），再点「休息」，然后处理确认弹窗
-        print("推荐「休息」→ 退回主界面点休息")
+    if action in ("休息", "外出"):
+        # 弹窗是**延迟出现**的（之前点完立刻找按钮，结果找到了别的东西，休息根本没执行）。
+        # 现在：点按钮 → 轮询等「下半屏的绿色 OK」→ 点 OK → 再等「剩餘 N」真的变小。
+        name = "休息" if action == "休息" else "外出"
+        btn = REST_BTN if action == "休息" else OUTING_BTN
+        before = stats.remaining_turns(shot)
+        print(f"推荐「{name}」→ 退回主界面点{name}（当前剩餘 {before}）")
         adb.tap(*BACK_BTN, settle=1.6)
-        adb.tap(*REST_BTN, settle=1.8)
-        p_rest = IMG / "rest_after.png"
-        adb.screenshot(p_rest)
-        btn = uaf.find_green_button(p_rest)
-        if btn is None:
-            print("[fail] 点了休息但没看到绿色确认按钮，停手（可能弹了说明/事件）")
+        adb.tap(*btn, settle=2.0)
+        ok_btn = None
+        for _ in range(6):
+            p2 = IMG / "confirm_dialog.png"
+            adb.screenshot(p2)
+            ok_btn = uaf.find_green_button(p2)
+            if ok_btn is not None:
+                break
+            time.sleep(1.0)
+        if ok_btn is None:
+            print(f"[fail] 点{name}后没等到确认弹窗（找不到绿色 OK），停手")
             return 3
-        adb.tap(*btn, settle=2.5)
-        print(f"已点休息确认 {btn}")
-        return 0
+        print(f"确认弹窗 OK 在 {ok_btn}")
+        adb.tap(*ok_btn, settle=3.0)
+        after = None
+        for _ in range(6):
+            p3 = IMG / "confirm_after.png"
+            adb.screenshot(p3)
+            after = stats.remaining_turns(p3)
+            if after is not None and before is not None and after < before:
+                break
+            time.sleep(1.5)
+        print(f"{name}后剩餘 {before} → {after}")
+        if before is not None and after is not None and after < before:
+            print(f"[ok] {name}已执行并消耗回合")
+            if action == "外出":
+                st = json.loads(STATE.read_text(encoding="utf-8"))
+                st["lianghua_outgoingUsed"] = int(st.get("lianghua_outgoingUsed") or 0) + 1
+                STATE.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
+                print(f"[outgoing] 已外出次数 → {st['lianghua_outgoingUsed']}")
+            return 0
+        print(f"[fail] {name}后回合没变，可能没生效")
+        return 3
     if action not in ACTION_TO_TILE:
         print(f"推荐是「{action}」，暂不支持（外出/比赛还没接）→ 停手")
         return 3
@@ -128,6 +156,17 @@ def main(argv: list[str] | None = None) -> int:
             print("[fail] 点了「確定」但一直停在训练界面——这一下没生效，回合没消耗")
             return 2
         print("已点「確定」并确认离开训练界面：训练已开始，回合已消耗")
+        # 这一格站着的里面有凉花吗？有就说明「点过一次带她的训练」→ 友人卡阶段升到 3
+        try:
+            st = json.loads(STATE.read_text(encoding="utf-8"))
+            row = (st.get("personDistribution") or [])[idx] or []
+            friend_idx = 1  # read_deck 按卡组顺序写 persons，第 2 张就是凉花(30188)
+            if friend_idx in row:
+                stage = friend.mark_trained_with_friend()
+                print(f"[friend] 这格有凉花 → 友人卡阶段 {stage}")
+                friend.apply_to_state()
+        except Exception as exc:  # noqa: BLE001
+            print(f"[warn] 友人卡阶段更新失败：{exc}")
     return 0
 
 

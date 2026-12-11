@@ -187,3 +187,57 @@ def motivation(shot: str | Path) -> dict:
         level = 3
     return {"level": level, "name": MOTIV_NAMES[level], "ok": True,
             "hue": round(hue, 1), "sat": round(sat, 1)}
+
+
+# ---------------------------------------------------------------- U.A.F. 舉辦剩餘（左边橙色块里那个数）
+
+def uaf_remaining(shot: str | Path) -> int | None:
+    """左上橙色块「U.A.F.舉辦剩餘 N 回合」的 N。
+
+    和「剩餘 N 回合」一起读：前者是**距离下次 UAF**，后者是**距离目标赛事**，
+    两个都要，回合/UAF 判断才能自洽。
+    这块里数字是**白色**带橙描边，所以用「近白掩码」抠字，再走字形库（和 剩餘 那套同一份库）。
+    """
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    from app.core import glyphs
+
+    img = np.asarray(Image.open(shot).convert("RGB")).astype(int)
+    box = (22, 155, 210, 235)   # 橙块内部（全屏坐标）
+    if img.shape[0] < box[3] or img.shape[1] < box[2]:
+        return None
+    crop = img[box[1] : box[3], box[0] : box[2]]
+    r, g, b = crop[:, :, 0], crop[:, :, 1], crop[:, :, 2]
+    white = ((r > 225) & (g > 225) & (b > 215)).astype(np.uint8)
+    white = cv2.morphologyEx(white, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+    n, labels, st, _ = cv2.connectedComponentsWithStats(white, 8)
+    comps = []
+    for i in range(1, n):
+        x, y, w, h, area = [int(v) for v in st[i]]
+        if area >= 60 and 12 <= h <= 60 and 4 <= w <= 45:
+            comps.append((x, y, w, h, area, i))
+    if not comps:
+        return None
+    comps.sort(key=lambda c: c[0])
+    bank = glyphs.bank()
+    digits = []
+    for x, y, w, h, area, i in comps[:3]:
+        m = (labels == i).astype(np.uint8)[y : y + h, x : x + w]
+        q = cv2.resize((m * 255), (24, 32), interpolation=cv2.INTER_AREA)
+        qm = (q > 110).astype(np.uint8)
+        best = None
+        for j, t in enumerate(bank["masks"]):
+            inter = int((qm & t).sum())
+            union = int((qm | t).sum()) or 1
+            sc = inter / union
+            if best is None or sc > best[0]:
+                best = (sc, bank["labels"][j])
+        if best is None or best[0] < 0.55:
+            return None
+        digits.append(best[1])
+    try:
+        return int("".join(digits))
+    except ValueError:
+        return None

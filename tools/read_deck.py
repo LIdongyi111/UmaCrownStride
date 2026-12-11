@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import cards, vision
+from app.core import cards, friend, vision
 from app.core.adb import Adb, AdbConfig
 
 ROOT = Path(r"F:\UmaAuto")
@@ -104,6 +104,12 @@ def main(argv: list[str] | None = None) -> int:
         person["friendship"] = 0
         person["isHint"] = False
     print(f"state.persons 更新了 {len(cards_in_persons)} 张卡的 cardID（羁绊清零，等站位步骤回填）")
+
+    # 友人卡阶段：有凉花(30188) → 2（Before first click），没有 → 1（No friend card）
+    stage = friend.sync(any(int(c) == friend.FRIEND_CARD_ID for c in ids if c))
+    STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"[friend] 友人卡阶段 → {stage}（{('有凉花' if any(int(c) == friend.FRIEND_CARD_ID for c in ids if c) else '没有凉花')}）")
+    friend.apply_to_state()
 
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0
