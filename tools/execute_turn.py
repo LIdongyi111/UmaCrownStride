@@ -75,6 +75,11 @@ def main(argv: list[str] | None = None) -> int:
     adb.screenshot(shot)
     # 每回合顺手存一张「剩餘 N」样本（文件名带回合号），攒够做字形模板
     saved = glyphs.capture_remaining(shot, state.get("turn"))
+    # 激化(buff)：三行「還剩N次」粉色小标 → UmaAi 的 uaf_buffActivated / uaf_buffNum（3 个，蓝/红/黄）
+    buffs = uaf.read_buffs(shot)
+    state["uaf_buffActivated"] = [1 if buffs[c]["active"] else 0 for c in ("blue", "red", "yellow")]
+    state["uaf_buffNum"] = [int(buffs[c]["num"] or 0) for c in ("blue", "red", "yellow")]
+    print(f"[buff] 激化 activated={state['uaf_buffActivated']} num={state['uaf_buffNum']}")
     print(f"[glyph] 存了「剩餘」样本：{saved.name}")
     ev = uaf.training_screen_evidence(shot)
     if not ev["is_training"]:

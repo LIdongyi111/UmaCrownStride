@@ -358,3 +358,62 @@ def outing_available(shot: str | Path) -> bool:
         if 25 <= w <= 55 and 25 <= h <= 55 and area >= 300:
             return True
     return False
+
+
+# ---------------------------------------------------------------- 激化（buff）状态
+
+BUFF_ROWS = {"blue": (350, 470), "red": (470, 590), "yellow": (590, 720)}
+
+
+def read_buffs(shot: str | Path) -> dict:
+    """读左侧「類別」三行里的「還剩N次」粉色小标 → 激化(buff)状态。
+
+    规则（用户确认）：某色竞技设施**合计等级到 50** 就触发「激化」，持续 **2 回合**，多个激化可叠加。
+    UmaAi 对应字段：`uaf_buffActivated`（3 个，蓝/红/黄，是否激活）、`uaf_buffNum`（3 个，剩余次数）。
+    实测：激活时该行会出现「還剩N次」的粉色胶囊，再往上是 Lv 数；把胶囊里的白字抠出来，
+    取匹配分最高的那个字形（中文会被误认成数字，但数字的分数明显更高，实测 2 → 0.74，中文 0.54~0.58）。
+    """
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    from app.core import glyphs as _g
+
+    img = np.asarray(Image.open(shot).convert("RGB"))
+    hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
+    out: dict = {}
+    for color, (y0, y1) in BUFF_ROWS.items():
+        band = hsv[y0:y1, 20:215]
+        mask = (((band[:, :, 0] >= 155) | (band[:, :, 0] <= 8))
+                & (band[:, :, 1] > 140) & (band[:, :, 2] > 150)).astype(np.uint8)
+        n, _, st, _ = cv2.connectedComponentsWithStats(mask, 8)
+        pill = None
+        for i in range(1, n):
+            x, y, w, h, area = [int(v) for v in st[i]]
+            if 40 <= w <= 110 and 14 <= h <= 40 and area >= 300:
+                if pill is None or area > pill[4]:
+                    pill = (x, y, w, h, area)
+        if pill is None:
+            out[color] = {"active": False, "num": 0}
+            continue
+        x, y, w, h, _ = pill
+        crop = img[y0 + y : y0 + y + h, 20 + x : 20 + x + w]
+        chsv = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
+        white = ((chsv[:, :, 1] < 90) & (chsv[:, :, 2] > 190)).astype(np.uint8)
+        cn, lab, cst, _ = cv2.connectedComponentsWithStats(white, 8)
+        bank = _g.bank()
+        best = (0.0, None)
+        for j in range(1, cn):
+            gx, gy, gw, gh, ga = [int(v) for v in cst[j]]
+            if not (8 <= gw <= 22 and 10 <= gh <= 26 and ga >= 20):
+                continue
+            m = (lab == j).astype(np.uint8)[gy : gy + gh, gx : gx + gw]
+            q = cv2.resize((m * 255), (24, 32), interpolation=cv2.INTER_AREA)
+            qm = (q > 110).astype(np.uint8)
+            for k, t in enumerate(bank["masks"]):
+                sc = int((qm & t).sum()) / max(int((qm | t).sum()), 1)
+                if sc > best[0]:
+                    best = (sc, bank["labels"][k])
+        num = int(best[1]) if best[1] is not None and best[0] >= 0.60 else None
+        out[color] = {"active": True, "num": num, "score": round(best[0], 2)}
+    return out
