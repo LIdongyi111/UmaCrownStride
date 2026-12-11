@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -34,6 +35,29 @@ SETTLE = 1.8
 CONFIRM_Y = 1200  # 「確定」角标在选中格正下方，x 跟着选中的格子走
 
 ACTION_TO_TILE = {"速": 0, "耐": 1, "力": 2, "根": 3, "智": 4}
+COLOR_KEY = {"蓝": "blue", "红": "red", "黄": "yellow"}
+
+
+def consult_pairs(text: str | None) -> list[tuple[str, str]]:
+    """把 UmaAi 的「相谈」建议翻成要执行的变更序列。
+
+    · 无            → []
+    · 黄->蓝        → [("yellow","blue")]      一次商量
+    · 全蓝/全红/全黄 → 把另外两种颜色都改成它（两次商量）：
+                      面板是**一次把所有相谈结果都算出来了**，所以直接按它给的行执行，
+                      不需要"改一次再问一次"。
+    """
+    if not text or text in ("无", "—", "-"):
+        return []
+    if text.startswith("全") and len(text) >= 2 and text[1] in COLOR_KEY:
+        target = COLOR_KEY[text[1]]
+        return [(c, target) for c in ("blue", "red", "yellow") if c != target]
+    if "->" in text:
+        a, b = text.split("->", 1)
+        a, b = a.strip(), b.strip()
+        if a in COLOR_KEY and b in COLOR_KEY:
+            return [(COLOR_KEY[a], COLOR_KEY[b])]
+    return []
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -119,6 +143,25 @@ def main(argv: list[str] | None = None) -> int:
     if action not in ACTION_TO_TILE:
         print(f"推荐是「{action}」，暂不支持（外出/比赛还没接）→ 停手")
         return 3
+
+    # 先按面板的相谈建议改变设施颜色，再训练（面板已把相谈后的结果算好了）
+    cn_to_cn = {v: k for k, v in COLOR_KEY.items()}
+    pairs = consult_pairs(panel.mc.consult)
+    if pairs:
+        print(f"相谈建议 {panel.mc.consult} → 需要 {len(pairs)} 次商量：{pairs}")
+        adb.tap(*BACK_BTN, settle=1.6)  # 商量在主界面
+        for src, dst in pairs:
+            print(f"  商量：{cn_to_cn[src]} → {cn_to_cn[dst]}")
+            subprocess.run([sys.executable, "tools/do_consult.py",
+                            "--from", cn_to_cn[src], "--to", cn_to_cn[dst], "--go"],
+                           cwd=str(ROOT), check=False)
+        # 商量完回训练界面
+        adb.tap(360, 1002, settle=2.5)
+        shot2 = IMG / "after_consult.png"
+        adb.screenshot(shot2)
+        if not uaf.training_screen_evidence(shot2)["is_training"]:
+            print("[stop] 商量后没回到训练界面，停手")
+            return 3
 
     idx = ACTION_TO_TILE[action]
     x = uaf.TILE_CENTERS[idx]
