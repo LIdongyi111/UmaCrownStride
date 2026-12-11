@@ -449,3 +449,26 @@ def read_buffs(shot: str | Path) -> dict:
         num = int(best[1]) if best[1] is not None and best[0] >= 0.60 else None
         out[color] = {"active": True, "num": num, "score": round(best[0], 2)}
     return out
+
+
+# ---------------------------------------------------------------- 競技類別詳情：一次读全 15 个训练等级
+
+DETAIL_ROWS = (("blue", 225, 272), ("red", 625, 672), ("yellow", 825, 872))
+
+
+def read_levels_detail(shot: str | Path) -> dict | None:
+    """「競技類別詳情」面板 → 三色 × 五训练 的等级。
+
+    界面：左侧点「類別」旁边的 ⓘ（约 (190,350)）打开；一屏就同时列出三色，
+    每色右边 5 个小图标下面写着 LvN（速/耐/力/根/智 顺序）。
+    实测：球類 58 → [6,12,13,17,10]；搏鬥 27 → [1,5,4,11,6]；自由 102 → [26,16,21,26,13]。
+    """
+    from app.core import ocr
+
+    out: dict = {}
+    for color, y0, y1 in DETAIL_ROWS:
+        vals = ocr.numbers_in(shot, (290, y0, 700, y1), scale=2)[:5]
+        if len(vals) != 5:
+            return None
+        out[color] = vals
+    return out
