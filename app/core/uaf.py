@@ -479,9 +479,8 @@ def read_levels_detail(shot: str | Path) -> dict | None:
     for color, y0, y1 in DETAIL_ROWS:
         crop = img[y0:y1, 285:710]
         r, g, b = crop[:, :, 0], crop[:, :, 1], crop[:, :, 2]
-        # 三行标签颜色不一样（蓝行橙、红行偏深、黄行橙），所以用「非白 + 有彩」的宽容掩码
-        gray = (r + g + b) / 3.0
-        mask = ((gray < 175) | ((r > 140) & (r - b > 60) & (g < 200))).astype(np.uint8)
+        # 蓝行/黄行的 LvN 是橙色（实测能读）；红行颜色偏深，暂时读不到（见 commit 说明）
+        mask = ((r > 140) & (r - b > 60) & (g > 50) & (g < 200)).astype(np.uint8)
         n, lab, st, _ = cv2.connectedComponentsWithStats(mask, 8)
         chars = []
         for i in range(1, n):
