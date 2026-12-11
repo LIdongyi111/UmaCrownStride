@@ -32,12 +32,21 @@ COLOR_CN = {"blue": "蓝", "red": "红", "yellow": "黄"}
 # 三列大致均分（720 宽）：變更球類 / 變更搏鬥 / 變更自由
 COL_X = ((20, 230), (245, 455), (475, 690))
 BTN_Y = (930, 1015)
+BACK_BTN = (86, 1225)      # 各面板左下角的「返回 / 關閉」
 
 
 def shot(adb: Adb, name: str) -> Path:
     p = IMG / name
     adb.screenshot(p)
     return p
+
+
+def at_home(shot_path: Path) -> bool:
+    """主界面判定：类別面板模板分高（实测主界面 0.83~0.91、商量弹窗 0.2~0.25）。"""
+    try:
+        return vision.scores(vision.load(shot_path))["class_panel"] >= 0.70
+    except Exception:
+        return False
 
 
 def find_color_discs(shot_path: Path) -> list[dict]:
@@ -105,18 +114,33 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     adb.tap(target["cx"], target["cy"], settle=1.5)
-    # 商量有两级确认：选完按钮 →「決定」→「確認商量內容」弹窗 →「商量」
-    # 两个按钮都是底部绿色大盘，所以循环「找绿色按钮就点」直到弹窗关掉（最多 3 次）
-    for step in range(3):
+    # 商量有两级确认：选完按钮 →「決定」(面板底部右) → 「確認商量內容」弹窗 →「商量」
+    # 两个都是底部绿色大盘。**每一步都先看是不是已经回到主界面**，避免弹窗关了还继续瞎点
+    # （踩过：第三次点进了「技能」页）。
+    for step in range(4):
         p2 = shot(adb, f"consult_step{step}.png")
+        if at_home(p2):
+            print(f"  第 {step + 1} 次检查：已在主界面，商量流程结束")
+            break
         btn = uaf.find_green_button(p2)
         if btn is None:
-            print(f"  第 {step + 1} 次：已无绿色按钮，认为流程结束")
+            print(f"  第 {step + 1} 次检查：无绿色按钮，认为流程结束")
             break
         print(f"  第 {step + 1} 次：点绿色按钮 {btn}")
         adb.tap(*btn, settle=2.2)
     else:
-        print("[warn] 连点 3 次还有绿色按钮，可能没走完")
+        print("[warn] 连点 4 次仍未回到主界面")
+
+    # 收尾定位：不管刚才停在哪，最后统一回到育成主界面
+    p_back = shot(adb, "consult_back.png")
+    for _ in range(3):
+        if at_home(p_back):
+            break
+        print("  退回主界面：点左下「返回/關閉」")
+        adb.tap(*BACK_BTN, settle=1.8)
+        p_back = shot(adb, "consult_back.png")
+    print("回主界面：", at_home(p_back))
+
     p3 = shot(adb, "consult_done.png")
     print("class:", vision.classify(vision.load(p3)))
     return 0

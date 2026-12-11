@@ -187,11 +187,24 @@ def main(argv: list[str] | None = None) -> int:
             subprocess.run([sys.executable, "tools/do_consult.py",
                             "--from", cn_to_cn[src], "--to", cn_to_cn[dst], "--go"],
                            cwd=str(ROOT), check=False)
-        # 商量完回训练界面
-        adb.tap(360, 1002, settle=2.5)
+        # 商量完回训练界面：**先确认在主界面**再点「訓練」（之前直接点，可能点进别的页）
         shot2 = IMG / "after_consult.png"
         adb.screenshot(shot2)
-        if not uaf.training_screen_evidence(shot2)["is_training"]:
+        for _ in range(3):
+            if vision.scores(vision.load(shot2))["class_panel"] >= 0.70:
+                break
+            print("  商量后不在主界面 → 点「返回」")
+            adb.tap(*BACK_BTN, settle=1.8)
+            adb.screenshot(shot2)
+        adb.tap(360, 1002, settle=2.5)
+        ok = False
+        for _ in range(3):
+            adb.screenshot(shot2)
+            if uaf.training_screen_evidence(shot2)["is_training"] or uaf.find_confirm(shot2):
+                ok = True
+                break
+            time.sleep(1.5)
+        if not ok:
             print("[stop] 商量后没回到训练界面，停手")
             return 3
 
