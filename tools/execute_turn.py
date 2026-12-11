@@ -254,26 +254,18 @@ def main(argv: list[str] | None = None) -> int:
     # UmaAi 面板那张表是它自己从「训练等级+卡组」推的，实测系统性偏低（速 40 vs 47、
     # Pt 42 vs 62、耐/根 0 vs 4），所以真值单独读出来存好，供校验/以后直接参与决策。
     try:
-        from app.core.gain_reader import FIELDS, LightweightGainReader
-
-        import cv2 as _cv2
+        from app.core import gain_truth
 
         gain_shot = IMG / "exec_gain.png"
         adb.screenshot(gain_shot)
-        frame = _cv2.imdecode(np.fromfile(str(gain_shot), dtype=np.uint8), _cv2.IMREAD_COLOR)
-        gains = LightweightGainReader().read_gains(frame, scenario="larc")
-        truth = {f: gains[f]["value"] for f in FIELDS}
-        rows = {f: [r["value"] for r in gains[f]["rows"]] for f in FIELDS}
-        names = (("speed", "速"), ("stamina", "耐"), ("power", "力"),
-                 ("guts", "根"), ("wisdom", "智"), ("skill_pt", "Pt"))
-        label = " ".join(f"{n}{truth[f] if truth[f] is not None else '?'}" for f, n in names)
-        missing = [n for f, n in names if truth[f] is None]
-        print(f"[gain] 游戏真值（两行相加）：{label}"
-              + (f"   ← {'/'.join(missing)} 没读出来" if missing else ""))
+        gains = gain_truth.read(gain_shot)   # 上游 Reader + 本项目字形库兜底（金色胶囊那格）
+        truth = {f: gains[f]["total"] for f in gains}
+        rows = {f: gains[f]["rows"] for f in gains}
+        print(f"[gain] 游戏真值（两行相加）：{gain_truth.label(gains)}")
         (ROOT / "runtime" / "gains.json").write_text(
             json.dumps({"turn": state.get("turn"), "tile": idx + 1, "rows": rows,
                         "total": truth}, ensure_ascii=False, indent=2), encoding="utf-8")
-        if not missing:
+        if all(v is not None for v in truth.values()):
             state["trainingGain"] = truth
     except Exception as exc:  # noqa: BLE001 —— 读不到不该挡住主流程
         print(f"[warn] 训练加成读取失败：{exc}")

@@ -30,34 +30,13 @@ CN = {"speed": "速", "stamina": "耐", "power": "力", "guts": "根", "wisdom":
 
 
 def read_gains(path: Path) -> dict:
-    """返回 {field: {"rows": [v0, v1], "total": v, "values": [...]}}"""
-    import cv2
-    import numpy as np
+    """返回 {field: {"rows": [v0, v1], "total": v, "source": ...}}"""
+    from app.core import gain_truth
 
-    buf = np.fromfile(str(path), dtype=np.uint8)
-    image = cv2.imdecode(buf, cv2.IMREAD_COLOR)
-    if image is None:
-        raise RuntimeError(f"读不到图：{path}")
-    if image.shape[:2] != (1280, 720):
-        image = cv2.resize(image, (720, 1280), interpolation=cv2.INTER_AREA)
-    reader = LightweightGainReader()
-    out = {}
-    # L'Arc 用 larc 那套补充模板 + bands 细化（MaaUma 在 scenario='larc' 时就是这么走的）
-    for scenario in ("larc", None):
-        candidates = reader.read_gains(image, scenario=scenario)
-        out = {
-            field: {
-                "rows": [row["value"] for row in candidates[field]["rows"]],
-                "total": candidates[field]["value"],
-                "reason": candidates[field]["reason"],
-                "raw": candidates[field]["raw_text"],
-            }
-            for field in FIELDS
-        }
-        if all(out[f]["total"] is not None for f in FIELDS):
-            out["_scenario"] = scenario or "standard"
-            return out
-    out["_scenario"] = "partial"
+    gains = gain_truth.read(path)
+    out = {field: {"rows": item["rows"], "total": item["total"],
+                   "reason": item["source"]} for field, item in gains.items()}
+    out["_scenario"] = "larc+own_bank"
     return out
 
 
