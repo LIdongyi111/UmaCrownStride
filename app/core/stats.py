@@ -79,6 +79,59 @@ def vital(shot: str | Path) -> dict:
             "normal": normal, "cost": cost, "recovery": recovery, "width": int(end)}
 
 
+
+
+def _match_digits(crop_mask, comps, bank, cv2, min_score: float = 0.55, digit_w: float = 16.0) -> int | None:
+    """把若干连通域按「可能是一位也可能被粘成两位」来切分，再逐位认。
+
+    踩过的坑：18 里的 1 和 8 粘在一起 → 当成一位去比，结果读成 88；11 粘一起 → 读成 1。
+    所以按宽度切：一位数字约 16px 宽，`round(w/16)` 就是这坨里有几位，切成等宽再各自比。
+    """
+    import numpy as np
+
+    digests: list[str] = []
+    for x, y, w, h, area, lab_idx, labels in comps:
+        digits = max(1, min(3, round(w / digit_w)))
+        # 切分点不用等分，用「列墨水量最少的谷」——18 这种 1 和 8 宽度差很大，等分会把两个字都切坏
+        cols = (labels == lab_idx).astype(np.uint8)[y : y + h, x : x + w].sum(axis=0)
+        cuts = [0]
+        for d in range(1, digits):
+            lo = int(w * (d - 0.35) / digits)
+            hi = int(w * (d + 0.35) / digits)
+            lo, hi = max(1, lo), min(w - 1, max(hi, lo + 1))
+            if hi > lo:
+                cuts.append(lo + int(np.argmin(cols[lo:hi])))
+            else:
+                cuts.append(int(round(w * d / digits)))
+        cuts.append(w)
+        for d in range(digits):
+            x0 = int(round(x + cuts[d]))
+            x1 = int(round(x + cuts[d + 1]))
+            if x1 <= x0:
+                continue
+            sub = (labels == lab_idx).astype(np.uint8)[y : y + h, x0:x1]
+            if sub.shape[0] < 8 or sub.shape[1] < 3:
+                return None
+            q = cv2.resize((sub * 255), (24, 32), interpolation=cv2.INTER_AREA)
+            qm = (q > 110).astype(np.uint8)
+            best = None
+            for j, t in enumerate(bank["masks"]):
+                inter = int((qm & t).sum())
+                union = int((qm | t).sum()) or 1
+                sc = inter / union
+                if best is None or sc > best[0]:
+                    best = (sc, bank["labels"][j])
+            if best is None or best[0] < min_score:
+                return None
+            digests.append(best[1])
+    if not digests:
+        return None
+    try:
+        return int("".join(digests))
+    except ValueError:
+        return None
+
+
 def remaining_turns(shot: str | Path) -> int | None:
     """左上「剩餘 N 回合」的数字。**用字形库匹配，不用 OCR**。
 
@@ -98,7 +151,7 @@ def remaining_turns(shot: str | Path) -> int | None:
     img = np.asarray(Image.open(shot).convert("RGB")).astype(int)
     # 全屏截图用 (42,68)-(112,140)；runtime/glyphs_capture 里存的样本是从 (20,45) 开始裁的 130×110，
     # 所以小图要换算成相对坐标 (22,23)-(92,95)
-    box = (22, 23, 92, 95) if img.shape[1] <= 200 else (42, 68, 112, 140)
+    box = (22, 23, 100, 95) if img.shape[1] <= 200 else (22, 60, 120, 142)
     if img.shape[0] < box[3] or img.shape[1] < box[2]:
         return None
     crop = img[box[1] : box[3], box[0] : box[2]]
@@ -109,33 +162,14 @@ def remaining_turns(shot: str | Path) -> int | None:
     comps = []
     for i in range(1, n):
         x, y, w, h, area = [int(v) for v in stats_c[i]]
-        if area >= 150 and h >= 30:
-            comps.append((x, y, w, h, area, i))
+        if area >= 120 and h >= 28:
+            comps.append((x, y, w, h, area, i, labels))
     if not comps:
         return None
-    comps.sort(key=lambda c: c[0])  # 从左到右＝高位到低位
-    bank = glyphs.bank()
-    digits: list[str] = []
-    for x, y, w, h, area, i in comps[:2]:
-        m = (labels == i).astype(np.uint8)[y : y + h, x : x + w]
-        q = cv2.resize((m * 255), (24, 32), interpolation=cv2.INTER_AREA)
-        qm = (q > 110).astype(np.uint8)
-        best = None
-        for j, t in enumerate(bank["masks"]):
-            inter = int((qm & t).sum())
-            union = int((qm | t).sum()) or 1
-            score = inter / union
-            if best is None or score > best[0]:
-                best = (score, bank["labels"][j])
-        if best is None or best[0] < 0.60:
-            return None
-        digits.append(best[1])
-    if not digits:
-        return None
-    try:
-        return int("".join(digits))
-    except ValueError:
-        return None
+    comps.sort(key=lambda c: c[0])
+    from app.core import glyphs as _g
+
+    return _match_digits(crop, comps, _g.bank(), cv2, digit_w=55.0)
 
 
 def turn_from_remaining(n: int | None) -> int | None:
@@ -205,7 +239,7 @@ def uaf_remaining(shot: str | Path) -> int | None:
     from app.core import glyphs
 
     img = np.asarray(Image.open(shot).convert("RGB")).astype(int)
-    box = (36, 148, 100, 188)
+    box = (22, 148, 100, 190)
     if img.shape[0] < box[3] or img.shape[1] < box[2]:
         return None
     crop = img[box[1] : box[3], box[0] : box[2]]
@@ -216,31 +250,14 @@ def uaf_remaining(shot: str | Path) -> int | None:
     comps = []
     for i in range(1, n):
         x, y, w, h, area = [int(v) for v in st[i]]
-        if area >= 50 and 10 <= h <= 34 and 3 <= w <= 22:
-            comps.append((x, y, w, h, area, i))
+        if area >= 50 and 10 <= h <= 40 and 3 <= w <= 60:
+            comps.append((x, y, w, h, area, i, labels))
     if not comps:
         return None
     comps.sort(key=lambda c: c[0])
-    bank = glyphs.bank()
-    digits = []
-    for x, y, w, h, area, i in comps[:3]:
-        m = (labels == i).astype(np.uint8)[y : y + h, x : x + w]
-        q = cv2.resize((m * 255), (24, 32), interpolation=cv2.INTER_AREA)
-        qm = (q > 110).astype(np.uint8)
-        best = None
-        for j, t in enumerate(bank["masks"]):
-            inter = int((qm & t).sum())
-            union = int((qm | t).sum()) or 1
-            sc = inter / union
-            if best is None or sc > best[0]:
-                best = (sc, bank["labels"][j])
-        if best is None or best[0] < 0.55:
-            return None
-        digits.append(best[1])
-    try:
-        return int("".join(digits))
-    except ValueError:
-        return None
+    from app.core import glyphs as _g2
+
+    return _match_digits(crop, comps, _g2.bank(), cv2, min_score=0.50, digit_w=24.0)
 
 
 # ---------------------------------------------------------------- 回合数：用 U.A.F. 倒计时反推（用户给的规则）

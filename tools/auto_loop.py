@@ -135,6 +135,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[warn] 两个数推出来的回合不一致：剩餘推 {hint_turn} / UAF 推 {uaf_turn}，以 UAF 为准")
         turn = uaf_turn if uaf_turn is not None else (
             hint_turn if hint_turn is not None else int(state["turn"]))
+        # 读数会偶尔错（实例：U.A.F.剩餘 11 被读成 1 → 推出 turn 22，一下跳 11 回合）。
+        # 回合只能往前走 1~2，跳太多就当读错了，按上一回合 +1 处理。
+        prev = int(state.get("turn", turn))
+        if abs(turn - prev) > 3:
+            print(f"[warn] 推出来的回合 {turn} 和上一回合 {prev} 差太多，判为读数错，按 {prev + 1} 处理")
+            turn = prev + 1
         if uaf_turn is None and hint_turn is None:
             print(f"[warn] 两个数都读不出来，沿用 state.turn={turn}")
         print(f"[counts] 剩餘 {rem} · U.A.F.剩餘 {uaf} → 回合 {turn}"
