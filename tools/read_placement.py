@@ -118,7 +118,8 @@ def main(argv: list[str] | None = None) -> int:
         colors[i] = color
         img = np.asarray(Image.open(shot).convert("RGB"))
         # 几何优先：先由圆检测+白环+羁绊条定「几个头、在哪」，身份只负责命名
-        got = [r for r in heads_geometry.read_heads(shot) if r["ok"]]
+        # 圆检测 ∪ 羁绊条锚点（纯圆检测在「3 个人头竖排」时会漏，实测只出 1 个）
+        got = [r for r in heads.read_heads_union(shot) if r["ok"]]
         # hint 按「这个头」判（几何头的 y 和写死槽位对不上，老的槽位法会漏）
 
         persons = [chara2person[r["chara_id"]] for r in got if r["chara_id"] in chara2person]

@@ -179,14 +179,18 @@ def read_geometry_first(shot: str | Path) -> list[dict]:
     out: list[dict] = []
     for slot, bar_y in enumerate(bars):
         cy = bar_y - 16  # 羁绊条上边界往上 16px ≈ 头像中心
-        region = img[max(0, cy - 45) : cy + 40, 555:705]
+        # 窗口上下各试 ±12px：羁绊条锚点给的 cy 会有十几像素误差，固定窗口会把理事长(9001)这种认丢
         scored: list[tuple[float, str]] = []
         for cid in ids:
             best = 0.0
-            for tpl in templates(cid):
-                if region.shape[0] < tpl.shape[0] or region.shape[1] < tpl.shape[1]:
+            for dy in (-12, 0, 12):
+                region = img[max(0, cy - 45 + dy) : cy + 40 + dy, 555:705]
+                if region.shape[0] < 20:
                     continue
-                best = max(best, float(cv2.matchTemplate(region, tpl, cv2.TM_CCOEFF_NORMED).max()))
+                for tpl in templates(cid):
+                    if region.shape[0] < tpl.shape[0] or region.shape[1] < tpl.shape[1]:
+                        continue
+                    best = max(best, float(cv2.matchTemplate(region, tpl, cv2.TM_CCOEFF_NORMED).max()))
             if best > 0:
                 scored.append((best, cid))
         scored.sort(reverse=True)
@@ -248,3 +252,77 @@ def hint_near(image_path: str | Path, head_y: int, head_x: int) -> bool:
                sy + sh - 3 <= dy <= sy + sh + 12:
                 return True
     return False
+
+
+# ---------------------------------------------------------------- 几何+羁绊条 并集（修「少人头」）
+
+def read_heads_union(shot: str | Path) -> list[dict]:
+    """圆检测 ∪ 羁绊条锚点 → 合并去重 → 逐个认身份。
+
+    为什么需要并集：纯圆检测在「3 个人头竖排」时只认到第 1 个（实测 tile4：屏幕 3 个，只出 1 个，
+    还把半径拟合成 57）。而**每个头像下面必有一条羁绊条**，条子扫描实测稳定（tile4 正好 3 条：279/394/508）。
+    所以：圆检测管「可能有的」，羁绊条管「一定有的」，两者并集才是真人数。
+    """
+    import numpy as np
+
+    from app.core import bond, heads_geometry
+
+    img = _imread(Path(shot))
+    if img is None:
+        return []
+    if img.shape[:2] != (1280, 720):
+        img = cv2.resize(img, (720, 1280), interpolation=cv2.INTER_AREA)
+
+    cands: list[tuple[int, int]] = []
+    try:
+        for h in heads_geometry.read_heads(shot):
+            cands.append((int(h["y"]), int(h.get("x") or 630)))
+    except Exception:
+        pass
+
+    # 羁绊条锚点：条子上边界往上 37px ≈ 头像中心
+    y = 150
+    im_i = img.astype(int)
+    while y < 700:
+        bar = bond._find_bar(im_i, y)
+        if bar:
+            cands.append((int(bar[0]) - 37, 630))
+            y = int(bar[0]) + 20
+        else:
+            y += 10
+
+    if not cands:
+        return []
+    cands.sort()
+    merged: list[tuple[int, int]] = []
+    for cy, cx in cands:
+        if merged and abs(cy - merged[-1][0]) < 40:
+            continue
+        merged.append((cy, cx))
+
+    ids = sorted(p.stem for p in PORTRAITS.glob("*.png"))
+    out: list[dict] = []
+    for slot, (cy, cx) in enumerate(merged):
+        # 窗口上下各试 ±12px：羁绊条锚点给的 cy 会有十几像素误差，固定窗口会把理事长(9001)这种认丢
+        scored: list[tuple[float, str]] = []
+        for cid in ids:
+            best = 0.0
+            for dy in (-12, 0, 12):
+                region = img[max(0, cy - 45 + dy) : cy + 40 + dy, 555:705]
+                if region.shape[0] < 20:
+                    continue
+                for tpl in templates(cid):
+                    if region.shape[0] < tpl.shape[0] or region.shape[1] < tpl.shape[1]:
+                        continue
+                    best = max(best, float(cv2.matchTemplate(region, tpl, cv2.TM_CCOEFF_NORMED).max()))
+            if best > 0:
+                scored.append((best, cid))
+        scored.sort(reverse=True)
+        top = scored[0] if scored else (0.0, "")
+        second = scored[1][0] if len(scored) > 1 else 0.0
+        ok = top[0] >= THRESHOLD and (top[0] - second) >= MARGIN
+        out.append({"slot": slot, "y": cy, "x": cx,
+                    "chara_id": int(top[1]) if ok else None,
+                    "guess": int(top[1]) if top[1] else None,
+                    "score": round(top[0], 3), "margin": round(top[0] - second, 3), "ok": ok})
+    return out
