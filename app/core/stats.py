@@ -80,11 +80,62 @@ def vital(shot: str | Path) -> dict:
 
 
 def remaining_turns(shot: str | Path) -> int | None:
-    """左上「剩餘 N 回合」的 N（读不出来给 None）。"""
-    from app.core.ocr import numbers_in
+    """左上「剩餘 N 回合」的数字。**用字形库匹配，不用 OCR**。
 
-    nums = [v for v in numbers_in(shot, REMAIN_BOX, scale=4) if 1 <= v <= 11]
-    return nums[0] if len(nums) == 1 else None
+    做法（2026-12-11 实测有效）：
+      1. 只裁白卡内部 (42,68)-(112,140)，避开橙色边框
+      2. 橙色掩码（r>180 且 r-b>70 且 g<200）→ 取面积最大的连通域＝数字
+      3. 归一 24×32 → 和 MaaUma 的游戏字形库比 IoU，取最高分
+    实测：剩餘 3 的截图 → 最高分 0.792「3」；剩餘 7 的样本 → 也是 7。
+    Windows OCR 对这个大号艺术字完全无效（试过原图/放大/二值化），别再试。
+    """
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    from app.core import glyphs
+
+    img = np.asarray(Image.open(shot).convert("RGB")).astype(int)
+    # 全屏截图用 (42,68)-(112,140)；runtime/glyphs_capture 里存的样本是从 (20,45) 开始裁的 130×110，
+    # 所以小图要换算成相对坐标 (22,23)-(92,95)
+    box = (22, 23, 92, 95) if img.shape[1] <= 200 else (42, 68, 112, 140)
+    if img.shape[0] < box[3] or img.shape[1] < box[2]:
+        return None
+    crop = img[box[1] : box[3], box[0] : box[2]]
+    r, g, b = crop[:, :, 0], crop[:, :, 1], crop[:, :, 2]
+    mask = ((r > 180) & (r - b > 70) & (g < 200) & (b < 160)).astype(np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+    n, labels, stats_c, _ = cv2.connectedComponentsWithStats(mask, 8)
+    comps = []
+    for i in range(1, n):
+        x, y, w, h, area = [int(v) for v in stats_c[i]]
+        if area >= 150 and h >= 30:
+            comps.append((x, y, w, h, area, i))
+    if not comps:
+        return None
+    comps.sort(key=lambda c: c[0])  # 从左到右＝高位到低位
+    bank = glyphs.bank()
+    digits: list[str] = []
+    for x, y, w, h, area, i in comps[:2]:
+        m = (labels == i).astype(np.uint8)[y : y + h, x : x + w]
+        q = cv2.resize((m * 255), (24, 32), interpolation=cv2.INTER_AREA)
+        qm = (q > 110).astype(np.uint8)
+        best = None
+        for j, t in enumerate(bank["masks"]):
+            inter = int((qm & t).sum())
+            union = int((qm | t).sum()) or 1
+            score = inter / union
+            if best is None or score > best[0]:
+                best = (score, bank["labels"][j])
+        if best is None or best[0] < 0.60:
+            return None
+        digits.append(best[1])
+    if not digits:
+        return None
+    try:
+        return int("".join(digits))
+    except ValueError:
+        return None
 
 
 def turn_from_remaining(n: int | None) -> int | None:

@@ -273,3 +273,88 @@ def training_screen_evidence(shot: str | Path) -> dict:
     ev["count"] = sum(1 for k, v in ev.items() if k != "count" and v)
     ev["is_training"] = ev["banner"] and ev["count"] >= 3
     return ev
+
+
+# ---------------------------------------------------------------- 「確定」缎带（照 MaaUma 的思路：认按钮，不写死坐标）
+
+def find_confirm(shot: str | Path) -> tuple[int, int] | None:
+    """找训练界面下方那条「確定」黄缎带的中心。
+
+    MaaUma 在 `advance/handlers/larc_career.py` 里是 `_safe_green_confirm_button(perception, img)`
+    ——按视觉特征找按钮再决定点不点，不写死坐标。这里照同一思路：
+      · 缎带底色 RGB≈(255,236,40) → HSV H≈27、S≈215、V≈255
+      · 中间被深红「確定」两个字切成上下两块，所以先用 11×11 的闭运算合并
+      · 合并后约 71×81，比旁边的「連結」小缎带高，用 h≥60 区分
+    找不到返回 None（调用方就不点）。
+    """
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    img = np.asarray(Image.open(shot).convert("RGB"))
+    hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
+    y0 = 1085
+    sub = hsv[y0 : min(hsv.shape[0], y0 + 160)]
+    mask = ((sub[:, :, 0] >= 20) & (sub[:, :, 0] <= 42)
+            & (sub[:, :, 1] > 140) & (sub[:, :, 2] > 170)).astype(np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((11, 11), np.uint8))
+    n, _, stats, cents = cv2.connectedComponentsWithStats(mask, 8)
+    best = None
+    for i in range(1, n):
+        x, y, w, h, area = [int(v) for v in stats[i]]
+        if 55 <= w <= 110 and h >= 60 and area >= 1500:
+            if best is None or area > best[0]:
+                best = (area, int(cents[i][0]), int(cents[i][1]) + y0)
+    return (best[1], best[2]) if best else None
+
+
+def find_green_button(shot: str | Path) -> tuple[int, int] | None:
+    """找界面上的「绿色确认按钮」（主界面休息确认、弹窗确定那种）。
+
+    MaaUma 的 `_safe_green_confirm_button` 就是按绿色按钮找，不写死坐标；这里同思路：
+    绿色（H 40~85、S>120、V>120）里取面积最大、且宽 ≥120 的连通域，返回其中心。
+    """
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    img = np.asarray(Image.open(shot).convert("RGB"))
+    hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
+    mask = ((hsv[:, :, 0] >= 40) & (hsv[:, :, 0] <= 85)
+            & (hsv[:, :, 1] > 120) & (hsv[:, :, 2] > 120)).astype(np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+    n, _, stats, cents = cv2.connectedComponentsWithStats(mask, 8)
+    best = None
+    for i in range(1, n):
+        w, h, area = int(stats[i][2]), int(stats[i][3]), int(stats[i][4])
+        # 只认「下半屏的宽按钮」：弹窗标题栏也是绿色大块，会把 (359,410) 这种误当按钮
+        cy = int(cents[i][1])
+        if w >= 120 and h >= 40 and area >= 4000 and cy >= 600 and 2.0 <= w / max(h, 1) <= 7.0:
+            if best is None or area > best[0]:
+                best = (area, int(cents[i][0]), int(cents[i][1]))
+    return (best[1], best[2]) if best else None
+
+
+def outing_available(shot: str | Path) -> bool:
+    """主界面「外出」按钮右上角有没有红色小人标（= 现在可以外出/友人已解锁）。
+
+    位置实测：按钮在 x 250~400、y 1040~1120，小人标是粉色圆点，约 (308,1069) 38×36、面积 ≥300。
+    判据用洋红（H≥155 或 H≤10）+ 高饱和高亮度，形状只要 25~55 见方。
+    """
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    img = np.asarray(Image.open(shot).convert("RGB"))
+    hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
+    sub = hsv[1020:1130, 260:400]
+    if sub.size == 0:
+        return False
+    mask = (((sub[:, :, 0] >= 155) | (sub[:, :, 0] <= 10))
+            & (sub[:, :, 1] > 120) & (sub[:, :, 2] > 150)).astype(np.uint8)
+    n, _, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
+    for i in range(1, n):
+        w, h, area = int(stats[i][2]), int(stats[i][3]), int(stats[i][4])
+        if 25 <= w <= 55 and 25 <= h <= 55 and area >= 300:
+            return True
+    return False

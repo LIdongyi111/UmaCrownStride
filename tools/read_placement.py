@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 import sys
 from pathlib import Path
 
@@ -61,12 +62,28 @@ def main(argv: list[str] | None = None) -> int:
     # ⚠️ 主界面也有属性行和类別面板，光看数字会把主界面当训练界面（2026-12-11 踩过：
     #    在主界面按格子坐标点下去，点开了「商量」弹窗）。训练界面独有的硬证据是
     #    y≈185~235 那条「球類/搏鬥/自由 + 設施名」横幅——主界面那个位置是天空/类別面板。
+    # 刚点完「訓練」进来时可能还在过场，重试几次再判（一次判死会误退）
     ev = uaf.training_screen_evidence(entry)
+    for _ in range(3):
+        if ev["is_training"]:
+            break
+        time.sleep(1.5)
+        adb.screenshot(entry)
+        ev = uaf.training_screen_evidence(entry)
     if not ev["is_training"]:
         print(f"不在训练界面，一下都不点：{ev}")
         return 1
 
-    selected = uaf.selected_tile(entry)
+    # 「当前选中哪格」优先用「確定」缎带的 x 判断（模板法常常认不出），
+    # 这一步错了后果很严重：会把已选中那格也点一遍 = 直接开始训练、白烧一个回合。
+    rib = uaf.find_confirm(entry)
+    selected = None
+    if rib is not None:
+        idx = min(range(5), key=lambda i: abs(uaf.TILE_CENTERS[i] - rib[0]))
+        if abs(uaf.TILE_CENTERS[idx] - rib[0]) <= 45:
+            selected = idx
+    if selected is None:
+        selected = uaf.selected_tile(entry)
     print(f"入口选中第 {selected + 1 if selected is not None else '?'} 格")
 
     shots: dict[int, Path] = {selected: entry} if selected is not None else {}
@@ -75,10 +92,10 @@ def main(argv: list[str] | None = None) -> int:
         adb.tap(x, TILE_TAP_Y, settle=SETTLE)
         shots[i] = IMG / f"tile{i}.png"
         adb.screenshot(shots[i])
-    if selected is not None:
-        x = (uaf.TILE_X[selected][0] + uaf.TILE_X[selected][1]) // 2
-        adb.tap(x, TILE_TAP_Y, settle=SETTLE)
-        print(f"已点回第 {selected + 1} 格")
+    # ⚠️ 千万别点回原来那格：**点已经选中的格子 = 直接开始训练**（会消耗回合）。
+    # 之前就是「遍历完点回去」，结果一采集完就把回合用掉了、界面也切走了。
+    # 现在采完就停在最后被选中的那格，由 execute_turn 按「確定」缎带位置自己判断该点谁。
+    print(f"采完停在最后选中的那格（原来入口是第 {selected + 1 if selected is not None else '?'} 格）")
 
     chara2person = deck_chara_map()
     entry_colors = uaf.read_tile_colors(entry, selected)  # 兜底：入口截图按徽章/底色读一遍

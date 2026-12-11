@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import consult, stats, uaf, vision
+from app.core import consult, glyphs, stats, uaf, vision
 from app.core.adb import Adb, AdbConfig
 from app.core.umaai import UmaAi
 
@@ -27,6 +27,8 @@ ROOT = Path(r"F:\UmaAuto")
 IMG = ROOT / "runtime" / "img"
 STATE = ROOT / "runtime" / "state.json"
 TILE_TAP_Y = 1085
+BACK_BTN = (85, 1225)      # 训练界面左下「返回」
+REST_BTN = (110, 1030)     # 主界面左边「休息」
 SETTLE = 1.8
 CONFIRM_Y = 1200  # 「確定」角标在选中格正下方，x 跟着选中的格子走
 
@@ -46,6 +48,9 @@ def main(argv: list[str] | None = None) -> int:
 
     shot = IMG / "exec_before.png"
     adb.screenshot(shot)
+    # 每回合顺手存一张「剩餘 N」样本（文件名带回合号），攒够做字形模板
+    saved = glyphs.capture_remaining(shot, state.get("turn"))
+    print(f"[glyph] 存了「剩餘」样本：{saved.name}")
     ev = uaf.training_screen_evidence(shot)
     if not ev["is_training"]:
         print(f"不在训练界面，什么都不做：{ev}")
@@ -69,30 +74,53 @@ def main(argv: list[str] | None = None) -> int:
     action = panel.mc.action
     print(f"UmaAi 推荐：{action}" + (f"（相谈 {panel.mc.consult}）" if panel.mc.consult not in (None, "无") else "")
           + f" · 评分 {panel.score}")
-    if action not in ACTION_TO_TILE:
-        print(f"推荐是「{action}」，不是五种训练之一 → 本回合不该在训练界面点，停手")
+    if action == "休息":
+        # 休息在主界面点：先退出训练界面（返回），再点「休息」，然后处理确认弹窗
+        print("推荐「休息」→ 退回主界面点休息")
+        adb.tap(*BACK_BTN, settle=1.6)
+        adb.tap(*REST_BTN, settle=1.8)
+        p_rest = IMG / "rest_after.png"
+        adb.screenshot(p_rest)
+        btn = uaf.find_green_button(p_rest)
+        if btn is None:
+            print("[fail] 点了休息但没看到绿色确认按钮，停手（可能弹了说明/事件）")
+            return 3
+        adb.tap(*btn, settle=2.5)
+        print(f"已点休息确认 {btn}")
         return 0
+    if action not in ACTION_TO_TILE:
+        print(f"推荐是「{action}」，暂不支持（外出/比赛还没接）→ 停手")
+        return 3
 
     idx = ACTION_TO_TILE[action]
     x = uaf.TILE_CENTERS[idx]
-    before = uaf.read_selected_color(shot)
-    adb.tap(x, TILE_TAP_Y, settle=SETTLE)
-    after_shot = IMG / "exec_after.png"
-    adb.screenshot(after_shot)
-    after = uaf.read_selected_color(after_shot)
-    print(f"已点第 {idx + 1} 格（{uaf.TILE_NAME[idx]}，x={x}）：横幅颜色 {before} → {after}")
-    print("提示：这一步只是「选中」，游戏还在训练界面等你/我点確定。")
+    # 关键发现：**点已经选中的那格 = 直接开始训练**（会马上消耗回合），不会给你再点「確定」的机会。
+    # 所以先看「確定」缎带现在在谁下面：已经是目标格就直接点缎带；不是才先点格子再点缎带。
+    ribbon = uaf.find_confirm(shot)
+    if ribbon is None:
+        print("[fail] 屏幕上没有「確定」缎带（可能没选中任何训练），不瞎点")
+        return 2
+    if abs(ribbon[0] - x) > 30:
+        print(f"当前选中的是别的格（缎带在 x={ribbon[0]}），先点第 {idx + 1} 格选中")
+        adb.tap(x, 1075, settle=1.8)
+        after_shot = IMG / "exec_after.png"
+        adb.screenshot(after_shot)
+        ribbon = uaf.find_confirm(after_shot)
+        if ribbon is None or abs(ribbon[0] - x) > 30:
+            print(f"[fail] 点完第 {idx + 1} 格仍找不到它的「確定」缎带：{ribbon}")
+            return 2
+    else:
+        print(f"第 {idx + 1} 格已经是选中状态（缎带就在它下面）")
+        after_shot = shot
+    print(f"「確定」缎带在 {ribbon}（认出来的，不是写死的）")
 
     if args.confirm:
-        adb.tap(x, CONFIRM_Y, settle=2.0)
-        # ⚠️ 必须验证「训练真的开始了」：之前只打印一句话就返回 0，
-        # 实际点空了也报成功（白跑 4 回合，属性和剩餘都没动）。
+        adb.tap(*ribbon, settle=2.0)
         ok = False
         for _ in range(4):
             p2 = IMG / "exec_verify.png"
             adb.screenshot(p2)
-            still_training = uaf.training_screen_evidence(p2)["is_training"]
-            if not still_training:
+            if not uaf.training_screen_evidence(p2)["is_training"]:
                 ok = True
                 break
             time.sleep(1.5)

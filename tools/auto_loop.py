@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import events, uaf, vision
+from app.core import events, stats, uaf, vision
 from app.core.adb import Adb, AdbConfig
 
 ROOT = Path(r"F:\UmaAuto")
@@ -52,10 +52,23 @@ def ensure_training(adb: Adb) -> bool:
     # home 判定别用 vision.classify（它靠 vital_bar 那个脆模板，主界面常掉到 0.67 → unknown）。
     # 主界面的硬证据：类別面板模板分高 + 5 个属性数字读得全，且不是训练界面。
     sc = vision.scores(vision.load(p))
-    is_home = sc["class_panel"] >= 0.85 and ev["stats"]
+    # 主界面判定：训练格那一排模板分（tile_row）在主界面只有 0.18~0.20，训练页 0.30~0.58；
+    # 再留一个 class_panel 高位兜底（主界面 0.83~0.91）
+    is_home = ev["stats"] and (sc["tile_row"] < 0.25 or sc["class_panel"] >= 0.88)
     if not is_home:
-        print(f"[stop] 既不在训练界面也不在主界面：{ev} class_panel={sc['class_panel']}")
-        return False
+        # 训练结算/事件对话框弹出来的那几秒既不是训练页也不是主界面 → 先等一会儿，别急着退出
+        for _ in range(10):
+            time.sleep(2.0)
+            p = shot(adb, "loop_screen.png")
+            ev = uaf.training_screen_evidence(p)
+            if ev["is_training"]:
+                return True
+            sc = vision.scores(vision.load(p))
+            if ev["stats"] and (sc["tile_row"] < 0.25 or sc["class_panel"] >= 0.88):
+                break
+        else:
+            print(f"[stop] 等了 20s 仍既不是训练界面也不是主界面：{ev} class_panel={sc['class_panel']}")
+            return False
     adb.tap(*TRAIN_BTN, settle=SETTLE)
     # 切场景有动画，一次没认出来不算失败：最多再等 3 次（每次 1.5s）
     for attempt in range(3):
@@ -68,12 +81,18 @@ def ensure_training(adb: Adb) -> bool:
 
 
 def handle_event(adb: Adb) -> None:
-    """训练后可能弹事件；用户定的策略：默认选第一个选项。"""
-    time.sleep(2.5)
-    p = shot(adb, "loop_after.png")
-    info = events.parse_event(p)
-    if not info.get("is_event"):
-        return
+    """训练后可能弹事件；用户定的策略：默认选第一个选项。
+
+    注意：事件对话框是训练结算之后才弹出来的，固定等 2.5s 常常抓不到（踩过），
+    所以这里轮询最多 20 秒找事件。
+    """
+    info = {}
+    for _ in range(8):
+        time.sleep(2.0)
+        p = shot(adb, "loop_after.png")
+        info = events.parse_event(p)
+        if info.get("is_event"):
+            break
     opts = info.get("options") or []
     if not opts:
         print("[event] 识别成事件但没解析出选项，停手等你")
@@ -96,15 +115,27 @@ def main(argv: list[str] | None = None) -> int:
         state["turn"] = args.turn
 
     for i in range(args.max):
-        turn = int(state["turn"])
-        print(f"\n===== 回合 {turn}（第 {i + 1}/{args.max} 次）=====")
+        # 回合数用屏幕上的「剩餘 N」反推（字形库读得出来了），不再盲目 +1
+        probe = shot(adb, "loop_turn.png")
+        rem = stats.remaining_turns(probe)
+        if rem is not None:
+            turn = 11 - rem
+            if turn != int(state.get("turn", -1)):
+                print(f"[turn] 屏幕剩餘 {rem} → 回合 {turn}（state 里原本是 {state.get('turn')}，已校正）")
+            state["turn"] = turn
+        else:
+            turn = int(state["turn"])
+            print(f"[warn] 读不出剩餘，沿用 state.turn={turn}")
         if not ensure_training(adb):
             return 1
+        print(f"\n===== 回合 {turn}（第 {i + 1}/{args.max} 次）=====")
         if run([py, "tools/read_placement.py"]) != 0:
             print("[stop] 站位采集失败（可能不在训练界面）")
             return 1
-        if run([py, "tools/execute_turn.py", "--turn", str(turn), "--confirm"]) != 0:
-            print("[stop] 执行失败（UmaAi 没给建议 / 推荐不是训练）")
+        rc = run([py, "tools/execute_turn.py", "--turn", str(turn), "--confirm"])
+        if rc != 0:
+            # 2/3 = 没真的执行（找不到缎带 / 推荐不是训练），别把回合数加歪
+            print(f"[stop] 本回合没执行（rc={rc}），回合数不加")
             return 1
         handle_event(adb)
         state["turn"] = turn + 1
