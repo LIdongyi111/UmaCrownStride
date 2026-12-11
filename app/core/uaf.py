@@ -437,35 +437,74 @@ ROW_ANCHORS = {"blue": 378, "red": 500, "yellow": 622}
 
 
 def _row_anchors(hsv, cv2):
-    """三行「类別」的彩色圆标 y 坐标（蓝/红/黄各一个）。胶囊标在它上面。"""
+    """三行「类別」的圆标 y 坐标（蓝/红/黄各一个）。胶囊标在它上面。
+
+    2026-12-11 夜重写：原来用的是**写死的三个 y**（378/500/622），
+    但面板高度会随 Lv 位数变（Lv5 和 Lv112 的三行不一样高），
+    实测现在三行圆标在 386 / ~500 / 607，写死那组只有「蓝」还对得上，
+    一旦红或黄在激化，胶囊就落不进 20~110px 的窗口 → **静默漏检**。
+
+    现在：在左侧面板找「圆标大小的高饱和块」（实测 72×(74~107)），
+    按块内**中位色相**认色（蓝 90~130 / 红 ≤12 或 ≥165 / 黄 13~45），
+    缺哪行就用另两行的间距把中点补出来。
+    """
     import numpy as np
 
-    anchors: dict[str, int] = {}
-    for color, (lo, hi) in (("blue", (95, 125)), ("red", (0, 12)), ("yellow", (18, 38))):
-        sub = hsv[340:790, 80:210]
-        m = ((sub[:, :, 0] >= lo) & (sub[:, :, 0] <= hi)
-             & (sub[:, :, 1] > 120) & (sub[:, :, 2] > 120)).astype(np.uint8)
-        n, _, st, cen = cv2.connectedComponentsWithStats(m, 8)
-        best = None
-        for i in range(1, n):
-            area = int(st[i][4])
-            if area >= 900:
-                cy = int(cen[i][1]) + 340
-                if best is None or area > best[0]:
-                    best = (area, cy)
-        if best:
-            anchors[color] = best[1]
+    sub = hsv[335:725, 55:215]
+    mask = ((sub[:, :, 1] > 130) & (sub[:, :, 2] > 130)).astype(np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    n, lab, stats, cent = cv2.connectedComponentsWithStats(mask, 8)
+    # 两档尺寸：① 行首圆标 72×(74~107)；② 「LvNN」彩色铭牌 ~66×40（圆标被面板底色粘住时用它顶上）
+    ICON = (55, 90, 55, 120)
+    BADGE = (50, 95, 30, 55)
+    icons: dict[str, tuple[int, int]] = {}
+    badges: dict[str, tuple[int, int]] = {}
+    for i in range(1, n):
+        x, y, w, h, area = [int(v) for v in stats[i]]
+        is_icon = ICON[0] <= w <= ICON[1] and ICON[2] <= h <= ICON[3] and area >= 1500
+        is_badge = BADGE[0] <= w <= BADGE[1] and BADGE[2] <= h <= BADGE[3] and area >= 600
+        if not (is_icon or is_badge):
+            continue
+        patch = lab[y : y + h, x : x + w] == i
+        hue = float(np.median(hsv[335 + y : 335 + y + h, 55 + x : 55 + x + w, 0][patch]))
+        color = ("blue" if 90 <= hue <= 130 else
+                 "red" if (hue <= 12 or hue >= 165) else
+                 "yellow" if 13 <= hue <= 45 else None)
+        if color is None:
+            continue
+        cy = int(cent[i][1]) + 335
+        target = icons if is_icon else badges
+        if color not in target or area > target[color][1]:
+            target[color] = (cy, area)
+    found = dict(badges)          # 先用铭牌打底
+    found.update(icons)           # 圆标更靠上、更稳，有就用圆标
+    anchors = {c: v[0] for c, v in found.items()}
+    # 三行是等间距的，缺一行就用另两行补——**不能假设「上面那个就是蓝」**：
+    # 实测蓝行圆标常被面板底色粘成一个 160×390 的大块而丢掉（tile3/stopped_now），
+    # 那时剩下的是红(510)+黄(607)，按「上=蓝」会把胶囊判给红。
+    if "red" in anchors and "yellow" in anchors and "blue" not in anchors:
+        anchors["blue"] = 2 * anchors["red"] - anchors["yellow"]
+    elif "blue" in anchors and "red" in anchors and "yellow" not in anchors:
+        anchors["yellow"] = 2 * anchors["red"] - anchors["blue"]
+    elif "blue" in anchors and "yellow" in anchors:
+        anchors.setdefault("red", (anchors["blue"] + anchors["yellow"]) // 2)
+    if len(anchors) < 3:
+        return dict(ROW_ANCHORS)  # 兜底：写死那组（至少蓝行是准的）
     return anchors
 
 
 def read_buffs(shot: str | Path) -> dict:
     """读左侧「類別」三行的「還剩N次」粉色小标 → 激化(buff)状态。
 
-    规则（用户确认）：某色竞技设施**合计等级到 50** 触发「激化」，持续 **2 回合**，可叠加。
+    规则（用户确认）：
+      · **每 50 级触发一次**（50 / 100 / 150…都算），一次持续 **2 回合**，可叠加
+        （用户原话：上回合 99 级，练完蓝色到 112 级 → 跨过 100 → 触发激化）
+      · 界面上该色行上方出现「還剩N次」粉色小标，N = 还剩几次激化
     UmaAi 字段：`uaf_buffActivated` / `uaf_buffNum`（3 个，蓝/红/黄）。
 
     ⚠️ 行归属不能按固定 y 段分（踩过：把黄色的胶囊算成红色了）。
-    正确做法：先找三行各自的**彩色圆标**当锚点，再看胶囊落在**哪个锚点上方 20~110px**。
+    正确做法：先找三行各自的**圆标**当锚点（见 `_row_anchors`），再看胶囊落在
+    **哪个锚点上方 10~140px**。
     """
     import cv2
     import numpy as np
@@ -475,10 +514,11 @@ def read_buffs(shot: str | Path) -> dict:
 
     img = np.asarray(Image.open(shot).convert("RGB"))
     hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
-    anchors = dict(ROW_ANCHORS)  # 用固定行锚点（自动找锚点会误抓下方的红色元素）
+    anchors = _row_anchors(hsv, cv2)
     out = {c: {"active": False, "num": 0} for c in ("blue", "red", "yellow")}
     if not anchors:
         return out
+    out["_anchors"] = dict(anchors)
 
     band = hsv[340:790, 20:215]
     mask = (((band[:, :, 0] >= 155) | (band[:, :, 0] <= 8))
@@ -492,8 +532,8 @@ def read_buffs(shot: str | Path) -> dict:
 
     bank = _g.bank()
     for x, y, w, h, _ in pills:
-        # 归到「下方 20~110px 内最近的锚点」
-        cands = [(ay - y, c) for c, ay in anchors.items() if 20 <= (ay - y) <= 110]
+        # 归到「下方 10~140px 内最近的锚点」（面板高度会变，窗口不能太窄）
+        cands = [(ay - y, c) for c, ay in anchors.items() if 10 <= (ay - y) <= 140]
         if not cands:
             continue
         _, color = min(cands)
@@ -514,7 +554,23 @@ def read_buffs(shot: str | Path) -> dict:
                 if sc > best[0]:
                     best = (sc, bank["labels"][k])
         num = int(best[1]) if best[1] is not None and best[0] >= 0.60 else None
-        out[color] = {"active": True, "num": num, "score": round(best[0], 2)}
+        out[color] = {"active": True, "num": num, "score": round(best[0], 2),
+                      "pill_y": y, "row_y": anchors[color]}
+    return out
+
+
+def buff_tiers(levels_flat: list[int]) -> dict:
+    """按「每 50 级触发一次激化」算每色已经跨过的档位数（蓝/红/黄）。
+
+    levels_flat 就是 state 里的 `uaf_trainingLevel`（蓝5→红5→黄5）。
+    用途：**校验**读到的「還剩N次」——某色总等级不到 50 就不可能激化；
+    到了 112 就是跨过 50 和 100 两档（用户给的原话：「99 级练完到 112 就触发」）。
+    """
+    out = {}
+    for i, color in enumerate(("blue", "red", "yellow")):
+        row = levels_flat[i * 5 : i * 5 + 5] if levels_flat else []
+        total = sum(row) if row else 0
+        out[color] = {"total": total, "tiers": total // 50}
     return out
 
 

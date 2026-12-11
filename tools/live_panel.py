@@ -196,6 +196,13 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     print(f"[warn] 商量角标没读出来（rect={badge['rect']}），沿用账本值")
                 state["uaf_xiangtanRemain"] = consult.remaining()
+                # 激化每回合都要重读：磁盘上那份经常是旧的（只有 execute_turn 在内存里算过），
+                # 不读就会把错的 uaf_buffActivated / uaf_buffNum 送给 UmaAi。
+                buffs = uaf.read_buffs(shot)
+                state["uaf_buffActivated"] = [1 if buffs[c]["active"] else 0 for c in uaf.COLORS]
+                state["uaf_buffNum"] = [int(buffs[c]["num"] or 0) for c in uaf.COLORS]
+                print("[buff] 激化 activated="
+                      + str(state["uaf_buffActivated"]) + " num=" + str(state["uaf_buffNum"]))
             else:
                 badge_ok = False
             STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
