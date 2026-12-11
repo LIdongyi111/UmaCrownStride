@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import consult, friend, glyphs, stats, uaf, vision
+from app.core import consult, friend, glyphs, ocr, stats, uaf, vision
 from app.core.adb import Adb, AdbConfig
 from app.core.umaai import UmaAi
 
@@ -80,9 +80,36 @@ def main(argv: list[str] | None = None) -> int:
     state["uaf_buffActivated"] = [1 if buffs[c]["active"] else 0 for c in ("blue", "red", "yellow")]
     state["uaf_buffNum"] = [int(buffs[c]["num"] or 0) for c in ("blue", "red", "yellow")]
     print(f"[buff] 激化 activated={state['uaf_buffActivated']} num={state['uaf_buffNum']}")
+    # 五项属性**每回合都要重新读**（之前只在开局手填过一次，UmaAi 一直拿 746 在用，实际已经 1232）
+    vals = ocr.numbers_in(shot, (55, 846, 665, 884), scale=2)[:5]
+    if len(vals) == 5 and all(v > 0 for v in vals):
+        state["fiveStatus"] = vals
+        print(f"[stats] 五维 {vals}（总 {sum(vals)}）")
+    else:
+        print(f"[warn] 五维没读全：{vals}")
+    # 友人卡阶段：一旦「外出」按钮上出现红小人（可外出），就说明已经解锁外出 → 第 4 项
+    if uaf.outing_available(shot):
+        cur = friend.load()
+        if cur.get("stage") != friend.STAGE_AFTER_UNLOCK:
+            friend.save({**cur, "stage": friend.STAGE_AFTER_UNLOCK})
+            friend.apply_to_state()
+            print(f"[friend] 外出已解锁 → 友人卡阶段 = {friend.STAGE_AFTER_UNLOCK}（After unlocking outgoing）")
+    vit = stats.vital(shot)
+    if vit.get("ok"):
+        state["vital"] = round(vit["value"])
     print(f"[glyph] 存了「剩餘」样本：{saved.name}")
+    # 闸门放宽：训练界面的多证据投票会抽风（banner+stats 有了但 tiles/tile_row 掉了 → count=2），
+    # 而「確定」缎带**只在训练界面出现**，是最硬的标志。两者有一个成立就认。
     ev = uaf.training_screen_evidence(shot)
-    if not ev["is_training"]:
+    ok_training = ev["is_training"] or uaf.find_confirm(shot) is not None
+    for _ in range(3):
+        if ok_training:
+            break
+        time.sleep(1.5)
+        adb.screenshot(shot)
+        ev = uaf.training_screen_evidence(shot)
+        ok_training = ev["is_training"] or uaf.find_confirm(shot) is not None
+    if not ok_training:
         print(f"不在训练界面，什么都不做：{ev}")
         return 1
 

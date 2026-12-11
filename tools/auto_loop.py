@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import events, stats, uaf, vision
+from app.core import events, friend, stats, uaf, vision
 from app.core.adb import Adb, AdbConfig
 
 ROOT = Path(r"F:\UmaAuto")
@@ -146,6 +146,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[counts] 剩餘 {rem} · U.A.F.剩餘 {uaf} → 回合 {turn}"
               + (f"（state 里原本 {state.get('turn')}，已校正）" if turn != state.get("turn") else ""))
         state["turn"] = turn
+        # 主界面上「外出」有红小人 = 外出已解锁 → 友人卡阶段第 4 项
+        if uaf.outing_available(probe):
+            cur = friend.load()
+            if cur.get("stage") != friend.STAGE_AFTER_UNLOCK:
+                friend.save({**cur, "stage": friend.STAGE_AFTER_UNLOCK})
+                friend.apply_to_state()
+                print(f"[friend] 外出已解锁 → 友人卡阶段 4")
         if not ensure_training(adb):
             return 1
         print(f"\n===== 回合 {turn}（第 {i + 1}/{args.max} 次）=====")
