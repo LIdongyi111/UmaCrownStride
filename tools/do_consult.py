@@ -44,6 +44,8 @@ def shot(adb: Adb, name: str) -> Path:
 def at_home(shot_path: Path) -> bool:
     """主界面判定：类別面板模板分高（实测主界面 0.83~0.91、商量弹窗 0.2~0.25）。"""
     try:
+        if uaf.training_screen_evidence(shot_path)["is_training"]:
+            return False   # 训练界面也算「类別面板分高」，必须排掉，否则会误判成在主界面
         return vision.scores(vision.load(shot_path))["class_panel"] >= 0.70
     except Exception:
         return False
