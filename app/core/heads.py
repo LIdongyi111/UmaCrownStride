@@ -206,16 +206,14 @@ def read_geometry_first(shot: str | Path) -> list[dict]:
 # ---------------------------------------------------------------- hint（按几何头判，不再按槽位）
 
 def hint_near(image_path: str | Path, head_y: int, head_x: int) -> bool:
-    """这个头**右上方**有没有红色感叹号（hint）。
+    """这个头**右上角**有没有红色感叹号角标（hint）。
 
-    判据抄 MaaUma `support_slot_recognizer_parts/hint_badges.py::_detect_full_roi_hint_badges`：
-    他们不是「找红块」，而是**认感叹号这个图形**——白色掩码里找
-      · stem（竖杠）：宽 8~23、高 >=18、高/宽 >=1.35、面积 >=120
-      · dot（点）  ：宽 4~18、高 3~14、面积 >=6
-      · 两者水平中线对齐（差 <= max(5, 0.8*stem宽)），且 dot 在 stem 下方 3~12px 内
-    有这种 stem+dot 拓扑 = 感叹号。角标底色（红/粉）只是辅助，不是主判据。
-
-    我们原来的做法是「亮红像素 + 形状」，会被发饰/皇冠/心形骗到；改成认字形后不受底色影响。
+    按 MaaUma 的**顺序**来（`support_slot_recognizer_parts/hint_badges.py`）：
+      ① 先找「角标」这个 badge bbox —— 他是先有 badge 再验里面的感叹号；
+         我们这里用「洋红圆点」当 badge：实测真角标 RGB(255,70,132) → HSV H≈170,S≈185,V≈255
+      ② 再在 badge 里找感叹号的字形拓扑（白竖杠 stem + 白点 dot，竖杠高/宽≥1.35，dot 在杠下方 3~12px）
+    两道都要过。只有颜色没有字形 → 会被发饰骗（理事长帽子上的粉花）；
+    只有字形没有颜色 → 会被头像白色内缘骗。
     """
     import cv2
     import numpy as np
@@ -224,32 +222,45 @@ def hint_near(image_path: str | Path, head_y: int, head_x: int) -> bool:
     if img is None:
         return False
     h, w = img.shape[:2]
-    x0, x1 = max(0, head_x - 10), min(w, head_x + 75)
-    y0, y1 = max(0, head_y - 115), min(h, head_y - 25)
+    scale = w / 1440.0
+    # badge 只在头像右上角的固定偏移处
+    x0, x1 = max(0, head_x + 10), min(w, head_x + 65)
+    # 角标实测在头像中心上方约 55px（cur2：头 y=237、角标 y=182~219），
+    # 所以窗口要盖到 head_y-25，之前卡在 -45 把角标切掉一半 → 一个都认不出
+    y0, y1 = max(0, head_y - 130), min(h, head_y - 25)
     if x1 - x0 < 20 or y1 - y0 < 20:
         return False
     hsv = cv2.cvtColor(img[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)
-    # 白色掩码（感叹号是白字，角标底色是红/粉）
-    white = (((hsv[:, :, 1] <= 65) & (hsv[:, :, 2] >= 190)).astype(np.uint8)) * 255
-    # MaaUma 的阈值是按 1440 宽定的，配套 scale = 图宽/1440（我们的图是 720 宽 → scale=0.5），
-    # 忘了乘 scale 就一个都匹配不上（踩过）。
-    scale = w / 1440.0
-    n, _, stats, _ = cv2.connectedComponentsWithStats(white, 8)
-    stems: list[tuple[int, int, int, int]] = []
-    dots: list[tuple[int, int, int, int]] = []
+    pink = ((hsv[:, :, 0] >= 158) & (hsv[:, :, 0] <= 178)
+            & (hsv[:, :, 1] >= 150) & (hsv[:, :, 2] >= 190)).astype(np.uint8)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(pink, 8)
+    best = None
     for i in range(1, n):
         bx, by, bw, bh, area = [int(v) for v in stats[i]]
-        if (int(8 * scale) <= bw <= int(23 * scale) and bh >= int(18 * scale)
-                and bh >= bw * 1.35 and area >= int(120 * scale * scale)):
-            stems.append((bx, by, bw, bh))
-        elif (max(2, int(4 * scale)) <= bw <= int(18 * scale)
-                and max(2, int(3 * scale)) <= bh <= int(14 * scale)
-                and area >= max(6, int(15 * scale * scale))):
-            dots.append((bx, by, bw, bh))
+        if 22 <= bw <= 55 and 22 <= bh <= 55 and area >= 250:
+            if best is None or area > best[0]:
+                best = (area, bx, by, bw, bh, i)
+    if best is None:
+        return False
+    _, bx, by, bw, bh, idx = best
+    badge = img[y0 + by : y0 + by + bh, x0 + bx : x0 + bx + bw]
+    bsv = cv2.cvtColor(badge, cv2.COLOR_BGR2HSV)
+    white = (((bsv[:, :, 1] <= 70) & (bsv[:, :, 2] >= 185)).astype(np.uint8)) * 255
+    cnt, _, wst, _ = cv2.connectedComponentsWithStats(white, 8)
+    stems, dots = [], []
+    for j in range(1, cnt):
+        wx, wy, ww, wh, wa = [int(v) for v in wst[j]]
+        if (int(8 * scale) <= ww <= int(26 * scale) and wh >= int(16 * scale)
+                and wh >= ww * 1.25 and wa >= int(100 * scale * scale)):
+            stems.append((wx, wy, ww, wh))
+        elif (max(2, int(3 * scale)) <= ww <= int(20 * scale)
+                and max(2, int(2 * scale)) <= wh <= int(16 * scale)
+                and wa >= max(5, int(12 * scale * scale))):
+            dots.append((wx, wy, ww, wh))
     for sx, sy, sw, sh in stems:
         for dx, dy, dw, dh in dots:
-            if abs((dx + dw / 2.0) - (sx + sw / 2.0)) <= max(5, sw * 0.8) and \
-               sy + sh - 3 <= dy <= sy + sh + 12:
+            if abs((dx + dw / 2.0) - (sx + sw / 2.0)) <= max(5, sw * 0.9) and \
+               sy + sh - 4 <= dy <= sy + sh + 14:
                 return True
     return False
 
@@ -260,7 +271,7 @@ def read_heads_union(shot: str | Path) -> list[dict]:
     """圆检测 ∪ 羁绊条锚点 → 合并去重 → 逐个认身份。
 
     为什么需要并集：纯圆检测在「3 个人头竖排」时只认到第 1 个（实测 tile4：屏幕 3 个，只出 1 个，
-    还把半径拟合成 57）。而**每个头像下面必有一条羁绊条**，条子扫描实测稳定（tile4 正好 3 条：279/394/508）。
+    还把半径拟合成 57）。而每个头像下面必有一条羁绊条，条子扫描实测稳定（tile4 正好 3 条）。
     所以：圆检测管「可能有的」，羁绊条管「一定有的」，两者并集才是真人数。
     """
     import numpy as np
@@ -275,12 +286,11 @@ def read_heads_union(shot: str | Path) -> list[dict]:
 
     cands: list[tuple[int, int]] = []
     try:
-        for h in heads_geometry.read_heads(shot):
-            cands.append((int(h["y"]), int(h.get("x") or 630)))
+        for hh in heads_geometry.read_heads(shot):
+            cands.append((int(hh["y"]), int(hh.get("x") or 630)))
     except Exception:
         pass
 
-    # 羁绊条锚点：条子上边界往上 37px ≈ 头像中心
     y = 150
     im_i = img.astype(int)
     while y < 700:
@@ -300,10 +310,9 @@ def read_heads_union(shot: str | Path) -> list[dict]:
             continue
         merged.append((cy, cx))
 
-    ids = sorted(p.stem for p in PORTRAITS.glob("*.png"))
+    ids = sorted(pp.stem for pp in PORTRAITS.glob("*.png"))
     out: list[dict] = []
     for slot, (cy, cx) in enumerate(merged):
-        # 窗口上下各试 ±12px：羁绊条锚点给的 cy 会有十几像素误差，固定窗口会把理事长(9001)这种认丢
         scored: list[tuple[float, str]] = []
         for cid in ids:
             best = 0.0
