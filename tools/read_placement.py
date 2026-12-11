@@ -272,11 +272,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[warn] 商量角标没读出来（rect={badge['rect']}），沿用账本值 {consult.remaining()}")
 
     # ---- 激化（UAF buff）每回合必读 -----------------------------------------
-    # 规则（用户确认）：**每 50 级触发一次**（50 / 100 / 150… 都算），一次持续 **2 回合**，
-    # 例：上回合蓝色 99 级，练完到 112 级 → 跨过 100 → 触发激化。
-    # 界面上该色行上方会出现「還剩N次」粉色小标；这两个数字直接进 UmaAi 的
-    # uaf_buffActivated / uaf_buffNum，喂错了训练收益就全错（以前只写在 execute_turn 内存里，
-    # 磁盘 state 一直是旧的黄激化 → live_panel 会把错的送给 UmaAi）。
+    # 规则（用户确认，2026-12-11 纠正版）：
+    #   · 某色设施**跨过 50 的整倍数**（50/100/150…）时触发一次激化
+    #   · **每次触发固定给 2 次训练**的加成（持续「两次训练」，不是两回合）
+    #   · **只有训练消耗次数**；休息/外出/比赛都不消耗
+    #   · 界面「還剩N次」的 N = 还剩几次训练能吃到加成，**直接照抄，不拿等级去推**
+    # 这两个数字直接进 UmaAi 的 uaf_buffActivated / uaf_buffNum。以前只写在 execute_turn
+    # 的内存里、不落盘，磁盘 state 一直是旧的黄激化 → live_panel 会把错的送给 UmaAi。
     buff_shot = IMG / "place_buff.png"
     adb.screenshot(buff_shot)
     buffs = uaf.read_buffs(buff_shot)
@@ -284,18 +286,10 @@ def main(argv: list[str] | None = None) -> int:
     buff_activated = [1 if buffs[c]["active"] else 0 for c in uaf.COLORS]
     buff_num = [int(buffs[c]["num"] or 0) for c in uaf.COLORS]
     print(f"→ 激化 activated={buff_activated} num={buff_num}（行锚点 {anchors}）")
-    levels_for_tiers = levels_state if levels_state is not None else (
-        json.loads(STATE_FILE.read_text(encoding="utf-8")).get("uaf_trainingLevel") or [])
-    tiers = uaf.buff_tiers(levels_for_tiers)
     for idx, color in enumerate(uaf.COLORS):
-        t = tiers[color]
-        if buff_activated[idx] and t["tiers"] == 0:
-            print(f"[warn] {uaf.COLOR_CN[color]}行读到激化，但该色合计 Lv{t['total']} 还没到 50 → 读数可疑")
-        elif buff_activated[idx] and buff_num[idx] > t["tiers"]:
-            print(f"[warn] {uaf.COLOR_CN[color]}行「還剩{buff_num[idx]}次」超过已跨过的档位数 "
-                  f"{t['tiers']}（Lv{t['total']}）→ 读数可疑")
-    print("   档位：" + " ".join(
-        f"{uaf.COLOR_CN[c]}Lv{tiers[c]['total']}/跨{tiers[c]['tiers']}档" for c in uaf.COLORS))
+        if buffs[color]["active"] and buffs[color]["num"] is None:
+            print(f"[warn] {uaf.COLOR_CN[color]}行有激化胶囊但「還剩N次」的数字没认出来"
+                  f"（字形分 {buffs[color].get('score')}）→ num 记 0，可能需要人工核对")
 
     # ---- 技能 Pt（右侧「技能Pt」框）每回合都会涨，面板的预测分要用它 -------------
     skill_pt: int | None = None

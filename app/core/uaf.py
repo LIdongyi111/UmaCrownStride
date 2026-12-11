@@ -496,11 +496,14 @@ def _row_anchors(hsv, cv2):
 def read_buffs(shot: str | Path) -> dict:
     """读左侧「類別」三行的「還剩N次」粉色小标 → 激化(buff)状态。
 
-    规则（用户确认）：
-      · **每 50 级触发一次**（50 / 100 / 150…都算），一次持续 **2 回合**，可叠加
-        （用户原话：上回合 99 级，练完蓝色到 112 级 → 跨过 100 → 触发激化）
-      · 界面上该色行上方出现「還剩N次」粉色小标，N = 还剩几次激化
-    UmaAi 字段：`uaf_buffActivated` / `uaf_buffNum`（3 个，蓝/红/黄）。
+    规则（用户确认，2026-12-11 纠正版）：
+      · 某色竞技设施**跨过 50 的整倍数**（50 / 100 / 150…）时触发一次激化
+      · **每次触发固定给 2 次训练**的加成（效果持续「两次训练」，不是两回合）
+      · **只有训练会消耗激化次数**；休息 / 外出 / 比赛都不消耗
+      · 所以界面上「還剩N次」= **还剩几次训练能吃到加成**，N 与当前等级没有换算关系
+        （多次触发可以叠加，N 可能是 2、4、6…）
+    UmaAi 字段：`uaf_buffActivated` / `uaf_buffNum`（3 个，蓝/红/黄），
+    Num 直接照抄屏幕上的 N，不要自己拿等级去推。
 
     ⚠️ 行归属不能按固定 y 段分（踩过：把黄色的胶囊算成红色了）。
     正确做法：先找三行各自的**圆标**当锚点（见 `_row_anchors`），再看胶囊落在
@@ -556,21 +559,6 @@ def read_buffs(shot: str | Path) -> dict:
         num = int(best[1]) if best[1] is not None and best[0] >= 0.60 else None
         out[color] = {"active": True, "num": num, "score": round(best[0], 2),
                       "pill_y": y, "row_y": anchors[color]}
-    return out
-
-
-def buff_tiers(levels_flat: list[int]) -> dict:
-    """按「每 50 级触发一次激化」算每色已经跨过的档位数（蓝/红/黄）。
-
-    levels_flat 就是 state 里的 `uaf_trainingLevel`（蓝5→红5→黄5）。
-    用途：**校验**读到的「還剩N次」——某色总等级不到 50 就不可能激化；
-    到了 112 就是跨过 50 和 100 两档（用户给的原话：「99 级练完到 112 就触发」）。
-    """
-    out = {}
-    for i, color in enumerate(("blue", "red", "yellow")):
-        row = levels_flat[i * 5 : i * 5 + 5] if levels_flat else []
-        total = sum(row) if row else 0
-        out[color] = {"total": total, "tiers": total // 50}
     return out
 
 
