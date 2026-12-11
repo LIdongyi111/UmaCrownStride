@@ -194,9 +194,9 @@ def motivation(shot: str | Path) -> dict:
 def uaf_remaining(shot: str | Path) -> int | None:
     """左上橙色块「U.A.F.舉辦剩餘 N 回合」的 N。
 
-    和「剩餘 N 回合」一起读：前者是**距离下次 UAF**，后者是**距离目标赛事**，
-    两个都要，回合/UAF 判断才能自洽。
-    这块里数字是**白色**带橙描边，所以用「近白掩码」抠字，再走字形库（和 剩餘 那套同一份库）。
+    和「剩餘 N 回合」一起读：**上面那个是距离目标赛事、这个是距离下次 U.A.F.**，
+    两个都读才能互校（出道战后「剩餘 N」含义会变，UAF 这个还稳）。
+    实测数字在 (43..78, 155..180)：白字带橙描边、约 16×25 一个，和 剩餘 那套共用字形库。
     """
     import cv2
     import numpy as np
@@ -205,18 +205,18 @@ def uaf_remaining(shot: str | Path) -> int | None:
     from app.core import glyphs
 
     img = np.asarray(Image.open(shot).convert("RGB")).astype(int)
-    box = (22, 155, 210, 235)   # 橙块内部（全屏坐标）
+    box = (36, 148, 100, 188)
     if img.shape[0] < box[3] or img.shape[1] < box[2]:
         return None
     crop = img[box[1] : box[3], box[0] : box[2]]
     r, g, b = crop[:, :, 0], crop[:, :, 1], crop[:, :, 2]
-    white = ((r > 225) & (g > 225) & (b > 215)).astype(np.uint8)
+    white = ((r > 220) & (g > 215) & (b > 200)).astype(np.uint8)
     white = cv2.morphologyEx(white, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
     n, labels, st, _ = cv2.connectedComponentsWithStats(white, 8)
     comps = []
     for i in range(1, n):
         x, y, w, h, area = [int(v) for v in st[i]]
-        if area >= 60 and 12 <= h <= 60 and 4 <= w <= 45:
+        if area >= 50 and 10 <= h <= 34 and 3 <= w <= 22:
             comps.append((x, y, w, h, area, i))
     if not comps:
         return None

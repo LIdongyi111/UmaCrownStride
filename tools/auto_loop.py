@@ -118,6 +118,11 @@ def main(argv: list[str] | None = None) -> int:
         # 回合数用屏幕上的「剩餘 N」反推（字形库读得出来了），不再盲目 +1
         probe = shot(adb, "loop_turn.png")
         rem = stats.remaining_turns(probe)
+        uaf = stats.uaf_remaining(probe)
+        if rem is not None and uaf is not None:
+            # 两个数一起读才可靠：上面是「距离目标赛事」，下面橙色块是「距离下次 U.A.F.」。
+            # 现在两者差恒为 12（剩餘 3 ↔ UAF 15、剩餘 2 ↔ UAF 14），出道战后「剩餘」会重置，UAF 还稳。
+            print(f"[counts] 剩餘 {rem} · U.A.F.剩餘 {uaf}（差 {uaf - rem}）")
         if rem is not None:
             turn = 11 - rem
             if turn != int(state.get("turn", -1)):
