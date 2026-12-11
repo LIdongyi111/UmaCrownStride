@@ -117,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
         adb.tap(*btn, settle=2.2)
     else:
         print("[warn] 连点 3 次还有绿色按钮，可能没走完")
-    p3 = shot(adb, "consult_done.png")    p3 = shot(adb, "consult_done.png")
+    p3 = shot(adb, "consult_done.png")
     print("class:", vision.classify(vision.load(p3)))
     return 0
 
