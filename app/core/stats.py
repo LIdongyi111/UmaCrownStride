@@ -241,3 +241,29 @@ def uaf_remaining(shot: str | Path) -> int | None:
         return int("".join(digits))
     except ValueError:
         return None
+
+
+# ---------------------------------------------------------------- 回合数：用 U.A.F. 倒计时反推（用户给的规则）
+
+# 用户确认：一年 24 回合、一个月 2 回合；**第一次 U.A.F. 在第一年结束时（第 24 回合之后）**，
+# 之后每半年（12 回合）一次。UmaAi 的 turn 是 0 基的「现在是第几回合」，界面上不直接显示。
+# 所以「第 24 回合」对应 turn=23，第一次 U.A.F. 发生在 turn 23 结算之后。
+# 反推：turn = 目标回合 - UAF倒计时。
+UAF_TARGET_TURNS = tuple(23 + 12 * k for k in range(0, 7))  # 23, 35, 47, 59, 71, 83, 95
+
+
+def turn_from_uaf(uaf: int | None, hint: int | None = None) -> int | None:
+    """UAF 倒计时 → 当前回合（0 基）。
+
+    同一个倒计时可能有多个候选（每 12 回合一次 U.A.F.），所以**必须给一个先验**
+    （一般用「剩餘 N 回合」反推的 turn），取离先验最近的那个候选。
+    """
+    if uaf is None:
+        return None
+    cands = [tgt - uaf for tgt in UAF_TARGET_TURNS]
+    cands = [c for c in cands if 0 <= c <= 77]
+    if not cands:
+        return None
+    if hint is None:
+        return cands[0]
+    return min(cands, key=lambda c: abs(c - hint))

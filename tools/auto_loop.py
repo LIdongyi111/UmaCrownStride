@@ -119,18 +119,17 @@ def main(argv: list[str] | None = None) -> int:
         probe = shot(adb, "loop_turn.png")
         rem = stats.remaining_turns(probe)
         uaf = stats.uaf_remaining(probe)
-        if rem is not None and uaf is not None:
-            # 两个数一起读才可靠：上面是「距离目标赛事」，下面橙色块是「距离下次 U.A.F.」。
-            # 现在两者差恒为 12（剩餘 3 ↔ UAF 15、剩餘 2 ↔ UAF 14），出道战后「剩餘」会重置，UAF 还稳。
-            print(f"[counts] 剩餘 {rem} · U.A.F.剩餘 {uaf}（差 {uaf - rem}）")
-        if rem is not None:
-            turn = 11 - rem
-            if turn != int(state.get("turn", -1)):
-                print(f"[turn] 屏幕剩餘 {rem} → 回合 {turn}（state 里原本是 {state.get('turn')}，已校正）")
-            state["turn"] = turn
-        else:
-            turn = int(state["turn"])
-            print(f"[warn] 读不出剩餘，沿用 state.turn={turn}")
+        hint_turn = stats.turn_from_remaining(rem)      # 由「剩餘 N」推：turn = 11 − N（出道前才成立）
+        uaf_turn = stats.turn_from_uaf(uaf, hint_turn)  # 由「U.A.F.剩餘」推：U.A.F. 在第 24 回合结束后来一次，之后每 12 回合
+        if uaf_turn is not None and hint_turn is not None and uaf_turn != hint_turn:
+            print(f"[warn] 两个数推出来的回合不一致：剩餘推 {hint_turn} / UAF 推 {uaf_turn}，以 UAF 为准")
+        turn = uaf_turn if uaf_turn is not None else (
+            hint_turn if hint_turn is not None else int(state["turn"]))
+        if uaf_turn is None and hint_turn is None:
+            print(f"[warn] 两个数都读不出来，沿用 state.turn={turn}")
+        print(f"[counts] 剩餘 {rem} · U.A.F.剩餘 {uaf} → 回合 {turn}"
+              + (f"（state 里原本 {state.get('turn')}，已校正）" if turn != state.get("turn") else ""))
+        state["turn"] = turn
         if not ensure_training(adb):
             return 1
         print(f"\n===== 回合 {turn}（第 {i + 1}/{args.max} 次）=====")
