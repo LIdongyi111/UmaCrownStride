@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -49,6 +50,57 @@ BAR_BOX = (200, 192, 462, 218)   # 「X類的優勝次數」那条彩色横条�
 NUM_BOX = (492, 172, 566, 238)   # 那个数字
 COLOR_CN = {"blue": "藍/球類", "red": "紅/搏鬥", "yellow": "黃/自由"}
 HUE_RANGES = {"blue": (90, 130), "red": None, "yellow": (13, 45)}
+
+DATE_BOX = (160, 40, 440, 90)   # 左上「經典級 1月前半」那行日期（实测 OCR 读得很准）
+# 用户给的场次映射（按**日期**数已经办过几场大会）：
+#   第一年 0 次；第二年上/下半年 = 1/2 次；第三年上/下半年 = 3/4 次；URA 回合 = 5 次
+YEAR_ORDER = {"新手級": 0, "經典級": 1, "資深級": 2}
+
+
+def date_text(shot: Path) -> str | None:
+    """读左上那行日期，例如「經典級1月前半」。"""
+    try:
+        from app.core.ocr import ocr_region
+
+        lines = ocr_region(shot, DATE_BOX, scale=3)
+    except Exception:  # noqa: BLE001
+        return None
+    for line in lines:
+        if "級" in line.text or "URA" in line.text.upper():
+            return line.text.replace(" ", "")
+    return lines[0].text.replace(" ", "") if lines else None
+
+
+def event_index_from_date(text: str | None) -> tuple[int, int] | None:
+    """日期 → (已办场次, 槽位下标)。槽位 = 已办场次 − 1（0 基）。
+
+    映射按用户给的规则：
+        第一年(新手級)         → 已办 0 场（还没打过大会）
+        第二年(經典級) 上半年   → 1 场 → 槽位 0
+        第二年(經典級) 下半年   → 2 场 → 槽位 1
+        第三年(資深級) 上半年   → 3 场 → 槽位 2
+        第三年(資深級) 下半年   → 4 场 → 槽位 3
+        URA 回合              → 5 场 → 槽位 4
+    """
+    if not text:
+        return None
+    if "URA" in text.upper():
+        return 5, 4
+    year = next((v for k, v in YEAR_ORDER.items() if k in text), None)
+    if year is None:
+        return None
+    m = re.search(r"(\d{1,2})月", text)
+    if not m:
+        return None
+    month = int(m.group(1))
+    # 注意：日期里的「前半/後半」是**半月**（1月前半=1月上半月），不是年的上下半年；
+    # 年的上下半年只看月份：1~6 月 = 上半年，7~12 月 = 下半年。
+    second_half = month >= 7
+    # year: 新手級 0 / 經典級 1 / 資深級 2 → 已办场次 = 2*year - 1 + (下半年?1:0)
+    held = 2 * year - 1 + (1 if second_half else 0)
+    if held < 1:
+        return 0, -1        # 第一年：一场都没办，不该写
+    return held, held - 1
 
 
 def bar_color(shot: Path) -> str | None:
@@ -101,6 +153,9 @@ def main(argv: list[str] | None = None) -> int:
     if not uaf.at_home(shot):
         print("[stop] 现在不在育成主界面，什么都不点")
         return 1
+    # 先留一张主界面截图：场次要按上面那行日期算，后面面板会把画面盖住
+    HOME_SHOT = IMG / "uaf_wins_home.png"
+    adb.screenshot(HOME_SHOT)
 
     adb.tap(*INFO_BTN, settle=2.0)
     adb.screenshot(shot)
@@ -141,7 +196,21 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {COLOR_CN[color]}：累计 {value} → {'全胜' if value % 5 == 0 else '输过（不是 5 的倍数）'}")
 
     state = json.loads(STATE.read_text(encoding="utf-8"))
-    event = args.event if args.event is not None else max(0, min(4, (int(state.get("turn") or 23) - 23) // 12))
+    # 场次默认按**屏幕上的日期**算（用户给的规则：第二年上/下半年=1/2 场，第三年上/下=3/4，URA=5）
+    date = date_text(HOME_SHOT)
+    mapped = event_index_from_date(date)
+    if args.event is not None:
+        event = args.event
+        print(f"场次：命令行指定 --event {event}")
+    elif mapped is not None:
+        held, event = mapped
+        print(f"场次：按日期「{date}」→ 已办 {held} 场 → 槽位 {event}")
+    else:
+        event = max(0, min(4, (int(state.get("turn") or 23) - 23) // 12))
+        print(f"[warn] 日期读不出来（{date!r}），退回用回合推：槽位 {event}")
+    if event < 0:
+        print("[stop] 现在是第一年（还没打过大会），不该写 uaf_winHistory")
+        return 2
     print(f"这次算第 {event + 1} 场大会（槽位下标 = 颜色*5 + {event}）")
 
     history = list(state.get("uaf_winHistory") or [])
