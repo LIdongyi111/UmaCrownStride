@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import events, friend, stats, uaf, vision
+from app.core import events, fan_goal, friend, stats, uaf, vision
 from app.core.adb import Adb, AdbConfig
 
 ROOT = Path(r"F:\UmaAuto")
@@ -64,6 +64,10 @@ def ensure_training(adb: Adb) -> bool:
             if uaf.at_home(p) and ev["stats"]:
                 is_home = True
                 break
+            # 「目標粉絲數不足」提醒弹窗会盖在主界面/训练页上，等它自己消失是等不到的
+            if fan_goal.warning(p)["present"]:
+                fan_goal.dismiss(adb, p)
+                continue
         if not is_home:
             print(f"[stop] 等了 20s 仍既不是训练界面也不是主界面：{ev}")
             return False
@@ -144,6 +148,18 @@ def main(argv: list[str] | None = None) -> int:
     for i in range(args.max):
         # 回合数用屏幕上的「剩餘 N」反推（字形库读得出来了），不再盲目 +1
         probe = shot(adb, "loop_turn.png")
+        # 「目標粉絲數不足」提醒弹窗会盖在当前界面上：照 MaaUma 的做法点「取消」，
+        # 它只是自动提醒（不是真要去比赛），不取消的话主循环会卡在「既不是训练页也不是主界面」。
+        if fan_goal.warning(probe)["present"]:
+            fan_goal.dismiss(adb, probe)
+            time.sleep(1.0)
+            probe = shot(adb, "loop_turn.png")
+        # 粉丝缺口（主界面目标卡）：目标是 5000 名粉絲，还差 N 人
+        gap = fan_goal.read_goal(probe)
+        if gap["ok"]:
+            print(f"[fan] 目标 {gap['target']} 名粉絲 · 還差 {gap['remaining']} 人")
+        else:
+            print(f"[fan] 粉丝缺口没读到：{gap.get('lines')}")
         rem = stats.remaining_turns(probe)
         uaf_left = stats.uaf_remaining(probe)
         hint_turn = stats.turn_from_remaining(rem)      # 由「剩餘 N」推：turn = 11 − N（出道前才成立）
