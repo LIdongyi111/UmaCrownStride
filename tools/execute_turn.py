@@ -139,11 +139,24 @@ def main(argv: list[str] | None = None) -> int:
     action = panel.mc.action
     print(f"UmaAi 推荐：{action}" + (f"（相谈 {panel.mc.consult}）" if panel.mc.consult not in (None, "无") else "")
           + f" · 评分 {panel.score}")
-    if action in ("休息", "外出"):
+    if action == "外出":
+        # 外出**不是**「点一下 → 绿色 OK」那种（那是休息的形态）。外出的真实流程是：
+        # 主界面「外出」→ 选人面板（标题「外出」/友人名/「事件進度」五支箭头）→ 点友人那一行
+        # → 「外出确认」弹窗 → 绿色「確定」→ 事件/剧情 → 回主界面。
+        # 抄 MaaUma `core/larc_outing_reader.py`，流程在 tools/do_outing.py（自己会回主界面）。
+        print("推荐「外出」→ 走友人外出流程（外出 → 选凉花 → 確定 → 事件）")
+        adb.tap(*BACK_BTN, settle=1.6)   # 先回主界面（外出按钮在主界面）
+        rc = subprocess.run([sys.executable, "tools/do_outing.py", "--go"],
+                            cwd=str(ROOT), check=False).returncode
+        if rc != 0:
+            print(f"[stop] 外出流程没走通（rc={rc}），停手")
+            return 3
+        return 0
+    if action == "休息":
         # 弹窗是**延迟出现**的（之前点完立刻找按钮，结果找到了别的东西，休息根本没执行）。
         # 现在：点按钮 → 轮询等「下半屏的绿色 OK」→ 点 OK → 再等「剩餘 N」真的变小。
-        name = "休息" if action == "休息" else "外出"
-        btn = REST_BTN if action == "休息" else OUTING_BTN
+        name = "休息"
+        btn = REST_BTN
         before = stats.remaining_turns(shot)
         print(f"推荐「{name}」→ 退回主界面点{name}（当前剩餘 {before}）")
         adb.tap(*BACK_BTN, settle=1.6)
@@ -172,16 +185,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{name}后剩餘 {before} → {after}")
         if before is not None and after is not None and after < before:
             print(f"[ok] {name}已执行并消耗回合")
-            if action == "外出":
-                st = json.loads(STATE.read_text(encoding="utf-8"))
-                st["lianghua_outgoingUsed"] = int(st.get("lianghua_outgoingUsed") or 0) + 1
-                STATE.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
-                print(f"[outgoing] 已外出次数 → {st['lianghua_outgoingUsed']}")
             return 0
         print(f"[fail] {name}后回合没变，可能没生效")
         return 3
     if action not in ACTION_TO_TILE:
-        print(f"推荐是「{action}」，暂不支持（外出/比赛还没接）→ 停手")
+        print(f"推荐是「{action}」，暂不支持（比赛还没接；外出走 do_outing）→ 停手")
         return 3
 
     # 先按面板的相谈建议改变设施颜色，再训练（面板已把相谈后的结果算好了）
