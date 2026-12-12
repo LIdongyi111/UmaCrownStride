@@ -113,34 +113,61 @@ def read_chooser(shot: str | Path, friend_names: tuple[str, ...]) -> dict:
         "name": (name["x"], name["y"], name["w"], name["h"]),
         "completed": arrows["completed"],
         "arrow_detail": arrows["detail"],
-        "select": (SELECT_X, name_cy + 34),
+        # 选人：点**名字右边一点点**（实测 (350, y) 落在「事件進度」白条上，点不动；
+        # 名字右侧 (name.x+60, name_cy) 和头像 (80, name_cy) 都能选中）
+        "select": (name["x"] + 60, name_cy),
         "cancel": cancel_point,
         "rows": rows,
     }
 
 
+def _right_green_button(shot: str | Path, y0: int = 790, y1: int = 890) -> tuple[int, int] | None:
+    """弹窗右下角那个绿色确认按钮（OK）。
+
+    实测 2026-12-12：这个弹窗的确认按钮写的是 **「OK」**（不是「確定」），而且 OCR 读不出白字，
+    所以主判据退化成「右半边 y 800~870 一带的绿色大按钮」（MaaUma 的 layout ratio 也是这个区）。
+    """
+    hsv = _hsv(shot)
+    band = hsv[y0:y1, 360:690]
+    if band.size == 0:
+        return None
+    green = ((band[:, :, 0] > 30) & (band[:, :, 0] < 85)
+             & (band[:, :, 1] > 90) & (band[:, :, 2] > 120)).astype(np.uint8)
+    n, _, stats, cent = cv2.connectedComponentsWithStats(green, 8)
+    best = None
+    for i in range(1, n):
+        w, h, area = int(stats[i][2]), int(stats[i][3]), int(stats[i][4])
+        if w >= 120 and 40 <= h <= 110 and area >= 4000:
+            if best is None or area > best[0]:
+                best = (area, int(cent[i][0]) + 360, int(cent[i][1]) + y0)
+    return (best[1], best[2]) if best else None
+
+
 def read_confirm(shot: str | Path) -> dict:
-    """「外出确认」弹窗：右侧绿色「確定」+ 左侧「取消」。返回 confirm/cancel 点击点。"""
+    """「外出确认」弹窗：右侧绿色「OK / 確定」+ 左侧「取消」。返回 confirm/cancel 点击点。"""
     rows = _ocr_rows(shot)
     labels = {r["text"]: r for r in rows}
-    confirm = next((r for r in rows if r["text"] in ("確定", "确定") and r["x"] > 300), None)
-    cancel = next((r for r in rows if r["text"] == "取消" and r["x"] < 320), None)
-    if confirm is None:
-        return {"ok": False, "reason": "confirm_button_not_read", "rows": rows}
-    hsv = _hsv(shot)
-    cx, cy = confirm["x"] + confirm["w"] // 2, confirm["y"] + confirm["h"] // 2
-    green = hsv[max(0, cy - 32) : cy + 32, max(0, cx - 90) : cx + 90]
-    green_ratio = float(((green[:, :, 0] > 30) & (green[:, :, 0] < 85)
-                         & (green[:, :, 1] > 90) & (green[:, :, 2] > 120)).mean()) if green.size else 0.0
-    if green_ratio < CONFIRM_MIN_GREEN:
-        return {"ok": False, "reason": f"confirm_not_green({green_ratio:.2f})", "rows": rows}
-    return {
-        "ok": True,
-        "title": next((t for t in ("外出确认", "外出確認") if t in labels), None),
-        "confirm": (cx, cy),
-        "cancel": ((cancel["x"] + cancel["w"] // 2, cancel["y"] + cancel["h"] // 2) if cancel else None),
-        "green_ratio": round(green_ratio, 3),
-    }
+    confirm = next((r for r in rows
+                    if r["text"] in ("確定", "确定", "OK", "Ok", "ok") and r["x"] > 300), None)
+    cancel = next((r for r in rows if r["text"] == "取消" and r.get("x", 999) < 320), None)
+    if confirm is not None:
+        hsv = _hsv(shot)
+        cx, cy = confirm["x"] + confirm["w"] // 2, confirm["y"] + confirm["h"] // 2
+        green = hsv[max(0, cy - 32) : cy + 32, max(0, cx - 90) : cx + 90]
+        green_ratio = float(((green[:, :, 0] > 30) & (green[:, :, 0] < 85)
+                             & (green[:, :, 1] > 90) & (green[:, :, 2] > 120)).mean()) if green.size else 0.0
+        if green_ratio >= CONFIRM_MIN_GREEN:
+            return {"ok": True, "title": next((t for t in ("外出确认", "外出確認") if t in labels), None),
+                    "confirm": (cx, cy),
+                    "cancel": ((cancel["x"] + cancel["w"] // 2, cancel["y"] + cancel["h"] // 2) if cancel else None),
+                    "green_ratio": round(green_ratio, 3)}
+    # OCR 读不出按钮文字（实测「OK」是白字读不到）→ 用右下角绿色大按钮兜底
+    point = _right_green_button(shot)
+    if point is not None and any(t in labels for t in ("外出确认", "外出確認")):
+        return {"ok": True, "title": "外出確認", "confirm": point,
+                "cancel": ((cancel["x"] + cancel["w"] // 2, cancel["y"] + cancel["h"] // 2) if cancel else None),
+                "green_ratio": None, "basis": "right_green_button"}
+    return {"ok": False, "reason": "confirm_button_not_read", "rows": rows}
 
 
 def looks_like_main_menu(shot: str | Path) -> bool:

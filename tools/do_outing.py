@@ -127,12 +127,19 @@ def run(adb: Adb, go: bool = True) -> int:
         confirm_shot = shot(adb, "outing_2_select.png")
         conf = outing.read_confirm(confirm_shot)
     if not conf.get("ok"):
-        print(f"[outing] 没认出「外出确认」弹窗（{conf.get('reason')}）→ 停手")
-        if info.get("cancel"):
-            adb.tap(*info["cancel"], settle=1.5)
-        return 1
-    print(f"[outing] 外出确认：確定={conf['confirm']} 绿={conf['green_ratio']}")
-    adb.tap(*conf["confirm"], settle=2.5)
+        # 「不再顯示此視窗」被勾上之后，这个確認弹窗不会再出现——那就直接进事件流程，
+        # 只有当「选人面板还在」时才认为是没点中、停手。
+        still_chooser = outing.read_chooser(confirm_shot, FRIEND_NAMES).get("ok")
+        if still_chooser:
+            print(f"[outing] 点了选人但没反应（既没弹窗也没进事件，{conf.get('reason')}）→ 停手")
+            if info.get("cancel"):
+                adb.tap(*info["cancel"], settle=1.5)
+            return 1
+        print("[outing] 没有「外出確認」弹窗（不再顯示已勾选）→ 直接进事件流程")
+    else:
+        print(f"[outing] 外出確認：確定={conf['confirm']} 绿={conf.get('green_ratio')}"
+              f"{'（视觉兜底）' if conf.get('basis') else ''}")
+        adb.tap(*conf["confirm"], settle=2.5)
 
     ok, rem = settle(adb, before)
     if not ok:
