@@ -14,6 +14,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+
+import cv2
 import json
 import time
 import sys
@@ -66,6 +69,21 @@ def deck_chara_type() -> dict[str, str]:
         if len(name) >= 3 and name[0] == "[" and name[2] == "]":
             out[str(db[cid]["charaId"])] = name[1]
     return out
+
+
+def lane_hash(shot_path: Path) -> str:
+    """右栏人头区的 md5（720×1280 基准：x 560~720、y 125~850）。
+
+    用来判断「切格之后画面到底有没有换」。缎带位置只能证明**选中**了哪一格，
+    证明不了**人头栏刷新了**——实测出现过五格采到同一帧。
+    """
+    img = cv2.imread(str(shot_path))
+    if img is None:
+        return ""
+    h, w = img.shape[:2]
+    x1, y1, x2, y2 = int(w * 560 / 720), int(h * 125 / 1280), int(w * 720 / 720), int(h * 850 / 1280)
+    roi = np.ascontiguousarray(img[y1:y2, x1:x2])
+    return hashlib.md5(roi.tobytes()).hexdigest()
 
 
 def read_heads_stable(adb, shot_path: Path, candidates: list[str],
@@ -182,7 +200,8 @@ def main(argv: list[str] | None = None) -> int:
     entry_colors = uaf.read_tile_colors(entry, selected)  # 兜底：入口截图按徽章/底色读一遍
     colors: list[str | None] = [None] * 5
     per_tile: list[list[dict]] = [[] for _ in range(5)]
-    unstable: list[int] = []   # 这几格连拍两帧人头都不一致 → 读数不可信，不写 state
+    unstable: list[int] = []
+    lanes: dict[int, str] = {}   # 每格右栏 md5，用来确认「真的换格了」
     friendship: dict[int, int] = {}
     hints: set[int] = set()
     unknown: list[str] = []
@@ -207,6 +226,17 @@ def main(argv: list[str] | None = None) -> int:
         per_tile[i] = rows_i
         if not stable_i:
             unstable.append(i + 1)
+        # **硬校验：切格后右栏内容必须真的变了**。
+        # 实测坑：五格扫完，runtime/img 里 tile0/tile2/tile3/place_selected 的右栏 ROI
+        # md5 完全一样 —— 那次「五格全同一个人」有一半原因是压根采的同一帧
+        # （缎带位置变了但人头栏没刷新，老的「看缎带」校验照样放行）。
+        lane = lane_hash(shot)
+        lanes[i] = lane
+        if lane in [v for k, v in lanes.items() if k != i]:
+            dup = [k + 1 for k, v in lanes.items() if k != i and v == lane]
+            print(f"[stop] 第 {i + 1} 格的右栏画面和第 {dup} 格完全一样（md5 {lane[:10]}）"
+                  f"→ 这不是换格后的新画面，本轮不采信、不写 state")
+            return 1
 
     # **同一个人在整屏只可能站一个训练格**：5 格扫完再统一去重，重复的只留分高的那格。
     # （单格内「两个头不可能是同一张卡」已经在 heads_geometry.read_heads 里做掉了，这里管跨格。）
