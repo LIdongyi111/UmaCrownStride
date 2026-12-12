@@ -30,13 +30,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import stats, uaf, vision
+from app.core import racing, stats, uaf, vision
 from app.core.adb import Adb, AdbConfig
 
 ROOT = Path(r"F:\UmaAuto")
 IMG = ROOT / "runtime" / "img"
 RACE_BTN = (485, 1095)      # 主界面右下「競賽」（粉红按钮）
-GO_RACE_BTN = (490, 1140)   # 賽前詳情 右下「前往競賽」
 SETTLE = 2.0
 
 
@@ -94,21 +93,38 @@ def main(argv: list[str] | None = None) -> int:
         print("[stop] 没认出确认弹窗的「參賽」")
         return 1
 
-    # 4) 賽前詳情：「前往競賽」
+    # 4) 賽前詳情：**能点「觀看結果」就直接点它**（跳过 45 秒演出），锁着才点「前往競賽」
+    #    判据抄 MaaUma `racing/classifier_entry.py` 的左右按钮 ROI/颜色，见 app/core/racing.py
     adb.tap(*btn2, settle=SETTLE + 1.0)
-    detail = shot(adb, "race_4_preview.png")
-    adb.tap(*GO_RACE_BTN, settle=SETTLE)
-    page, btn3 = wait_green(adb, "race_5_play_confirm.png", tries=4)
-    print(f"[4] 賽前詳情 → 前往競賽；播放確認绿按钮 {btn3}")
-    if btn3 is None:
-        # 有的比赛没有播放确认弹窗，直接开跑；这里不报错，继续看播放
-        print("    （没等到播放確認弹窗，继续等比赛播完）")
+    detail = IMG / "race_4_preview.png"
+    acts: dict = {}
+    for _ in range(8):
+        adb.screenshot(detail)
+        acts = racing.preview_actions(detail)
+        if acts.get("ok"):
+            break
+        time.sleep(1.0)
+    if not acts.get("ok"):
+        print(f"[stop] 没认出賽前詳情的两个按钮（{acts.get('reason')}），不瞎点")
+        return 1
+    if not acts["locked"]:
+        print(f"[4] 賽前詳情：觀看結果可点 → 点它跳过演出 {acts['view_result']}"
+              f"（{acts['detail']}）")
+        adb.tap(*acts["view_result"], settle=3.0)
+        raced_live = False
     else:
-        adb.tap(*btn3, settle=SETTLE)
+        print(f"[4] 賽前詳情：觀看結果锁着（灰）→ 点「前往競賽」{acts['go_to_race']}")
+        adb.tap(*acts["go_to_race"], settle=3.0)
+        page, btn3 = wait_green(adb, "race_5_play_confirm.png", tries=4)
+        if btn3 is not None:
+            print(f"    播放確認：点 {btn3}")
+            adb.tap(*btn3, settle=SETTLE)
+        raced_live = True
 
-    # 5) 等比赛播完：**只看剩餘 N 是否少了一格**，或已经回到主界面
+    # 5) 等比赛结束：**只看剩餘 N 是否少了一格**，或已经回到主界面
     ok = False
-    for i in range(30):
+    tries = 30 if raced_live else 12
+    for i in range(tries):
         time.sleep(3.0)
         page = shot(adb, "race_6_running.png")
         rem = stats.remaining_turns(page)
@@ -122,13 +138,13 @@ def main(argv: list[str] | None = None) -> int:
             break
         # 结果页/播放中可能挂着绿色「繼續 / OK」，顺便点掉
         point = green(page)
-        if point is not None and i >= 2:
-            print(f"    …播放中/结果页，点一下绿色按钮 {point}")
+        if point is not None and (not raced_live or i >= 2):
+            print(f"    …结果页/播放中，点一下绿色按钮 {point}")
             adb.tap(*point, settle=2.0)
         else:
             print(f"    …第 {i + 1} 次等待：class={vision.classify(vision.load(page))} 剩餘={rem}")
     if not ok:
-        print("[stop] 90 秒内没等到比赛结束，停手（可能卡在播放确认/结果页）")
+        print("[stop] 等到超时还没结束，停手（可能卡在播放确认/结果页）")
         return 1
 
     # 6) 结果页收到主界面
