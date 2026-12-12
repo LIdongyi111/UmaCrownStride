@@ -62,11 +62,31 @@ def _find_bar(img: np.ndarray, head_y: int) -> tuple[int, int, int, int] | None:
     return None
 
 
+def _looks_like_max(img: np.ndarray, head_y: int) -> bool:
+    """羁绊满时那条不是「格子条」，而是深底 + 金色「MAX」字样。
+
+    用户确认：**支援卡羁绊条显示 MAX 就是 100 羁绊**。
+    实测这种条子的上下描边跟普通条不一样，`_find_bar` 会直接返回 None（=读不到），
+    但条子那一带会有大量金色字（占整行 20% 以上）。所以判据：
+    `_find_bar` 找不到 + 头像下方那一带有金色 → 当 MAX 处理。
+    """
+    best = 0.0
+    for y in range(max(0, head_y + 20), min(img.shape[0], head_y + 65)):
+        row = img[y, 590:700]
+        gold = ((row[:, 0] > 150) & (row[:, 1] > 100) & (row[:, 1] < 210)
+                & (row[:, 2] < 130) & ((row[:, 0] - row[:, 2]) > 70))
+        best = max(best, float(gold.mean()))
+    return best >= 0.20
+
+
 def measure(img_rgb: np.ndarray, head_y: int) -> dict:
     """返回 {"ratio": 0~1, "friendship": 0~100, "ok": bool}。"""
     img = img_rgb.astype(int)
     bar = _find_bar(img, head_y)
     if bar is None:
+        # MAX（满羁绊）：条子被「MAX」字样取代，识别不出普通条 → 直接记 100
+        if _looks_like_max(img, head_y):
+            return {"ratio": 1.0, "friendship": 100, "ok": True, "why": "max"}
         return {"ratio": None, "friendship": None, "ok": False, "why": "no_bar"}
     y0, y1, x0, x1 = bar
     if y1 - y0 < 4 or x1 - x0 < 30:

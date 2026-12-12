@@ -68,6 +68,28 @@ def deck_chara_type() -> dict[str, str]:
     return out
 
 
+def read_heads_stable(adb, shot_path: Path, candidates: list[str],
+                      types: dict[str, str]) -> list[dict]:
+    """连拍几帧读人头，**两帧结果一致才采信**。
+
+    实测坑（2026-12-12）：切到某格后第一帧里头像还没画全（智格只画出黄金巨匠一个，
+    实际上那一格站着两个人），于是人头数少一个、personDistribution 就错了。
+    头像是渐入的，等 0.6s 再看就齐了；所以这里读 → 等 → 再读，直到两次一致（最多 3 次）。
+    """
+    rows = heads_geometry.read_heads(shot_path, candidates=candidates, types=types)
+    for _ in range(2):
+        time.sleep(0.6)
+        adb.screenshot(shot_path)
+        again = heads_geometry.read_heads(shot_path, candidates=candidates, types=types)
+        key = [(r["y"], r["chara_id"]) for r in rows]
+        key2 = [(r["y"], r["chara_id"]) for r in again]
+        if key2 == key:
+            return again
+        print(f"    （人头两帧不一致：{len(rows)} 个 → {len(again)} 个，再看一帧）")
+        rows = again
+    return rows
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-levels", action="store_true", help="跳过训练等级读取")
@@ -131,6 +153,17 @@ def main(argv: list[str] | None = None) -> int:
             if got == i:
                 break
             if got is None:
+                # **不重按**，但可以多看两帧：切格有动画，偶尔刚点完那一帧还没画出「確定」缎带
+                # （实测 1.8s 后仍然抓空一次，隔 1.2s 再看就有了）
+                for _ in range(2):
+                    time.sleep(1.2)
+                    adb.screenshot(shots[i])
+                    got = which_tile(shots[i])
+                    if got is not None:
+                        break
+                if got == i:
+                    break
+            if got is None:
                 print(f"[stop] 点第 {i + 1} 格后连「確定」缎带都找不到，"
                       f"不敢再点（再点可能直接开练），停手")
                 return 1
@@ -167,8 +200,8 @@ def main(argv: list[str] | None = None) -> int:
         # `LarcSupportReader` 的 identity_matcher 设计（caller 提供已验证的卡组）。
         # 2026-12-11 夜：闪彩（羁绊第 4 格起）会把白环顶掉、把条子变金色，老的两道门
         # （白环≥0.55 且青色条≥0.30）会把整个头丢掉——速格「神鹰(MAX)+大鸣大放」只认出大鸣。
-        per_tile[i] = heads_geometry.read_heads(
-            shot, candidates=[str(c) for c in chara2person], types=chara2type)
+        per_tile[i] = read_heads_stable(
+            adb, shot, [str(c) for c in chara2person], chara2type)
 
     # **同一个人在整屏只可能站一个训练格**：5 格扫完再统一去重，重复的只留分高的那格。
     # （单格内「两个头不可能是同一张卡」已经在 heads_geometry.read_heads 里做掉了，这里管跨格。）

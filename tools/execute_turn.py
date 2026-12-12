@@ -271,19 +271,29 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[warn] 训练加成读取失败：{exc}")
 
     if args.confirm:
+        # 验证方式：**看剩余回合真的少了一格**，而不是「离开训练界面」。
+        # 实测坑：点了「確定」之后训练动画播的几秒里，训练页的横幅/格子还在 → 老判据
+        # `is_training` 仍然 True，于是被判成「这一下没生效、回合没消耗」，其实回合已经消耗了，
+        # 循环那边就会把回合数记歪。
+        before_rem = stats.remaining_turns(shot)
         adb.tap(*ribbon, settle=2.0)
         ok = False
-        for _ in range(4):
+        for _ in range(10):
             p2 = IMG / "exec_verify.png"
             adb.screenshot(p2)
-            if not uaf.training_screen_evidence(p2)["is_training"]:
+            after_rem = stats.remaining_turns(p2)
+            if before_rem is not None and after_rem is not None and after_rem < before_rem:
+                print(f"剩余回合 {before_rem} → {after_rem}：训练已开始，回合已消耗")
+                ok = True
+                break
+            if not uaf.training_screen_evidence(p2)["is_training"] and uaf.find_confirm(p2) is None:
+                print("已离开训练界面：训练已开始，回合已消耗")
                 ok = True
                 break
             time.sleep(1.5)
         if not ok:
-            print("[fail] 点了「確定」但一直停在训练界面——这一下没生效，回合没消耗")
+            print("[fail] 点了「確定」20 秒内既没看到剩余回合减少、也没离开训练界面，判为没生效")
             return 2
-        print("已点「確定」并确认离开训练界面：训练已开始，回合已消耗")
         # 这一格站着的里面有凉花吗？有就说明「点过一次带她的训练」→ 友人卡阶段升到 3
         try:
             st = json.loads(STATE.read_text(encoding="utf-8"))

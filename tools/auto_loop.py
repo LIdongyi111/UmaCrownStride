@@ -162,15 +162,18 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[fan] 粉丝缺口没读到：{gap.get('lines')}")
         rem = stats.remaining_turns(probe)
         uaf_left = stats.uaf_remaining(probe)
-        hint_turn = stats.turn_from_remaining(rem)      # 由「剩餘 N」推：turn = 11 − N（出道前才成立）
-        uaf_turn = stats.turn_from_uaf(uaf_left, hint_turn)  # 由「U.A.F.剩餘」推：U.A.F. 在第 24 回合结束后来一次，之后每 12 回合
-        if uaf_turn is not None and hint_turn is not None and uaf_turn != hint_turn:
-            print(f"[warn] 两个数推出来的回合不一致：剩餘推 {hint_turn} / UAF 推 {uaf_turn}，以 UAF 为准")
+        prev = int(state.get("turn", 0))
+        # **先用上一回合当先验**去挑 UAF 的候选回合：出道战后「剩餘 N」的含义变了（变成距下一场
+        # 目标赛事），用它当先验会把候选挑到上一个 UAF 周期（实测 剩餘5/UAF10 被算成 13 而不是 25）。
+        uaf_turn = stats.turn_from_uaf(uaf_left, prev)
+        hint_turn = stats.turn_from_remaining(rem)      # 只在出道前有效，出道后仅当交叉校验
+        if uaf_turn is not None and hint_turn is not None and abs(uaf_turn - hint_turn) > 3:
+            print(f"[warn] 「剩餘 {rem}」推出来是 {hint_turn}，和 UAF 推的 {uaf_turn} 差太多 —— "
+                  f"出道战后剩餘的含义变了，以 UAF 为准")
         turn = uaf_turn if uaf_turn is not None else (
-            hint_turn if hint_turn is not None else int(state["turn"]))
-        # 读数会偶尔错（实例：U.A.F.剩餘 11 被读成 1 → 推出 turn 22，一下跳 11 回合）。
+            hint_turn if hint_turn is not None else prev)
+        # 读数会偶尔错（实例：U.A.F.剩餘 11 被读成 1 → 一下跳 11 回合）。
         # 回合只能往前走 1~2，跳太多就当读错了，按上一回合 +1 处理。
-        prev = int(state.get("turn", turn))
         if abs(turn - prev) > 3:
             print(f"[warn] 推出来的回合 {turn} 和上一回合 {prev} 差太多，判为读数错，按 {prev + 1} 处理")
             turn = prev + 1
