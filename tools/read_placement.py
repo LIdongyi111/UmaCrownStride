@@ -69,25 +69,26 @@ def deck_chara_type() -> dict[str, str]:
 
 
 def read_heads_stable(adb, shot_path: Path, candidates: list[str],
-                      types: dict[str, str]) -> list[dict]:
-    """连拍几帧读人头，**两帧结果一致才采信**。
+                      types: dict[str, str]) -> tuple[list[dict], bool]:
+    """连拍几帧读人头，**两帧结果一致才采信**；返回 (rows, 是否稳定)。
 
-    实测坑（2026-12-12）：切到某格后第一帧里头像还没画全（智格只画出黄金巨匠一个，
-    实际上那一格站着两个人），于是人头数少一个、personDistribution 就错了。
-    头像是渐入的，等 0.6s 再看就齐了；所以这里读 → 等 → 再读，直到两次一致（最多 3 次）。
+    实测坑一（2026-12-12）：切到某格后第一帧头像还没画全（智格只画出黄金巨匠一个，
+    实际那一格站着两个人）→ 人头数少一个，personDistribution 就错了。
+    实测坑二（同一天更糟）：换格动画期间连拍，人头数在 0/1/2/4 之间跳，硬读出来的结果是垃圾
+    （五格全被判成「理事长」）。所以现在**不稳定就明确告诉调用方**，别再硬写 state。
     """
     rows = heads_geometry.read_heads(shot_path, candidates=candidates, types=types)
-    for _ in range(2):
+    for _ in range(3):
         time.sleep(0.6)
         adb.screenshot(shot_path)
         again = heads_geometry.read_heads(shot_path, candidates=candidates, types=types)
         key = [(r["y"], r["chara_id"]) for r in rows]
         key2 = [(r["y"], r["chara_id"]) for r in again]
         if key2 == key:
-            return again
+            return again, True
         print(f"    （人头两帧不一致：{len(rows)} 个 → {len(again)} 个，再看一帧）")
         rows = again
-    return rows
+    return rows, False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -181,6 +182,7 @@ def main(argv: list[str] | None = None) -> int:
     entry_colors = uaf.read_tile_colors(entry, selected)  # 兜底：入口截图按徽章/底色读一遍
     colors: list[str | None] = [None] * 5
     per_tile: list[list[dict]] = [[] for _ in range(5)]
+    unstable: list[int] = []   # 这几格连拍两帧人头都不一致 → 读数不可信，不写 state
     friendship: dict[int, int] = {}
     hints: set[int] = set()
     unknown: list[str] = []
@@ -200,8 +202,11 @@ def main(argv: list[str] | None = None) -> int:
         # `LarcSupportReader` 的 identity_matcher 设计（caller 提供已验证的卡组）。
         # 2026-12-11 夜：闪彩（羁绊第 4 格起）会把白环顶掉、把条子变金色，老的两道门
         # （白环≥0.55 且青色条≥0.30）会把整个头丢掉——速格「神鹰(MAX)+大鸣大放」只认出大鸣。
-        per_tile[i] = read_heads_stable(
+        rows_i, stable_i = read_heads_stable(
             adb, shot, [str(c) for c in chara2person], chara2type)
+        per_tile[i] = rows_i
+        if not stable_i:
+            unstable.append(i + 1)
 
     # **同一个人在整屏只可能站一个训练格**：5 格扫完再统一去重，重复的只留分高的那格。
     # （单格内「两个头不可能是同一张卡」已经在 heads_geometry.read_heads 里做掉了，这里管跨格。）
@@ -225,8 +230,9 @@ def main(argv: list[str] | None = None) -> int:
             if not r["ok"]:
                 continue
             if owner.get(r["chara_id"], (None, 0.0))[0] != i:
-                # 同一张卡已经判给别格（分数更高或同分取先出现的），这格这份不算
-                r = {**r, "ok": False, "dup_of_tile": owner.get(r["chara_id"])}
+                # 同一张卡已经判给别格（分数更高或同分取先出现的）→ **这份直接丢掉**。
+                # 以前只标 ok=False 却还 append，等于没去重：实测五格全留下「理事长」。
+                continue
             got.append(r)
         persons = [chara2person[r["chara_id"]] for r in got if r["chara_id"] in chara2person]
         others = [r for r in got if r["chara_id"] not in chara2person]
@@ -267,6 +273,12 @@ def main(argv: list[str] | None = None) -> int:
     print(f"→ personDistribution = {distribution}")
     print(f"→ 羁绊 = { {p: f for p, f in sorted(friendship.items())} }")
     print(f"→ 有 hint(感叹号) 的人 = {sorted(hints)}")
+
+    # 连拍几帧人头都不一致 = 换格动画/掉帧期间读的，**这轮站位不可信** → 不写 state 直接停手。
+    # （踩过：五格全被判成「理事长」，UmaAi 拿到错的 personDistribution。）
+    if unstable:
+        print(f"[stop] 第 {unstable} 格的人头连拍几帧都不一致 → 这轮站位不可信，不写 state")
+        return 1
 
     # ---- 15 个训练等级（UAF 专属，每回合都会涨）--------------------------------
     # 一局里三色设施 Lv 每回合都在变，UmaAi 拿它算「相谈怎么改」「训练收益」，
