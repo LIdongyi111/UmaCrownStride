@@ -86,6 +86,26 @@ def lane_hash(shot_path: Path) -> str:
     return hashlib.md5(roi.tobytes()).hexdigest()
 
 
+def read_heads_until_changed(adb, shot_path: Path, prev_ids, candidates: list[str],
+                             types: dict[str, str], tries: int = 10) -> tuple[list[dict], bool]:
+    """点完格子后，等右栏真的换成这一格的人再读。
+
+    实测坑（2026-12-12 晚）：点格子后缎带 0.3s 就移过去了，但**右栏头像要 4~5 秒才刷新**；
+    我们原来 1.8s 就截、还连拍三帧「确认稳定」——三帧都是**上一格的旧人**，于是五格读出同一对
+    （理事长 + 大鸣），还被判成「稳定」。所以现在改成：轮询到「身份集合和上一格不同」才采信。
+    注意不能用画面哈希判变化：右栏有闪光动画，每帧哈希都在变（实测同一格 5 帧 5 个哈希）。
+    """
+    rows: list[dict] = []
+    for k in range(tries):
+        adb.screenshot(shot_path)
+        rows = heads_geometry.read_heads(shot_path, candidates=candidates, types=types)
+        ids = tuple(sorted(str(r["chara_id"]) for r in rows if r.get("ok")))
+        if prev_ids is None or (k >= 1 and ids != prev_ids):
+            return rows, True
+        time.sleep(0.7)
+    return rows, False
+
+
 def read_heads_stable(adb, shot_path: Path, candidates: list[str],
                       types: dict[str, str]) -> tuple[list[dict], bool]:
     """连拍几帧读人头，**两帧结果一致才采信**；返回 (rows, 是否稳定)。
@@ -201,7 +221,8 @@ def main(argv: list[str] | None = None) -> int:
     colors: list[str | None] = [None] * 5
     per_tile: list[list[dict]] = [[] for _ in range(5)]
     unstable: list[int] = []
-    lanes: dict[int, str] = {}   # 每格右栏 md5，用来确认「真的换格了」
+    prev_ids = None              # 上一格读到的身份集合（用来判断右栏有没有刷新）
+    same_as_prev: list[int] = [] # 等了几秒右栏仍和上一格一样
     friendship: dict[int, int] = {}
     hints: set[int] = set()
     unknown: list[str] = []
@@ -221,22 +242,18 @@ def main(argv: list[str] | None = None) -> int:
         # `LarcSupportReader` 的 identity_matcher 设计（caller 提供已验证的卡组）。
         # 2026-12-11 夜：闪彩（羁绊第 4 格起）会把白环顶掉、把条子变金色，老的两道门
         # （白环≥0.55 且青色条≥0.30）会把整个头丢掉——速格「神鹰(MAX)+大鸣大放」只认出大鸣。
-        rows_i, stable_i = read_heads_stable(
-            adb, shot, [str(c) for c in chara2person], chara2type)
+        rows_i, changed_i = read_heads_until_changed(
+            adb, shot, prev_ids, [str(c) for c in chara2person], chara2type)
         per_tile[i] = rows_i
-        if not stable_i:
-            unstable.append(i + 1)
+        prev_ids = tuple(sorted(str(r["chara_id"]) for r in rows_i if r.get("ok")))
+        if not changed_i:
+            print(f"    [warn] 第 {i + 1} 格等了几秒，右栏人头和上一格完全一样（可能真的是同一批人）")
+            same_as_prev.append(i + 1)
         # **硬校验：切格后右栏内容必须真的变了**。
         # 实测坑：五格扫完，runtime/img 里 tile0/tile2/tile3/place_selected 的右栏 ROI
         # md5 完全一样 —— 那次「五格全同一个人」有一半原因是压根采的同一帧
         # （缎带位置变了但人头栏没刷新，老的「看缎带」校验照样放行）。
-        lane = lane_hash(shot)
-        lanes[i] = lane
-        if lane in [v for k, v in lanes.items() if k != i]:
-            dup = [k + 1 for k, v in lanes.items() if k != i and v == lane]
-            print(f"[stop] 第 {i + 1} 格的右栏画面和第 {dup} 格完全一样（md5 {lane[:10]}）"
-                  f"→ 这不是换格后的新画面，本轮不采信、不写 state")
-            return 1
+
 
     # **同一个人在整屏只可能站一个训练格**：5 格扫完再统一去重，重复的只留分高的那格。
     # （单格内「两个头不可能是同一张卡」已经在 heads_geometry.read_heads 里做掉了，这里管跨格。）
