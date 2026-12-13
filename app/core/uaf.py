@@ -312,7 +312,14 @@ def training_screen_evidence(shot: str | Path) -> dict:
     ev["tiles"] = sum(1 for c in colors if c) >= 3
     sc = vision.scores(vision.load(shot))
     ev["tile_row"] = sc["tile_row"] >= 0.28
-    ev["stats"] = len(numbers_in(shot, (55, 846, 665, 884), scale=2)) >= 5
+    # 五维那一行能不能读全，也当「这是育成界面（主界面/训练界面）」的一条证据。
+    # 2026-12-13 改：别再用整行 OCR（`numbers_in(55,846,665,884)` 读 5 个数）——
+    # 那一行会被评级徽章污染（S→9、跨格粘连、掉尾位），`ensure_training` 里
+    # 「at_home 且 stats」就偶发判成 False → 白等 20 秒然后停手（回合 70 踩到）。
+    # 现在复用逐格读法（MaaUma 的 rois）。
+    from app.core import stats as _stats
+
+    ev["stats"] = _stats.read_five_stats(shot)["ok"]
     ev["ribbon"] = find_confirm(shot) is not None
     # **主界面一票否决**（2026-12-13 加）：`find_confirm` 会在主界面**误报**——把右下角
     # 「競賽」按钮那一带的黄色连通块当成「確定」缎带（实测 `ribbon=(673,1115)`，而真缎带
@@ -377,18 +384,22 @@ def race_day(shot: str | Path) -> bool:
 
 
 def festival_stage(shot: str | Path) -> bool:
-    """是不是 U.A.F. 大会的**舞台页**（底部中间那个「上場 / U.A.F.」圆按钮）。
+    """是不是 U.A.F. 大会的**舞台页**（要做的是点下去开打）。
 
-    大会在「回合结束后」自动弹出来，不消耗回合；这一页要做的是点「上場(360,1075)」。
-    2026-12-13 TRIALS 2nd 实测：舞台页 **1.000**，主界面 0.405 / 比赛日主界面 0.290 /
-    大會結束 0.326 / 綜合優勝 0.351 / 赛程表 0.460 / 训练界面 0.309（阈值 0.80）。
-    模板裁的是按钮**内部静态**部分（红「上場」缎带 + 白体育馆 + 粉「U.A.F.」带），
-    不含外面那圈会呼吸发光的橙环。
+    两种形态（都实测过）：
+    · 普通场次（TEST STAGE / TRIALS 1~3rd）：底部中间「上場 / U.A.F.」圆按钮 → 模板 `uaf_stage_btn`
+      （2026-12-13 TRIALS 2nd 实测：舞台页 1.000，主界面 0.405 / 比赛日 0.290 / 大會結束 0.326 /
+      綜合優勝 0.351 / 赛程表 0.460 / 训练界面 0.309）
+    · **SHOW DOWN（最后一场）**：同一位置换成一个橙色大圆「開幕！」→ 模板 `uaf_opening_btn`
+      （2026-12-13 資深級12月後半实测：本页 1.000，其它页 ≤0.48）
+    两者都当「舞台页」，`do_uaf` 点 (360,1075) 两种按钮都能点到（圆心都在 (360,~1050)）。
     """
     from app.core import vision
 
     try:
-        return vision.match_score(vision.load(shot), "uaf_stage_btn") >= 0.80
+        im = vision.load(shot)
+        return (vision.match_score(im, "uaf_stage_btn") >= 0.80
+                or vision.match_score(im, "uaf_opening_btn") >= 0.80)
     except Exception:  # noqa: BLE001
         return False
 
