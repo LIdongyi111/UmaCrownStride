@@ -35,7 +35,12 @@ REST_BTN = (110, 1030)     # 主界面左边「休息」
 OUTING_BTN = (320, 1090)   # 主界面下方「外出」
 SETTLE = 1.8
 CONFIRM_Y = 1200  # 「確定」角标在选中格正下方，x 跟着选中的格子走
-SAMPLES = 2       # 问 UmaAi 的次数（蒙特卡洛有抽样噪声，多问一次取平均；用户定的 2 次）
+SAMPLES = 1       # 问 UmaAi 的次数：**用户 2026-12-13 傍晚定的「只传一次数据」**
+# 背景：之前 2 次采样求平均，结果跟用户自己盯着的 UmaAi 面板对不上（回合 49 面板给「黄->蓝」、
+# 我们的平均给「蓝->黄」，而两者只差 5 分，属 MC 抽样噪声）。用户要「只传一次」→ 我们看到的
+# 就是面板那一次的 MC，不再被平均拉到另一个方向；代价是失去降噪（`consult_choice` 的 20 分门槛
+# 仍然生效，只是样本数=1）。每次 analyze 都会重写 thisTurn.json 并触发一次完整重算（~8s），
+# 所以 1 次采样同时也把「一回合写几次 thisTurn.json」降到了最少。
 
 ACTION_TO_TILE = {"速": 0, "耐": 1, "力": 2, "根": 3, "智": 4}
 COLOR_KEY = {"蓝": "blue", "红": "red", "黄": "yellow"}
@@ -179,8 +184,9 @@ def main(argv: list[str] | None = None) -> int:
         panel = ai.analyze(state)
         panels.append(panel)
         # 蒙特卡洛是**随机抽样**的：实测同一份状态连问两次，一次给「全蓝 163 vs 蓝->黄 157」、
-        # 另一次给「蓝->黄 170 vs 全蓝 151」。6 分的差距全在噪声里，单次不能当准。
-        # 所以商量还有剩、且有相谈表时，再多问两次，交给 consult_choice 平均后按 20 分门槛决策。
+        # 另一次给「蓝->黄 170 vs 全蓝 151」。6 分的差距全在噪声里。
+        # 2026-12-13 用户定：**只分析一次**（SAMPLES=1，见文件头常量注释），
+        # 这样我们执行的 MC 就是面板那一次的结果；这一段留着是为了将来要改回多次采样时不用重写。
         left = int(state.get("uaf_xiangtanRemain") or 0)
         if panel.ok and panel.mc is not None and left > 0:
             for _ in range(SAMPLES - 1):
