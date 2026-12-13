@@ -22,9 +22,27 @@ import cv2
 import numpy as np
 
 BANK = Path(r"F:\UmaAuto\data\glyphs\game_glyphs.json")
+# 激化胶囊那排**小号粗体**数字的专用字库（2026-12-14 用户自己截图提供样本）。
+# 为什么单独一套：胶囊里「還剩1次」的字只有 4~7px 宽、9px 高，和上面这套大号艺术字
+# 不是一套字体；共用一套时「1」会掉到 0.54 不及格（还被 8~22px 的宽度门槛直接滤掉）。
+BUFF_BANK = Path(r"F:\UmaAuto\data\glyphs\buff_digits.json")
 GRID = (32, 24)  # h, w
 
 _bank: dict | None = None
+_buff_bank: dict | None = None
+
+
+def _load_bank(path: Path) -> dict:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    masks: list[np.ndarray] = []
+    labels: list[str] = []
+    aspects: list[float] = []
+    for digit in sorted(payload["digits"]):
+        for entry in payload["digits"][digit]:
+            masks.append(_lines_to_mask(entry["box_24x32"]))
+            labels.append(digit)
+            aspects.append(float(entry.get("aspect") or 0.0))
+    return {"masks": np.stack(masks), "labels": labels, "aspects": np.array(aspects)}
 
 
 def _lines_to_mask(lines: list[str]) -> np.ndarray:
@@ -34,17 +52,20 @@ def _lines_to_mask(lines: list[str]) -> np.ndarray:
 def bank() -> dict:
     global _bank
     if _bank is None:
-        payload = json.loads(BANK.read_text(encoding="utf-8"))
-        masks: list[np.ndarray] = []
-        labels: list[str] = []
-        aspects: list[float] = []
-        for digit in sorted(payload["digits"]):
-            for entry in payload["digits"][digit]:
-                masks.append(_lines_to_mask(entry["box_24x32"]))
-                labels.append(digit)
-                aspects.append(float(entry.get("aspect") or 0.0))
-        _bank = {"masks": np.stack(masks), "labels": labels, "aspects": np.array(aspects)}
+        _bank = _load_bank(BANK)
     return _bank
+
+
+def buff_bank() -> dict:
+    """激化胶囊小字的专用字库（`data/glyphs/buff_digits.json`）；没这个文件就返回空库。"""
+    global _buff_bank
+    if _buff_bank is None:
+        try:
+            _buff_bank = _load_bank(BUFF_BANK)
+        except Exception:  # noqa: BLE001 —— 缺文件/坏文件时退回空库，调用方会退到 OCR
+            _buff_bank = {"masks": np.zeros((0, 32, 24), dtype=np.uint8),
+                          "labels": [], "aspects": np.zeros(0)}
+    return _buff_bank
 
 
 def _norm(patch: np.ndarray) -> np.ndarray:

@@ -594,6 +594,42 @@ def _row_anchors(hsv, cv2):
     return anchors
 
 
+def _pill_digit(crop) -> tuple[int | None, float]:
+    """一颗激化胶囊（RGB 小图）→ (数字, 匹配分)。
+
+    两套字库：先用**胶囊小字专用库** `data/glyphs/buff_digits.json`（用户 2026-12-14 自己截的
+    「還剩1次 / 還剩2次」样本），再退到大号艺术字库 `game_glyphs.json`。
+
+    ⚠️ 尺寸门槛是这套的关键：胶囊里数字只有 **4~7px 宽 / 9px 高**，原来写 `8≤gw≤22` 会把
+    「1」「2」直接滤掉（红行因此永远读不出）；而中文字（還/剩/次）都是 **11px 宽**，
+    用 `gw≤10` 正好把汉字排除，不会再出现「拿『次』的偏旁当 1」那种 0.889 的假匹配。
+    """
+    import cv2
+    import numpy as np
+
+    from app.core import glyphs as _g
+
+    chsv = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
+    white = ((chsv[:, :, 1] < 90) & (chsv[:, :, 2] > 190)).astype(np.uint8)
+    cn, lab, cst, _ = cv2.connectedComponentsWithStats(white, 8)
+    best: tuple[float, str | None] = (0.0, None)
+    banks = (_g.buff_bank(), _g.bank())
+    for j in range(1, cn):
+        gx, gy, gw, gh, ga = [int(v) for v in cst[j]]
+        if not (3 <= gw <= 10 and 7 <= gh <= 18 and ga >= 10):
+            continue
+        m = (lab == j).astype(np.uint8)[gy : gy + gh, gx : gx + gw]
+        q = cv2.resize((m * 255), (24, 32), interpolation=cv2.INTER_AREA)
+        qm = (q > 110).astype(np.uint8)
+        for bk in banks:
+            for k, t in enumerate(bk["masks"]):
+                sc = int((qm & t).sum()) / max(int((qm | t).sum()), 1)
+                if sc > best[0]:
+                    best = (sc, bk["labels"][k])
+    digit = int(best[1]) if best[1] is not None and best[0] >= 0.60 else None
+    return digit, float(best[0])
+
+
 def read_buffs(shot: str | Path) -> dict:
     """读左侧「類別」三行的「還剩N次」粉色小标 → 激化(buff)状态。
 
@@ -634,7 +670,6 @@ def read_buffs(shot: str | Path) -> dict:
         if 40 <= w <= 110 and 14 <= h <= 32 and area >= 300:
             pills.append((x, y + 340, w, h, area))
 
-    bank = _g.bank()
     for x, y, w, h, _ in pills:
         # 归到「下方 10~140px 内最近的锚点」（面板高度会变，窗口不能太窄）
         cands = [(ay - y, c) for c, ay in anchors.items() if 10 <= (ay - y) <= 140]
@@ -642,26 +677,9 @@ def read_buffs(shot: str | Path) -> dict:
             continue
         _, color = min(cands)
         crop = img[y : y + h, 20 + x : 20 + x + w]
-        chsv = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
-        white = ((chsv[:, :, 1] < 90) & (chsv[:, :, 2] > 190)).astype(np.uint8)
-        cn, lab, cst, _ = cv2.connectedComponentsWithStats(white, 8)
-        best = (0.0, None)
-        for j in range(1, cn):
-            gx, gy, gw, gh, ga = [int(v) for v in cst[j]]
-            if not (8 <= gw <= 22 and 10 <= gh <= 26 and ga >= 20):
-                continue
-            m = (lab == j).astype(np.uint8)[gy : gy + gh, gx : gx + gw]
-            q = cv2.resize((m * 255), (24, 32), interpolation=cv2.INTER_AREA)
-            qm = (q > 110).astype(np.uint8)
-            for k, t in enumerate(bank["masks"]):
-                sc = int((qm & t).sum()) / max(int((qm | t).sum()), 1)
-                if sc > best[0]:
-                    best = (sc, bank["labels"][k])
-        num = int(best[1]) if best[1] is not None and best[0] >= 0.60 else None
+        num, score = _pill_digit(crop)
         if num is None:
-            # 兜底 1：**字形库读不出就用 Windows OCR**（2026-12-13 实测「還剩1次」，那个「1」只有
-            # 5px 宽，字形库的 8~22px 宽度门槛直接把它滤掉了，最后拿「次」的偏旁当数字 → 0.58 不及格）；
-            # 整颗胶囊丢给 OCR（scale=3）反而读得出 [1]。
+            # 兜底：字形都认不出时，整颗胶囊先试 OCR（3~6 倍），再试「只裁数字区」（6/8 倍）。
             try:
                 from app.core.ocr import numbers_in
 
@@ -670,28 +688,16 @@ def read_buffs(shot: str | Path) -> dict:
                     if len(got) == 1 and 0 <= got[0] <= 9:
                         num = int(got[0])
                         break
-            except Exception:  # noqa: BLE001 —— 兜底失败就保持 None，上层会 warn
-                pass
-        if num is None:
-            # 兜底 2：**只裁中间那块数字**（跳过「還剩」「次」两个字），放宽到字形 + OCR 双路。
-            # 药丸宽 76px：「還剩」约 32px、数字约 14px、 「次」约 20px → 取 x+30..x+48。
-            try:
-                from app.core import glyphs as _g
-                from app.core.ocr import numbers_in
-
-                box = (20 + x + 28, y, 20 + x + 50, y + h)
-                got = _g.read_number(shot, box, mode="bright", min_area=8, min_h=8)
-                if got.get("ok") and 0 <= int(got["value"]) <= 9:
-                    num = int(got["value"])
-                else:
+                if num is None:
+                    box = (20 + x + 28, y, 20 + x + 50, y + h)
                     for _scale in (6, 8):
                         nums = numbers_in(shot, box, scale=_scale)
                         if len(nums) == 1 and 0 <= nums[0] <= 9:
                             num = int(nums[0])
                             break
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001 —— 兜底失败就保持 None，上层会 warn
                 pass
-        out[color] = {"active": True, "num": num, "score": round(best[0], 2),
+        out[color] = {"active": True, "num": num, "score": round(score, 2),
                       "pill_y": y, "row_y": anchors[color]}
     return out
 
