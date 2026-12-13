@@ -28,6 +28,7 @@ from app.core.umaai import UmaAi
 
 ROOT = Path(r"F:\UmaAuto")
 IMG = ROOT / "runtime" / "img"
+EXEC_JSON = ROOT / "runtime" / "last_exec.json"
 STATE = ROOT / "runtime" / "state.json"
 TILE_TAP_Y = 1085
 BACK_BTN = (85, 1225)      # 训练界面左下「返回」
@@ -111,6 +112,27 @@ def persist_readbacks(updates: dict, state_file: Path | None = None) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """薄包装：把这一回合能记的全记进 `runtime/last_exec.json`，供 auto_loop 写整局日志。
+
+    2026-12-14 用户要求「每回合详细日志、要所有参数」，所以这里把
+    **喂给 UmaAi 的完整状态快照 + 面板全文 + 决策依据 + 执行结果 + 真值** 都落盘。
+    """
+    rec: dict = {"warnings": []}
+    t0 = time.time()
+    rc = 1
+    try:
+        rc = _main(argv, rec)
+        return rc
+    finally:
+        rec["rc"] = rc
+        rec["elapsed_s"] = round(time.time() - t0, 2)
+        try:
+            EXEC_JSON.write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+        except Exception as exc:  # noqa: BLE001
+            print(f"[warn] 写 last_exec.json 失败：{exc}")
+
+
+def _main(argv: list[str], rec: dict) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--turn", type=int, help="覆盖回合数（0 基）")
     ap.add_argument("--confirm", action="store_true", help="选中后真的点「確定」（会消耗回合）")
@@ -137,8 +159,24 @@ def main(argv: list[str] | None = None) -> int:
     prev_five = state.get("fiveStatus") or []
     five = stats.read_five_stats(shot)
     vals = five["values"]
-    plausible = (five["ok"] and all(0 < v <= 2000 for v in vals)
-                 and (len(prev_five) != 5 or all(abs(v - p) <= 300 for v, p in zip(vals, prev_five))))
+    def _plausible(vs: list, prev: list) -> bool:
+        """五维合理性：范围 + 跳变 + **掉位/多位**（2026-12-14 回合 18 实测 298 → 28）。"""
+        if not (len(vs) == 5 and all(0 < v <= 2000 for v in vs)):
+            return False
+        if len(prev) != 5:
+            return True
+        for v, pv in zip(vs, prev):
+            if pv <= 0:
+                continue
+            if abs(v - pv) > 300:          # 一回合不可能涨/掉这么多
+                return False
+            if pv >= 100 and v * 3 < pv:   # 掉了一位（298 → 28）
+                return False
+            if v >= 100 and v > pv * 3:    # 多了一位
+                return False
+        return True
+
+    plausible = five["ok"] and _plausible(vals, prev_five)
     if plausible:
         state["fiveStatus"] = vals
         print(f"[stats] 五维 {vals}（总 {sum(vals)}）")
@@ -165,6 +203,11 @@ def main(argv: list[str] | None = None) -> int:
     # 主循环退出后用户打开 UmaAi 窗口会按这份算，过期值会给出「MC=外出」这种荒谬建议）。
     persist_readbacks({k: state[k] for k in
                        ("fiveStatus", "vital", "uaf_buffActivated", "uaf_buffNum") if k in state})
+    rec["five"] = state.get("fiveStatus")
+    rec["vital"] = state.get("vital")
+    rec["buffs"] = {"active": state.get("uaf_buffActivated"), "num": state.get("uaf_buffNum")}
+    rec["consult_stock"] = state.get("uaf_xiangtanRemain")
+    rec["remaining_before"] = stats.remaining_turns(shot)
     print(f"[glyph] 存了「剩餘」样本：{saved.name}")
     # 闸门放宽：训练界面的多证据投票会抽风（banner+stats 有了但 tiles/tile_row 掉了 → count=2），
     # 而「確定」缎带**只在训练界面出现**，是最硬的标志。两者有一个成立就认。
@@ -214,12 +257,30 @@ def main(argv: list[str] | None = None) -> int:
     action = panel.mc.action
     print(f"UmaAi 推荐：{action}（NN 相谈 {panel.nn.consult if panel.nn else '?'} / "
           f"MC 相谈 {panel.mc.consult}）· 评分 {panel.score}")
+    # ---- 整局日志要的「一切参数」：喂进去的状态 + 面板全文 + 解析结果 ----
+    rec["action"] = action
+    rec["input_state"] = json.loads(json.dumps(state, ensure_ascii=False, default=str))
+    rec["panel"] = {
+        "ok": panel.ok, "turn": panel.turn, "date": panel.date, "score": panel.score,
+        "nn": {"action": panel.nn.action, "consult": panel.nn.consult} if panel.nn else None,
+        "mc": {"action": panel.mc.action, "consult": panel.mc.consult},
+        "rows": panel.rows, "levels": panel.levels, "level_totals": panel.level_totals,
+        "consult_left": panel.consult_left, "attr_sum": panel.attr_sum, "pt": panel.pt,
+    }
+    rec["panel_lines"] = list(panel.lines)
+    rec["panel_score"] = panel.score
+    rec["race_in"] = stats.remaining_turns(shot)
     decision = consult_choice.decide(
         panels, action, left=int(state.get("uaf_xiangtanRemain") or 0))
+    rec["consult_decision"] = {
+        "consult": decision.get("consult"), "reason": decision.get("reason"),
+        "scores": decision.get("scores"), "samples": len(panels),
+    }
     if len(panels) > 1 or decision["scores"]:
         print(f"相谈决策：{decision['consult']}（{decision['reason']}）")
         print(f"  采样 {len(panels)} 次 · 平均分：{consult_choice.format_scores(decision['scores'])}")
     pairs = consult_pairs(decision["consult"])
+    rec["consult_pairs"] = pairs
     if action == "外出":
         # 外出**不是**「点一下 → 绿色 OK」那种（那是休息的形态）。外出的真实流程是：
         # 主界面「外出」→ 选人面板（标题「外出」/友人名/「事件進度」五支箭头）→ 点友人那一行
@@ -231,7 +292,9 @@ def main(argv: list[str] | None = None) -> int:
                             cwd=str(ROOT), check=False).returncode
         if rc != 0:
             print(f"[stop] 外出流程没走通（rc={rc}），停手")
+            rec["executed"] = "outing_failed"
             return 3
+        rec["executed"] = "outing"
         return 0
     if action == "休息":
         # 弹窗是**延迟出现**的（之前点完立刻找按钮，结果找到了别的东西，休息根本没执行）。
@@ -264,13 +327,36 @@ def main(argv: list[str] | None = None) -> int:
                 break
             time.sleep(1.5)
         print(f"{name}后剩餘 {before} → {after}")
+        rec["remaining_after"] = after
         if before is not None and after is not None and after < before:
             print(f"[ok] {name}已执行并消耗回合")
+            rec["executed"] = "rest"
+            return 0
+        # 兜底：休息后会弹事件/剧情，那一屏「剩餘」读不出来（None）→ 老逻辑判「没生效」然后重试，
+        # 结果白白多烧一回合（2026-12-14 回合 24 实测）。只要**已经离开了主界面**就当休息成功。
+        if not uaf.at_home(IMG / "confirm_after.png"):
+            print(f"[ok] {name}后已离开主界面（剩餘读不出）→ 按成功处理")
+            rec["executed"] = "rest"
             return 0
         print(f"[fail] {name}后回合没变，可能没生效")
+        rec["executed"] = "rest_failed"
         return 3
+    if action == "比赛":
+        # 2026-12-14 接上：UmaAi 推荐比赛时**真的去跑**（以前直接 return 3 停手）。
+        # 走 do_race 全流程（競賽 → 參賽 → 參賽 → 觀看結果 → TAP → 獎勵頁 → 目標達成）。
+        # ⚠️ 现在只是「跑列表里默认选中的那场」；G1 优先 / 跳过 OP / 资质≥C 的筛选还没做。
+        print("推荐「比赛」→ 走 do_race 流程（跑列表里当前选中的那场）")
+        adb.tap(*BACK_BTN, settle=1.6)   # 先回主界面（競賽按钮在主界面）
+        rc = subprocess.run([sys.executable, "tools/do_race.py", "--go"],
+                            cwd=str(ROOT), check=False).returncode
+        if rc != 0:
+            print(f"[stop] 比赛流程没走通（rc={rc}），停手")
+            rec["executed"] = "race_failed"
+            return 3
+        rec["executed"] = "race"
+        return 0
     if action not in ACTION_TO_TILE:
-        print(f"推荐是「{action}」，暂不支持（比赛还没接；外出走 do_outing）→ 停手")
+        print(f"推荐是「{action}」，暂不支持（外出走 do_outing、比赛走 do_race）→ 停手")
         return 3
 
     # 先按面板的相谈建议改变设施颜色，再训练（面板已把相谈后的结果算好了）
@@ -352,6 +438,8 @@ def main(argv: list[str] | None = None) -> int:
                         "total": truth}, ensure_ascii=False, indent=2), encoding="utf-8")
         if all(v is not None for v in truth.values()):
             state["trainingGain"] = truth
+        rec["gain_truth"] = truth
+        rec["gain_rows"] = rows
     except Exception as exc:  # noqa: BLE001 —— 读不到不该挡住主流程
         print(f"[warn] 训练加成读取失败：{exc}")
 
@@ -378,7 +466,11 @@ def main(argv: list[str] | None = None) -> int:
             time.sleep(1.5)
         if not ok:
             print("[fail] 点了「確定」20 秒内既没看到剩余回合减少、也没离开训练界面，判为没生效")
+            rec["executed"] = "training_unverified"
             return 2
+        rec["executed"] = "training"
+        rec["tile"] = idx + 1
+        rec["remaining_after"] = stats.remaining_turns(IMG / "exec_verify.png")
         # 这一格站着的里面有凉花吗？有就说明「点过一次带她的训练」→ 友人卡阶段升到 3
         try:
             st = json.loads(STATE.read_text(encoding="utf-8"))

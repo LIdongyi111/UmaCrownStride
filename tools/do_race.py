@@ -35,7 +35,12 @@ from app.core.adb import Adb, AdbConfig
 
 ROOT = Path(r"F:\UmaAuto")
 IMG = ROOT / "runtime" / "img"
-RACE_BTN = (485, 1095)      # 主界面右下「競賽」（粉红按钮）
+# 主界面「競賽」按钮有**两种位置**（2026-12-14 实测）：
+#   · 比赛日主界面（右下变成「競賽+上場」的大按钮）→ (485, 1095)
+#   · 平常主界面（第二行第四个圆按钮，粉色）→ (600, 1100)
+# 用错了会点到「商量」或者干脆退到大厅，所以按 at_home 的形态选。
+RACE_BTN = (485, 1095)          # 比赛日
+RACE_BTN_NORMAL = (600, 1100)   # 平常主界面
 # 比赛结果页（「第1」那种）是「TAP」页，没有按钮，点屏幕任意处继续
 TAP_ANYWHERE = (360, 900)
 SETTLE = 2.0
@@ -94,8 +99,10 @@ def main(argv: list[str] | None = None) -> int:
         print("    （--go 才真的点：競賽 → 參賽 → 參賽 → 前往競賽 → OK → 結果）")
         return 0
 
-    # 2) 進競賽一覽
-    adb.tap(*RACE_BTN, settle=SETTLE)
+    # 2) 進競賽一覽（按主界面形态选按钮位置）
+    btn_home = RACE_BTN if uaf.race_day(home) else RACE_BTN_NORMAL
+    print(f"[2] 点「競賽」{btn_home}（race_day={uaf.race_day(home)}）")
+    adb.tap(*btn_home, settle=SETTLE)
     page, btn = wait_green(adb, "race_2_list.png")
     print(f"[2] 競賽一覽：绿按钮 {btn}")
     if btn is None:
@@ -150,6 +157,12 @@ def main(argv: list[str] | None = None) -> int:
         page = shot(adb, "race_6_running.png")
         if not (uaf.at_home(page) or uaf.training_screen_evidence(page)["is_training"]):
             left_home = True
+        # 「可商量！」弹窗会盖在主界面上：它没有绿色按钮、at_home 也只有 0.84 → 老逻辑会一直点 TAP
+        # 直到超时（2026-12-14 出道战实测）。这里显式认它、点關閉。
+        if uaf.consultable_popup(page):
+            print("    …可商量弹窗 → 点關閉(360,835)")
+            adb.tap(360, 835, settle=2.0)
+            continue
         rem = stats.remaining_turns(page)
         if before is not None and rem is not None and rem < before:
             print(f"[ok] 比赛结束：剩餘 {before} → {rem}")
@@ -183,6 +196,10 @@ def main(argv: list[str] | None = None) -> int:
     # 6) 结果页收到主界面（大會舞台页也算收尾成功——主循环那边会接着走 do_uaf）
     for i in range(8):
         page = shot(adb, "race_7_after.png")
+        if uaf.consultable_popup(page):
+            print("    可商量弹窗 → 点關閉")
+            adb.tap(360, 835, settle=2.0)
+            continue
         if uaf.festival_stage(page):
             print("[ok] 已到 U.A.F. 舞台页（大会由 do_uaf 接手）")
             return 0

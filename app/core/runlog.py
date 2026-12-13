@@ -1,0 +1,140 @@
+"""一整局的详细日志：`runtime/runs/<开始时间>/`。
+
+用户 2026-12-14 要求「从头到尾跑完一整局，每个回合的详细日志，要所有的参数」，
+所以这里不做取舍，能记的全记：
+
+```
+runtime/runs/20261214_0345/
+├─ meta.json        这次跑的元信息（git 版本、卡组、配置、开始时间、Python/依赖版本）
+├─ turns.jsonl      每回合一行的完整记录（读到的所有数 + UmaAi 面板 + 决策 + 执行 + 事件 + 警告）
+├─ raw/turnNNN.txt  UmaAi 那回合打印的**原始面板全文**（含 ASCII 表格）
+├─ shots/tNNN_*.png 该回合的关键截图（训练界面、执行后、比赛/大会页）
+├─ summary.json     整局汇总（每回合关键值时间序列 + 比赛/大会记录 + 异常清单）
+└─ summary.md       给人看的报告（表格）
+```
+
+设计上只做两件事：**追加**（不覆盖）和**可读**（JSONL 一行一条，出问题能逐行 diff）。
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import time
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(r"F:\UmaAuto")
+RUNS = ROOT / "runtime" / "runs"
+
+
+class RunLog:
+    """一次「整局」的运行日志。"""
+
+    def __init__(self, meta: dict | None = None, stamp: str | None = None) -> None:
+        stamp = stamp or datetime.now().strftime("%Y%m%d_%H%M%S")
+        self.dir = RUNS / stamp
+        (self.dir / "raw").mkdir(parents=True, exist_ok=True)
+        (self.dir / "shots").mkdir(parents=True, exist_ok=True)
+        self.turns_path = self.dir / "turns.jsonl"
+        self.records: list[dict] = []
+        if self.turns_path.exists():   # 续跑：把同一目录里已记的回合读回来（summary 才完整）
+            for line in self.turns_path.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if line:
+                    try:
+                        self.records.append(json.loads(line))
+                    except json.JSONDecodeError:
+                        pass
+        self.meta = dict(meta or {})
+        self.meta.setdefault("started_at", datetime.now().isoformat(timespec="seconds"))
+        self.meta.setdefault("python", "")
+        self._write_json(self.dir / "meta.json", self.meta)
+        self.warnings: list[dict] = []
+
+    # ---------- 写 ----------
+    def _write_json(self, path: Path, payload: dict) -> None:
+        path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    def turn(self, record: dict) -> dict:
+        """追加一回合的完整记录。"""
+        record = dict(record)
+        record.setdefault("logged_at", datetime.now().isoformat(timespec="seconds"))
+        self.records.append(record)
+        with self.turns_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        for w in record.get("warnings") or []:
+            self.warnings.append({"turn": record.get("turn"), "warning": w})
+        return record
+
+    def panel(self, turn: int, lines: list[str]) -> str:
+        """把 UmaAi 原始面板存成 raw/turnNNN.txt，返回相对路径。"""
+        path = self.dir / "raw" / f"turn{int(turn):03d}.txt"
+        path.write_text("\n".join(lines), encoding="utf-8")
+        return str(path.relative_to(self.dir))
+
+    def shot(self, turn: int, src: str | Path, tag: str) -> str | None:
+        """把 runtime/img 里的截图复制进 shots/，返回相对路径（源不存在就返回 None）。"""
+        src = Path(src)
+        if not src.exists():
+            return None
+        dst = self.dir / "shots" / f"t{int(turn):03d}_{tag}.png"
+        try:
+            shutil.copy2(src, dst)
+        except OSError:
+            return None
+        return str(dst.relative_to(self.dir))
+
+    # ---------- 收尾 ----------
+    def finish(self, summary: dict) -> Path:
+        summary = dict(summary)
+        summary.setdefault("finished_at", datetime.now().isoformat(timespec="seconds"))
+        summary.setdefault("turns_logged", len(self.records))
+        summary.setdefault("warnings", self.warnings)
+        self._write_json(self.dir / "summary.json", summary)
+
+        rows = self.records
+        lines = [f"# 整局报告（{self.meta.get('started_at', '?')} 开始）", ""]
+        lines.append(f"- 回合数：**{len(rows)}**　完成时间：{summary['finished_at']}")
+        for k in ("final_turn", "final_date", "final_five", "final_vital", "final_pt",
+                  "races", "conferences", "stop_reason"):
+            if k in summary:
+                lines.append(f"- {k}：`{summary[k]}`")
+        lines.append("")
+        if rows:
+            lines.append("| 回合 | 日期 | 剩餘/UAF | 体力 | 五维 | 商量 | 推荐 | 执行 | 真值(速/耐/力/根/智/Pt) | 事件 |")
+            lines.append("|---|---|---|---|---|---|---|---|---|---|")
+            for r in rows:
+                five = r.get("five") or []
+                gain = r.get("gain_truth") or {}
+                lines.append(
+                    "| {t} | {d} | {rem}/{uaf} | {v} | {f} | {c} | {act} | {ex} | {g} | {ev} |".format(
+                        t=r.get("turn", "?"), d=(r.get("date") or "?").replace("|", "/"),
+                        rem=r.get("remaining"), uaf=r.get("uaf_left"),
+                        v=r.get("vital"), f="/".join(str(x) for x in five),
+                        c=r.get("consult_stock"),
+                        act=(r.get("action") or "?"),
+                        ex=(r.get("executed") or "?"),
+                        g="/".join(str(gain.get(k, "-")) for k in
+                                   ("speed", "stamina", "power", "guts", "wisdom", "skill_pt")),
+                        ev=(r.get("event") or "无").replace("|", "/"),
+                    ))
+        lines.append("")
+        if self.warnings:
+            lines.append("## 警告/异常")
+            for w in self.warnings:
+                lines.append(f"- 回合 {w['turn']}：{w['warning']}")
+        (self.dir / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return self.dir
+
+
+def git_rev() -> str:
+    """当前 git 版本（拿不到就返回空串）。"""
+    try:
+        import subprocess
+
+        out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=str(ROOT),
+                             capture_output=True, text=True, check=False)
+        return (out.stdout or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""

@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -26,6 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core import consult_choice, events, fan_goal, friend, stats, uaf, vision
+from app.core.runlog import RunLog, git_rev
 from app.core.adb import Adb, AdbConfig
 
 ROOT = Path(r"F:\UmaAuto")
@@ -347,10 +349,182 @@ def handle_event(adb: Adb) -> None:
     return f"「{info.get('title')}」→ 选第一个「{opts[0].get('text')}」"
 
 
+RETRIES = 3          # 同一回合最多重试几次（2026-12-14 用户定：3 次，超过就停手等人）
+
+
+def collect_record(turn: int, status: str, probe: Path, state: dict, place_text: str,
+                   exec_text: str, event_note: str, counts: tuple, runlog, extra: dict | None = None) -> dict:
+    """把「这一回合读到了什么 + 干了什么」拼成一条完整记录（写进 turns.jsonl）。"""
+    try:
+        readout = json.loads(STATE.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        readout = dict(state)
+    try:
+        ex = json.loads((ROOT / "runtime" / "last_exec.json").read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        ex = {}
+    rem, uaf_left = counts
+    rec: dict = {
+        "turn": turn,
+        "date": screen_date(probe),
+        "remaining": rem,
+        "uaf_left": uaf_left,
+        "status": status,
+        "elapsed_note": None,
+        # ---- 读数层（来自 read_placement 落盘的 state.json）----
+        "colors": readout.get("uaf_trainingColor"),
+        "personDistribution": readout.get("personDistribution"),
+        "persons": [{"id": i, "friendship": p.get("friendship"), "isHint": p.get("isHint"),
+                     "isCard": p.get("isCard"), "cardID": p.get("cardID")}
+                    for i, p in enumerate(readout.get("persons") or [])],
+        "levels": readout.get("uaf_trainingLevel"),
+        "consult_stock": readout.get("uaf_xiangtanRemain"),
+        "skillPt": readout.get("skillPt"),
+        "buff_active": readout.get("uaf_buffActivated"),
+        "buff_num": readout.get("uaf_buffNum"),
+        # ---- 决策/执行层（来自 execute_turn 落盘的 last_exec.json）----
+        "five": ex.get("five"),
+        "vital": ex.get("vital"),
+        "action": ex.get("action"),
+        "score": ex.get("panel_score"),
+        "nn": (ex.get("panel") or {}).get("nn"),
+        "mc": (ex.get("panel") or {}).get("mc"),
+        "consult_rows": (ex.get("panel") or {}).get("rows"),
+        "level_totals": (ex.get("panel") or {}).get("level_totals"),
+        "attr_sum": (ex.get("panel") or {}).get("attr_sum"),
+        "panel_pt": (ex.get("panel") or {}).get("pt"),
+        "consult_decision": ex.get("consult_decision"),
+        "consult_pairs": ex.get("consult_pairs"),
+        "executed": ex.get("executed"),
+        "tile": ex.get("tile"),
+        "gain_truth": ex.get("gain_truth"),
+        "gain_rows": ex.get("gain_rows"),
+        "input_state": ex.get("input_state"),
+        "remaining_before_exec": ex.get("remaining_before"),
+        "remaining_after_exec": ex.get("remaining_after"),
+        "exec_elapsed_s": ex.get("elapsed_s"),
+        "event": event_note,
+        "warnings": [],
+        "screenshots": {},
+        "raw_panel": None,
+    }
+    if extra:
+        rec.update(extra)
+    # UmaAi 原始面板全文
+    if ex.get("panel_lines"):
+        rec["raw_panel"] = runlog.panel(turn, ex["panel_lines"])
+    # 截图：5 个训练格 + 商量后的训练 + （比赛/大会页）——用户 2026-12-14 指定的三档
+    shots: dict[str, str] = {}
+    for name in ("place_selected", "tile0", "tile1", "tile2", "tile3", "tile4",
+                 "exec_after_consult", "exec_gain", "exec_before",
+                 "race_2_list", "race_4_preview", "race_6_running", "race_7_after"):
+        rel = runlog.shot(turn, IMG / f"{name}.png", name)
+        if rel:
+            shots[name] = rel
+    rec["screenshots"] = shots
+    return rec
+
+
+def one_turn(adb: Adb, py: str, state: dict, idx: int, total: int, runlog) -> tuple[str, dict]:
+    """跑一回合。返回 (status, extra)；status ∈ {"ok","race","retry","stop"}。"""
+    # 回合数用屏幕上的「剩餘 N」反推（字形库读得出来了），不再盲目 +1
+    probe = shot(adb, "loop_turn.png")
+    # 「目標粉絲數不足」提醒弹窗会盖在当前界面上：照 MaaUma 的做法点「取消」，
+    # 它只是自动提醒（不是真要去比赛），不取消的话主循环会卡在「既不是训练页也不是主界面」。
+    if fan_goal.warning(probe)["present"]:
+        fan_goal.dismiss(adb, probe)
+        time.sleep(1.0)
+        probe = shot(adb, "loop_turn.png")
+    # 先处理「挡在训练门口」的页面：可商量弹窗 / 大会舞台页 / 比赛日（三件事以前都得手动跑）
+    ok, probe, acted = clear_blockers(adb, py, probe)
+    if not ok:
+        return "stop", {"warnings": ["clear_blockers 失败"]}
+    if acted == "race":
+        # 比赛自己消耗了 1 回合 → 重新读屏幕计数把回合数记对
+        probe = shot(adb, "loop_turn.png")
+        rem = stats.remaining_turns(probe)
+        uaf_left = stats.uaf_remaining(probe)
+        prev = int(state.get("turn", 0))
+        if state.get("uaf_phase") == "URA":
+            turn = prev + 1
+        else:
+            turn = stats.turn_from_uaf(uaf_left, prev)
+            if turn is None or abs(turn - prev) > 3:
+                turn = prev + 1
+        state["turn"] = turn
+        persist_next_turn(turn, state)
+        print(f"[race] 比赛结束，回合记到 {turn}（剩餘 {rem} · U.A.F. {uaf_left}）")
+        return "race", {"turn": turn, "counts": (rem, uaf_left)}
+    # 粉丝缺口（主界面目标卡）：目标是 5000 名粉絲，还差 N 人
+    gap = fan_goal.read_goal(probe)
+    if gap["ok"]:
+        print(f"[fan] 目标 {gap['target']} 名粉絲 · 還差 {gap['remaining']} 人")
+    rem = stats.remaining_turns(probe)
+    uaf_left = stats.uaf_remaining(probe)
+    prev = int(state.get("turn", 0))
+    uaf_turn = stats.turn_from_uaf(uaf_left, prev)
+    hint_turn = stats.turn_from_remaining(rem)
+    turn = uaf_turn if uaf_turn is not None else (
+        hint_turn if hint_turn is not None else prev)
+    if state.get("uaf_phase") == "URA":
+        turn = prev
+        print(f"[ura] URA 決勝阶段：回合号沿用 state（{turn}），忽略 UAF 倒计时 {uaf_left}")
+    if abs(turn - prev) > 3:
+        print(f"[warn] 推出来的回合 {turn} 和上一回合 {prev} 差太多，判为读数错，按 {prev + 1} 处理")
+        turn = prev + 1
+    print(f"[counts] 剩餘 {rem} · U.A.F.剩餘 {uaf_left} → 回合 {turn}")
+    state["turn"] = turn
+    # 友人卡阶段：**按屏幕证据推**（2026-12-14 修正）。原来 read_deck 一开局就写死 4（=外出已解锁），
+    # 于是 UmaAi 以为「友人出行已走N段」、一直推荐外出；而实际上早期点「外出」只是**普通外出**
+    # （弹「外出確認：將消耗回合數」，没有选人面板）。现在：
+    #   有红小人（uaf.outing_available）= 已解锁 → 4；训练过带她的格子 = 3；否则 2。
+    cur = friend.load()
+    unlocked = uaf.outing_available(probe)
+    want = (friend.STAGE_AFTER_UNLOCK if unlocked
+            else friend.STAGE_BEFORE_UNLOCK if cur.get("trained_with_friend")
+            else friend.STAGE_BEFORE_FIRST_CLICK)
+    if cur.get("stage") != want:
+        friend.save({**cur, "stage": want})
+        friend.apply_to_state()
+        print(f"[friend] 友人卡阶段 {cur.get('stage')} → {want}（红小人={unlocked}）")
+    if not ensure_training(adb):
+        return "retry", {"turn": turn, "counts": (rem, uaf_left),
+                         "warnings": ["ensure_training 没进到训练界面"]}
+    print(f"\n===== 回合 {turn}（第 {idx + 1}/{total} 次）=====")
+    vital = stats.vital(probe)
+    vital_val = vital["value"] if vital.get("ok") else None
+    rc, place_text = run_tee([py, "tools/read_placement.py"])
+    if rc != 0:
+        print("[stop] 站位采集失败（可能不在训练界面）")
+        return "retry", {"turn": turn, "counts": (rem, uaf_left),
+                         "warnings": [f"read_placement rc={rc}"]}
+    rc, exec_text = run_tee([py, "tools/execute_turn.py", "--turn", str(turn), "--confirm"])
+    if rc != 0:
+        print(f"[stop] 本回合没执行（rc={rc}），回合数不加")
+        return "retry", {"turn": turn, "counts": (rem, uaf_left),
+                         "warnings": [f"execute_turn rc={rc}"]}
+    event_note = handle_event(adb)
+    ok, _, _ = clear_blockers(adb, py, allow_race=False)
+    if not ok:
+        return "stop", {"warnings": ["回合后 clear_blockers 失败"]}
+    try:
+        readout_now = json.loads(STATE.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        readout_now = state
+    report(build_digest(turn, screen_date(probe), readout_now, place_text, exec_text,
+                        event_note, f"剩餘 {rem} · U.A.F. {uaf_left}", vital_val))
+    state["turn"] = turn + 1
+    persist_next_turn(turn + 1, state)
+    print(f"[ok] 回合 {turn} 完成 → 下一回合记 {turn + 1}")
+    return "ok", {"turn": turn, "counts": (rem, uaf_left), "place_text": place_text,
+                  "exec_text": exec_text, "event": event_note}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--max", type=int, default=1, help="最多跑几回合（默认 1）")
     ap.add_argument("--turn", type=int, help="起始回合（不给就用 state 里的）")
+    ap.add_argument("--run-name", help="日志目录名（默认用时间戳）")
     args = ap.parse_args(argv)
 
     py = sys.executable
@@ -359,116 +533,73 @@ def main(argv: list[str] | None = None) -> int:
     if args.turn is not None:
         state["turn"] = args.turn
 
+    meta = {
+        "python": sys.version.split()[0],
+        "git": git_rev(),
+        "max_turns": args.max,
+        "start_turn": state.get("turn"),
+        "deck": json.loads((ROOT / "runtime" / "deck.json").read_text(encoding="utf-8"))
+        if (ROOT / "runtime" / "deck.json").exists() else None,
+        "umaai_dir": str(UMA_DIR) if (UMA_DIR := Path(r"F:\UmaAiUAF")).exists() else None,
+    }
+    runlog = RunLog(meta, stamp=args.run_name)
+    print(f"[log] 整局日志 → {runlog.dir}")
+
+    failed = 0
     for i in range(args.max):
-        # 回合数用屏幕上的「剩餘 N」反推（字形库读得出来了），不再盲目 +1
-        probe = shot(adb, "loop_turn.png")
-        # 「目標粉絲數不足」提醒弹窗会盖在当前界面上：照 MaaUma 的做法点「取消」，
-        # 它只是自动提醒（不是真要去比赛），不取消的话主循环会卡在「既不是训练页也不是主界面」。
-        if fan_goal.warning(probe)["present"]:
-            fan_goal.dismiss(adb, probe)
-            time.sleep(1.0)
-            probe = shot(adb, "loop_turn.png")
-        # 先处理「挡在训练门口」的页面：可商量弹窗 / 大会舞台页 / 比赛日（三件事以前都得手动跑）
-        ok, probe, acted = clear_blockers(adb, py, probe)
-        if not ok:
+        status = "retry"
+        extra: dict = {}
+        for attempt in range(1, RETRIES + 1):
+            status, extra = one_turn(adb, py, state, i, args.max, runlog)
+            if status in ("ok", "race"):
+                break
+            if status == "stop":
+                print("[stop] 不可恢复的问题，停手等用户")
+                break
+            print(f"[retry] 回合尝试第 {attempt} 次失败（{extra.get('warnings')}），3 秒后重试…")
+            time.sleep(3)
+        if status == "stop":
+            runlog.finish({"stop_reason": extra.get("warnings"), "final_turn": state.get("turn")})
             return 1
-        if acted == "race":
-            # 比赛自己消耗了 1 回合 → 重新读屏幕计数把回合数记对，这一轮就算用掉了
-            probe = shot(adb, "loop_turn.png")
-            rem = stats.remaining_turns(probe)
-            uaf_left = stats.uaf_remaining(probe)
-            prev = int(state.get("turn", 0))
-            if state.get("uaf_phase") == "URA":
-                # URA 決勝阶段：UAF 倒计时没意义，比赛消耗的就是 prev 这一回合 → 下一回合 = prev + 1
-                turn = prev + 1
-            else:
-                turn = stats.turn_from_uaf(uaf_left, prev)
-                if turn is None or abs(turn - prev) > 3:
-                    turn = prev + 1
-            state["turn"] = turn
-            persist_next_turn(turn, state)
-            print(f"[race] 比赛结束，回合记到 {turn}（剩餘 {rem} · U.A.F. {uaf_left}）")
-            continue
-        # 粉丝缺口（主界面目标卡）：目标是 5000 名粉絲，还差 N 人
-        gap = fan_goal.read_goal(probe)
-        if gap["ok"]:
-            print(f"[fan] 目标 {gap['target']} 名粉絲 · 還差 {gap['remaining']} 人")
-        else:
-            print(f"[fan] 粉丝缺口没读到：{gap.get('lines')}")
-        rem = stats.remaining_turns(probe)
-        uaf_left = stats.uaf_remaining(probe)
-        prev = int(state.get("turn", 0))
-        # **先用上一回合当先验**去挑 UAF 的候选回合：出道战后「剩餘 N」的含义变了（变成距下一场
-        # 目标赛事），用它当先验会把候选挑到上一个 UAF 周期（实测 剩餘5/UAF10 被算成 13 而不是 25）。
-        uaf_turn = stats.turn_from_uaf(uaf_left, prev)
-        hint_turn = stats.turn_from_remaining(rem)      # 只在出道前有效，出道后仅当交叉校验
-        if uaf_turn is not None and hint_turn is not None and abs(uaf_turn - hint_turn) > 3:
-            print(f"[warn] 「剩餘 {rem}」推出来是 {hint_turn}，和 UAF 推的 {uaf_turn} 差太多 —— "
-                  f"出道战后剩餘的含义变了，以 UAF 为准")
-        turn = uaf_turn if uaf_turn is not None else (
-            hint_turn if hint_turn is not None else prev)
-        # **URA 決勝階段不能用 UAF 倒计时推回合**（2026-12-13 用户确认）：UAF 已经打完，
-        # 屏幕上那个「U.A.F. 剩餘」不再有意义（一直显示 8），按它推会算出 75 这种假回合号，
-        # 而 UmaAi 是按 turn 判断「这回合该不该比赛」的 → 直接断言崩溃
-        # （`Assertion failed: isRacing` / `!isRacing`，2026-12-13 实测）。
-        # 用户给的节奏：UAF 打完还有 6 回合，**训、赛、训、赛、训、赛**。
-        # 所以 URA 阶段一律按「上一回合 +1」记，比赛日靠 `uaf.race_day()` 认（主界面按钮不一样）。
-        if state.get("uaf_phase") == "URA":
-            # state.turn 本来就是「当前要打的那一回合」（上一回合结束时 persist 成 turn+1），
-            # 所以这里直接沿用 prev，不要再 +1（+1 会把训练回合记成下一回合，UmaAi 就会以为该比赛
-            # → `Assertion failed: isRacing`）。
-            turn = prev
-            print(f"[ura] URA 決勝阶段：回合号沿用 state（{turn}），忽略 UAF 倒计时 {uaf_left}")
-            state["turn"] = turn
-        # 读数会偶尔错（实例：U.A.F.剩餘 11 被读成 1 → 一下跳 11 回合）。
-        # 回合只能往前走 1~2，跳太多就当读错了，按上一回合 +1 处理。
-        if abs(turn - prev) > 3:
-            print(f"[warn] 推出来的回合 {turn} 和上一回合 {prev} 差太多，判为读数错，按 {prev + 1} 处理")
-            turn = prev + 1
-        if uaf_turn is None and hint_turn is None:
-            print(f"[warn] 两个数都读不出来，沿用 state.turn={turn}")
-        print(f"[counts] 剩餘 {rem} · U.A.F.剩餘 {uaf_left} → 回合 {turn}"
-              + (f"（state 里原本 {state.get('turn')}，已校正）" if turn != state.get("turn") else ""))
-        state["turn"] = turn
-        # 主界面上「外出」有红小人 = 外出已解锁 → 友人卡阶段第 4 项
-        if uaf.outing_available(probe):
-            cur = friend.load()
-            if cur.get("stage") != friend.STAGE_AFTER_UNLOCK:
-                friend.save({**cur, "stage": friend.STAGE_AFTER_UNLOCK})
-                friend.apply_to_state()
-                print(f"[friend] 外出已解锁 → 友人卡阶段 4")
-        if not ensure_training(adb):
+        if status == "retry":
+            print(f"[stop] 同一回合重试 {RETRIES} 次仍失败，停手等用户")
+            runlog.finish({"stop_reason": "retries_exhausted", "final_turn": state.get("turn"),
+                           "last": extra})
             return 1
-        print(f"\n===== 回合 {turn}（第 {i + 1}/{args.max} 次）=====")
-        # 这一回合的「读数」要在采集前就拿到（体力条在训练界面顶部也在，读这里最省事）
-        vital = stats.vital(probe)
-        vital_val = vital["value"] if vital.get("ok") else None
-        rc, place_text = run_tee([py, "tools/read_placement.py"])
-        if rc != 0:
-            print("[stop] 站位采集失败（可能不在训练界面）")
-            return 1
-        rc, exec_text = run_tee([py, "tools/execute_turn.py", "--turn", str(turn), "--confirm"])
-        if rc != 0:
-            # 2/3 = 没真的执行（找不到缎带 / 推荐不是训练），别把回合数加歪
-            print(f"[stop] 本回合没执行（rc={rc}），回合数不加")
-            return 1
-        event_note = handle_event(adb)
-        # 回合结束后可能紧接着办大会（「回合結束後舉辦U.A.F.」）→ 舞台页会自己弹出来。
-        # 这里只处理弹窗/大会，**不跑比赛**（新回合是不是比赛日交给下一轮开头去判）。
-        ok, _, _ = clear_blockers(adb, py, allow_race=False)
-        if not ok:
-            return 1
-        # 每回合把「读到了什么 + 干了什么」打一段出来（并追加到 runtime/turns.md）
+        # 记录这一回合
         try:
-            readout = json.loads(STATE.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
-            readout = state
-        report(build_digest(turn, screen_date(probe), readout, place_text, exec_text,
-                            event_note, f"剩餘 {rem} · U.A.F. {uaf_left}", vital_val))
-        state["turn"] = turn + 1
-        persist_next_turn(turn + 1, state)
-        print(f"[ok] 回合 {turn} 完成 → 下一回合记 {turn + 1}")
+            rec = collect_record(extra.get("turn", state.get("turn")), status, shot(adb, "loop_turn.png"),
+                                 state, extra.get("place_text", ""), extra.get("exec_text", ""),
+                                 extra.get("event", ""), extra.get("counts", (None, None)), runlog)
+            if extra.get("warnings"):
+                rec["warnings"] = extra["warnings"]
+            runlog.turn(rec)
+        except Exception as exc:  # noqa: BLE001 —— 记日志失败不能挡住主循环
+            print(f"[warn] 写回合日志失败：{exc}")
+        if (i + 1) % 10 == 0:
+            print(f"[progress] {i + 1}/{args.max} 回合完成（turn≈{state.get('turn')}）")
         time.sleep(1.5)
+
+    # 收尾：汇总 + 打 zip
+    try:
+        last = runlog.records[-1] if runlog.records else {}
+        summary = {
+            "final_turn": state.get("turn"),
+            "final_date": last.get("date"),
+            "final_five": last.get("five"),
+            "final_vital": last.get("vital"),
+            "final_pt": last.get("skillPt"),
+            "races": sum(1 for r in runlog.records if r.get("status") == "race"),
+            "conferences": sum(1 for r in runlog.records
+                               if "uaf" in str(r.get("warnings")) or r.get("executed") == "uaf"),
+        }
+        out = runlog.finish(summary)
+        zip_path = Path(str(out) + ".zip")
+        shutil.make_archive(str(out), "zip", root_dir=str(out.parent), base_dir=out.name)
+        print(f"[log] 报告 → {out / 'summary.md'}")
+        print(f"[log] 打包 → {zip_path}")
+    except Exception as exc:  # noqa: BLE001
+        print(f"[warn] 收尾打包失败：{exc}")
     return 0
 
 

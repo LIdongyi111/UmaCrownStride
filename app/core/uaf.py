@@ -454,6 +454,23 @@ def find_confirm(shot: str | Path) -> tuple[int, int] | None:
         if 55 <= w <= 130 and h >= 75 and area >= 1500:
             if best is None or area > best[0]:
                 best = (area, int(cents[i][0]), int(cents[i][1]) + y0)
+    if best is None:
+        # **兜底：模板匹配**（2026-12-14 实测）。选中格的**金色发光边框**会和黄缎带连成一块
+        # （2114x90 area 6174，w 超过 130 上限）→ 色块法直接失败、read_placement 只好停手。
+        # 这时用 confirm_badge 模板（74×66 的整块缎带）取 argmax：训练界面 0.84~0.85、
+        # 主界面误命中只有 0.72 → 阈值 0.80 分得开。
+        try:
+            from app.core import vision
+
+            im = vision.load(shot)
+            tpl = vision.template("confirm_badge")
+            res = cv2.matchTemplate(im.bgr, tpl, cv2.TM_CCOEFF_NORMED)
+            _, mx, _, loc = cv2.minMaxLoc(res)
+            if mx >= 0.80:
+                th, tw = tpl.shape[:2]
+                return (loc[0] + tw // 2, loc[1] + th // 2)
+        except Exception:  # noqa: BLE001
+            pass
     return (best[1], best[2]) if best is not None else None
 
 

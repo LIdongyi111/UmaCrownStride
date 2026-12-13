@@ -131,6 +131,24 @@ def main(argv: list[str] | None = None) -> int:
             adb.tap(*STAGE_BTN, settle=1.0)
             time.sleep(1.0)
             continue
+        # 3.5) **事件对话框**：大会结束后经常夹一个剧情/事件（例如「新年抱負」三选一），
+        #     它没有绿色按钮 → 老逻辑会干等到 80 次轮询超时（2026-12-14 实测）。
+        try:
+            from app.core import events as _events
+
+            info = _events.parse_event(p)
+            if info.get("is_event"):
+                opts = info.get("options") or []
+                if opts:
+                    x, y = opts[0]["center"]
+                    print(f"[{step}] 事件「{info.get('title')}」→ 选第一个 @({x},{y})")
+                    adb.tap(x, y, settle=SETTLE)
+                else:
+                    print(f"[{step}] 无选项剧情「{info.get('title')}」→ 点继续箭头")
+                    adb.tap(655, 1215, settle=1.6)
+                continue
+        except Exception:  # noqa: BLE001
+            pass
         # 4) 绿色「繼續」：只接受 y < 1200 的（底栏 SKIP / 縮短版 也是绿的）
         g = uaf.find_green_button(p)
         if is_continue(g):

@@ -99,9 +99,30 @@ def run(adb: Adb, go: bool = True) -> int:
     adb.tap(*OUTING_BTN, settle=SETTLE)
     path, info = read_chooser(adb)
     if not info.get("ok"):
+        # **早期的「外出」不是选人面板**：点下去直接弹「外出確認」——
+        # 「確定要外出嗎？⚠ 將消耗回合數」+ 取消/OK（实测 2026-12-14 回合 4 新手級，绿 OK 在 (514,839)）。
+        # 这一形态没有友人可选（还没解锁），点 OK 就是普通外出，照样消耗 1 回合、回体力。
+        p_simple = shot(adb, "outing_1_simple_confirm.png")
+        g = uaf.find_green_button(p_simple)
+        if g is not None and 700 <= g[1] <= 1000:
+            print(f"[outing] 「外出確認」弹窗（未解锁选人面板的形态）→ 点 OK {g}")
+            if not go:
+                print("    （--go 才真的点）")
+                adb.tap(203, 839, settle=1.5)   # 取消，别把弹窗留在屏幕上
+                return 0
+            adb.tap(*g, settle=SETTLE)
+            ok, rem = settle(adb, before)
+            if not ok:
+                print("[outing] 60 秒内没等到回合推进/回主界面，停手")
+                return 1
+            print(f"[outing] 完成（普通外出）：剩餘 {before} → {rem}")
+            # ⚠️ **这一形态不是「友人外出」**（用户 2026-12-14 指出：友人还没出行，别把它记进
+            # lianghua_outgoingUsed，那个字段对应 UmaAi 的「友人出行已走N段」）。普通外出只消耗回合。
+            print("[outing] 普通外出（未解锁友人出行）→ 不动 lianghua_outgoingUsed")
+            return 0
         print(f"[outing] 没认出选人界面（{info.get('reason')}）→ 尝试退回去")
-        if info.get("cancel"):
-            adb.tap(*info["cancel"], settle=1.5)
+        # 不管什么形态，先按「外出確認」弹窗的取消按钮关掉（(203,839)），别把弹窗留在屏幕上
+        adb.tap(203, 839, settle=1.5)
         return 1
     print(f"[outing] 选人界面：友人={info['friend']}  事件進度={info['completed']}/5  "
           f"select={info['select']}  cancel={info['cancel']}")
