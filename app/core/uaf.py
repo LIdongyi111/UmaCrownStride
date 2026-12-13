@@ -450,7 +450,16 @@ def find_green_button(shot: str | Path) -> tuple[int, int] | None:
     """找界面上的「绿色确认按钮」（主界面休息确认、弹窗确定那种）。
 
     MaaUma 的 `_safe_green_confirm_button` 就是按绿色按钮找，不写死坐标；这里同思路：
-    绿色（H 40~85、S>120、V>120）里取面积最大、且宽 ≥120 的连通域，返回其中心。
+    绿色（H 40~85、S>120、V>120）里挑**最「纯」的那块**（平均饱和度 S 最高），
+    同分再比「谁更靠下」、再比面积。
+
+    为什么是这个排序（2026-12-13 两次实测踩出来的）：
+    · 大阪盃『目標達成！』页有两条斜绿缎带（532×129、area 23251）比真「繼續」(282×73、14455)
+      **更大** → 原来按面积取会一路点缎带，回合卡死。换成「最靠下优先」后又踩到第二个坑：
+    · 「確認商量內容」弹窗盖在商量面板上时，**下面那层被人为压暗**的「決定」在 y=1186、
+      弹窗里真正的「商量」在 y=923 —— 按「最靠下」会点到压暗的假按钮，商量永远不执行。
+      实测两者平均饱和度：真按钮 **228**、压暗的 **150**；缎带 160~161、奖励页真「繼續」168，
+      所以「S 最高优先」正好把「真按钮 vs 压暗层 vs 缎带」区分开。
     """
     import cv2
     import numpy as np
@@ -461,7 +470,8 @@ def find_green_button(shot: str | Path) -> tuple[int, int] | None:
     mask = ((hsv[:, :, 0] >= 40) & (hsv[:, :, 0] <= 85)
             & (hsv[:, :, 1] > 120) & (hsv[:, :, 2] > 120)).astype(np.uint8)
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
-    n, _, stats, cents = cv2.connectedComponentsWithStats(mask, 8)
+    n, lab, stats, cents = cv2.connectedComponentsWithStats(mask, 8)
+    sat = hsv[:, :, 1]
     best = None
     for i in range(1, n):
         w, h, area = int(stats[i][2]), int(stats[i][3]), int(stats[i][4])
@@ -473,12 +483,8 @@ def find_green_button(shot: str | Path) -> tuple[int, int] | None:
         # 左下角那对 `SKIP ▶▶`(≈255,1249) / `縮短版`(≈415,1249) 也是绿的，永远不是「確認/繼續」
         if cy >= 1200 and cx <= 480:
             continue
-        # **排序改成「越靠下越优先」**（同位置再比面积）：
-        # ⚠️ 2026-12-13 大阪盃实测：『目標達成！』页有两条斜绿缎带连成 532×129（面积 23251），
-        # 比真「繼續」(282×73, area 14455) 还大 → 原来按面积取就一路点缎带，回合卡死。
-        # 真按钮永远是这一页**最靠下**的那块绿；而 大會結束/賽程表 那种「按钮和背景绿带连成
-        # 720×172」的帧，最靠下的也正好是它。
-        key = (cy, area)
+        s_mean = float(sat[lab == i].mean()) if area else 0.0
+        key = (round(s_mean), cy, area)
         if best is None or key > best[0]:
             best = (key, cx, cy)
     return (best[1], best[2]) if best else None
