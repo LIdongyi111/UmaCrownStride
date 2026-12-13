@@ -1,0 +1,138 @@
+"""U.A.F. 大会回合：舞台页 → 上場 → 大會結束 / 綜合優勝 / 賽程表 → 繼續 → 回育成。
+
+**大会不消耗回合**（用户确认），所以这个流程没有「点了就烧回合」的风险；
+真正要注意的是：一页一页的「繼續」都是绿色按钮，用 `uaf.find_green_button` 认，
+不去写死每一页的坐标。
+
+2026-12-13 实测（TRIALS 2nd STAGE，720×1280）：
+    舞台页「上場 / U.A.F.」(360,1075) → 入场演出约 6 秒 →「大會結束」（優勝 15 / 獲獎 0）
+    → 綠色「繼續」(334,1076) →「綜合優勝」（優勝次數 15 + 詳細結果）→「繼續」(360,1182)
+    → 賽程表（TEST STAGE / TRIALS 1st / 2nd 優勝，NEXT = TRIALS 3rd）→「繼續」(333,1076)
+    → 目標達成 splash（自動過）→「可商量！」彈窗（關閉 360,835）→ 育成主界面
+    （日期 經典級12月後半 → 資深級1月前半，剩餘 5、U.A.F. 11、商量刷新成 3）
+
+⚠️ 两个实测坑：
+1. **底部那排 SKIP ▶▶ / 縮短版 也是绿色的**（y≈1249）。`find_green_button` 在空白过渡页上
+   会把它认成「繼續」→ 点开「事件縮短設定」弹窗。所以这里只接受 **y < 1200** 的绿按钮。
+2. 大会结束后弹出的「可商量！」**没有绿色按钮**，而且有它盖着时 `at_home` 只有 0.842 →
+   必须用 `uaf.consultable_popup` 单独认、点「關閉(360,835)」。
+
+用法：
+    python tools/do_uaf.py            # 只认页面 + 打印计划（不点）
+    python tools/do_uaf.py --go       # 真的走完大会
+    python tools/do_uaf.py --go --wait 20   # 先在 20 秒内等大会弹出来（回合结算后马上调它时用）
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.core import uaf  # noqa: E402
+from app.core.adb import Adb, AdbConfig  # noqa: E402
+
+ROOT = Path(r"F:\UmaAuto")
+IMG = ROOT / "runtime" / "img"
+STAGE_BTN = (360, 1075)     # 舞台页「上場 / U.A.F.」
+POPUP_CLOSE = (360, 835)    # 「可商量！」弹窗的「關閉」
+BOTTOM_BAR_Y = 1200         # y ≥ 这个值的绿按钮是底栏 SKIP ▶▶ / 縮短版，绝不是「繼續」
+SETTLE = 2.2
+STEP = 1.6
+
+
+def shot(adb: Adb, name: str = "uaf_step.png") -> Path:
+    p = IMG / name
+    adb.screenshot(p)
+    return p
+
+
+def describe(p: Path) -> str:
+    """给人看的当前页面摘要。"""
+    bits = []
+    if uaf.at_home(p):
+        bits.append("主界面")
+    if uaf.race_day(p):
+        bits.append("比赛日主界面")
+    if uaf.festival_stage(p):
+        bits.append("大会舞台页")
+    if uaf.consultable_popup(p):
+        bits.append("可商量弹窗")
+    return "+".join(bits) or "其它页面"
+
+
+def wait_stage(adb: Adb, timeout: float) -> Path | None:
+    """等大会舞台页出现（回合结算动画之后它才会淡入）。"""
+    end = time.time() + timeout
+    while True:
+        p = shot(adb, "uaf_stage.png")
+        if uaf.festival_stage(p):
+            return p
+        if time.time() >= end:
+            return None
+        time.sleep(1.5)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--go", action="store_true", help="真的点（否则只打印计划）")
+    ap.add_argument("--wait", type=float, default=0.0, help="先等这么多秒看大会舞台页弹出来")
+    ap.add_argument("--max-steps", type=int, default=80, help="最多轮询多少次（每次 1.6s）")
+    args = ap.parse_args(argv)
+
+    adb = Adb(AdbConfig())
+    p = wait_stage(adb, args.wait) if args.wait > 0 else shot(adb, "uaf_stage.png")
+    if p is None:
+        p = shot(adb, "uaf_stage.png")
+    print(f"[0] 现在：{describe(p)}")
+
+    if not uaf.festival_stage(p):
+        if uaf.at_home(p) or uaf.consultable_popup(p):
+            print("[info] 没有大会舞台页（已经在大厅/可商量弹窗这一侧），什么都不做")
+            return 0
+        print("[stop] 既不是大会舞台页、也不是主界面 —— 不认识这一页，不瞎点")
+        return 1
+
+    if not args.go:
+        print("    （--go 才真的走：上場 → 繼續 × N → 關閉可商量 → 回主界面）")
+        return 0
+
+    print(f"[1] 大会舞台页 → 点「上場」{STAGE_BTN}")
+    adb.tap(*STAGE_BTN, settle=1.0)
+
+    saw_continue = 0
+    for step in range(args.max_steps):
+        p = shot(adb, "uaf_step.png")
+        # 1) 回到育成主界面 = 走完了
+        if uaf.at_home(p):
+            print(f"[ok] 大会结束，已回主界面（点了 {saw_continue} 次「繼續」）")
+            return 0
+        # 2) 「可商量！」挡在主界面前面：点關閉后下一轮就该 at_home 了
+        if uaf.consultable_popup(p):
+            print(f"[{step}] 可商量弹窗 → 点關閉 {POPUP_CLOSE}")
+            adb.tap(*POPUP_CLOSE, settle=SETTLE)
+            continue
+        # 3) 还在舞台页（上場没点成功/演出还没开始）：再点一次
+        if uaf.festival_stage(p):
+            print(f"[{step}] 仍在舞台页 → 再点一次「上場」")
+            adb.tap(*STAGE_BTN, settle=1.0)
+            time.sleep(1.0)
+            continue
+        # 4) 绿色「繼續」：只接受 y < 1200 的（底栏 SKIP / 縮短版 也是绿的）
+        g = uaf.find_green_button(p)
+        if g is not None and g[1] < BOTTOM_BAR_Y:
+            print(f"[{step}] 继续按钮 {g} → 点它")
+            adb.tap(*g, settle=SETTLE)
+            saw_continue += 1
+            continue
+        time.sleep(STEP)
+
+    print(f"[stop] 轮询 {args.max_steps} 次还没回到主界面，停手（最后页面：{describe(p)}）")
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

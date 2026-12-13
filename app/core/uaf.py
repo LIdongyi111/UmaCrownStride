@@ -359,6 +359,56 @@ def at_home(shot: str | Path) -> bool:
         return False
 
 
+def race_day(shot: str | Path) -> bool:
+    """是不是**比赛日**的主界面（底部没有「訓練/休息」，右下换成「競賽 + 上場」）。
+
+    为什么单独一个函数：`at_home` 两种主界面形态都算「在家」，主循环拿到 True 就会去点
+    「訓練」(360,1002)——比赛日那个位置没有训练按钮，点空了会白等一轮。所以主循环要先问
+    `race_day()`，是的话改去跑 `tools/do_race.py`。
+    模板 `home_race_btn` 取的是**左下「技能」按钮**：⚠️「競賽」按钮里的 1/2/3 门图标有动画，
+    两个比赛日之间只有 0.507~0.597（2026-12-13 实测踩过）。
+    """
+    from app.core import vision
+
+    try:
+        return vision.match_score(vision.load(shot), "home_race_btn") >= 0.85
+    except Exception:  # noqa: BLE001 —— 读图失败就当不是比赛日
+        return False
+
+
+def festival_stage(shot: str | Path) -> bool:
+    """是不是 U.A.F. 大会的**舞台页**（底部中间那个「上場 / U.A.F.」圆按钮）。
+
+    大会在「回合结束后」自动弹出来，不消耗回合；这一页要做的是点「上場(360,1075)」。
+    2026-12-13 TRIALS 2nd 实测：舞台页 **1.000**，主界面 0.405 / 比赛日主界面 0.290 /
+    大會結束 0.326 / 綜合優勝 0.351 / 赛程表 0.460 / 训练界面 0.309（阈值 0.80）。
+    模板裁的是按钮**内部静态**部分（红「上場」缎带 + 白体育馆 + 粉「U.A.F.」带），
+    不含外面那圈会呼吸发光的橙环。
+    """
+    from app.core import vision
+
+    try:
+        return vision.match_score(vision.load(shot), "uaf_stage_btn") >= 0.80
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def consultable_popup(shot: str | Path) -> bool:
+    """主界面上的「可商量！可以在 TRIALS xx 前进行 3 次商量了！」弹窗。
+
+    大会结束（或半年刷新）后它盖在主界面上，**这时候 `at_home` 只有 0.842 < 0.85**，
+    主循环会以为既不在主界面也不是训练界面而停手；而且它没有绿色按钮，`find_green_button`
+    也认不出来 → 必须单独认、单独点「關閉(360,835)」。
+    2026-12-13 实测：弹窗 1.000 / 半透明出现中 0.986，其它页面最高 0.51（阈值 0.85）。
+    """
+    from app.core import vision
+
+    try:
+        return vision.match_score(vision.load(shot), "consultable_popup") >= 0.85
+    except Exception:  # noqa: BLE001
+        return False
+
+
 # ---------------------------------------------------------------- 「確定」缎带（照 MaaUma 的思路：认按钮，不写死坐标）
 
 def find_confirm(shot: str | Path) -> tuple[int, int] | None:

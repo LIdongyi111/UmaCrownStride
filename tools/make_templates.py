@@ -35,16 +35,41 @@ SPECS = {
 }
 
 
+# 这两个模板各自要一张**特定的真机截图**才裁得对（裁的都只是静态 UI，不含会呼吸发光的动画部分）。
+# 源截图放在 runtime/img/（不进 git），文件名照抄下面即可复现。
+EXTRA_SPECS: dict[str, tuple[str, tuple[int, int, int, int]]] = {
+    # U.A.F. 大会舞台页底部那个「上場 / U.A.F.」圆按钮的内部
+    # （红「上場」缎带 + 白体育馆 + 粉「U.A.F.」带；不含外面那圈动画橙环）
+    # 实测：舞台页 1.000，主界面 0.405 / 比赛日 0.290 / 大會結束 0.326 / 綜合優勝 0.351 / 赛程表 0.460
+    "uaf_stage_btn": (r"runtime\img\conf_00_stage.png", (215, 1015, 525, 1165)),
+    # 「可商量！」弹窗顶部那条绿底横幅（大会/半年刷新后弹在主界面前面；它没有绿色按钮）
+    # 实测：弹窗 1.000（半透明淡入中 0.986），其它页面 ≤0.51
+    "consultable_popup": (r"runtime\img\conf6_4.png", (150, 370, 570, 450)),
+}
+
+
 def main(src: str, only: str | None = None):
     OUT.mkdir(parents=True, exist_ok=True)
-    with Image.open(src) as im:
-        for name, box in SPECS.items():
-            if only and name != only:
-                continue
+    for name, box in SPECS.items():
+        if only and name != only:
+            continue
+        with Image.open(src) as im:
             crop = im.crop(box)
-            dst = OUT / f"{name}.png"
-            crop.save(dst)
-            print(f"{name}: {crop.size} -> {dst}")
+        dst = OUT / f"{name}.png"
+        crop.save(dst)
+        print(f"{name}: {crop.size} -> {dst}")
+    for name, (rel, box) in EXTRA_SPECS.items():
+        if only and name != only:
+            continue
+        p = ROOT / rel
+        if not p.exists():
+            print(f"{name}: 缺源图 {p}（跳过；用 --only {name} 时要先有这张真机截图）")
+            continue
+        with Image.open(p) as im:
+            crop = im.crop(box)
+        dst = OUT / f"{name}.png"
+        crop.save(dst)
+        print(f"{name}: {crop.size} -> {dst}")
 
 
 if __name__ == "__main__":
