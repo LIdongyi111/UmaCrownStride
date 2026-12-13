@@ -36,6 +36,8 @@ from app.core.adb import Adb, AdbConfig
 ROOT = Path(r"F:\UmaAuto")
 IMG = ROOT / "runtime" / "img"
 RACE_BTN = (485, 1095)      # 主界面右下「競賽」（粉红按钮）
+# 比赛结果页（「第1」那种）是「TAP」页，没有按钮，点屏幕任意处继续
+TAP_ANYWHERE = (360, 900)
 SETTLE = 2.0
 
 
@@ -141,6 +143,11 @@ def main(argv: list[str] | None = None) -> int:
         if point is not None and (not raced_live or i >= 2):
             print(f"    …结果页/播放中，点一下绿色按钮 {point}")
             adb.tap(*point, settle=2.0)
+        elif i >= 2:
+            # ⚠️ 2026-12-13 实测：比赛结果页（「第1」那种）**没有绿色按钮**，是「TAP」——
+            # 点屏幕任意处才继续。原来这里只等绿按钮 → 一直等到超时。
+            print("    …结果页（TAP 版），点一下屏幕继续")
+            adb.tap(*TAP_ANYWHERE, settle=2.0)
         else:
             print(f"    …第 {i + 1} 次等待：class={vision.classify(vision.load(page))} 剩餘={rem}")
     if not ok:
@@ -148,18 +155,20 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     # 6) 结果页收到主界面
-    for i in range(6):
+    for i in range(8):
         page = shot(adb, "race_7_after.png")
         if uaf.at_home(page):
             print(f"[ok] 已回主界面（剩餘 {stats.remaining_turns(page)}）")
             return 0
         point = green(page)
-        if point is None:
-            print("[stop] 结果页上没有绿色按钮，也不在主界面，停手")
-            return 1
-        print(f"    结果页第 {i + 1} 次：点绿色按钮 {point}")
-        adb.tap(*point, settle=2.2)
-    print("[stop] 点了 6 次还在结果页，停手")
+        if point is not None:
+            print(f"    结果页第 {i + 1} 次：点绿色按钮 {point}")
+            adb.tap(*point, settle=2.2)
+            continue
+        # 同样：TAP 页（比赛结果 / 目標達成页偶尔也走这个分支）→ 点屏幕
+        print(f"    结果页第 {i + 1} 次：没有绿按钮 → 点屏幕继续")
+        adb.tap(*TAP_ANYWHERE, settle=2.2)
+    print("[stop] 点了 8 次还在结果页，停手")
     return 1
 
 
