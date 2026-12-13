@@ -208,12 +208,17 @@ def read_geometry_first(shot: str | Path) -> list[dict]:
 def hint_near(image_path: str | Path, head_y: int, head_x: int) -> bool:
     """这个头**右上角**有没有红色感叹号角标（hint）。
 
-    按 MaaUma 的**顺序**来（`support_slot_recognizer_parts/hint_badges.py`）：
-      ① 先找「角标」这个 badge bbox —— 他是先有 badge 再验里面的感叹号；
-         我们这里用「洋红圆点」当 badge：实测真角标 RGB(255,70,132) → HSV H≈170,S≈185,V≈255
-      ② 再在 badge 里找感叹号的字形拓扑（白竖杠 stem + 白点 dot，竖杠高/宽≥1.35，dot 在杠下方 3~12px）
-    两道都要过。只有颜色没有字形 → 会被发饰骗（理事长帽子上的粉花）；
-    只有字形没有颜色 → 会被头像白色内缘骗。
+    顺序（2026-12-13 改）：**先找白色感叹号字形，再验它在红色角标里**。
+    原来反过来（先找洋红块当 badge、再验字形），在真机上整块漏掉：茶座那个角标
+    跟屏幕右上角的「絕佳」粉色按钮**像素连成一块**（43×78），面积/尺寸一超限就被整块
+    丢掉 → hint 永远 False。而白色感叹号本身跟「絕佳」两字形状不同，先找它反而稳。
+
+    判据（720p 实测，按 1440 基准乘 scale）：
+      · 竖杠：宽 4~13、高 ≥8、高/宽 ≥1.35、面积 ≥25（茶座实测 10×16）
+      · 点  ：3~12 × 3~12、面积 ≥3，中心与竖杠中心横差 ≤max(4, 竖杠宽)，
+              且落在竖杠下沿 -5 ~ +14px（茶座实测点 y=206、竖杠下沿 205）
+      · 角标底色：竖杠外扩 7px 的方框里红色占 ≥35%（茶座实测 0.79）
+    三道都过才算。理事长帽子上的粉花（无字形）、大鸣左边的「速度」徽章（无红色角标）都不触发。
     """
     import cv2
     import numpy as np
@@ -223,44 +228,38 @@ def hint_near(image_path: str | Path, head_y: int, head_x: int) -> bool:
         return False
     h, w = img.shape[:2]
     scale = w / 1440.0
-    # badge 只在头像右上角的固定偏移处
-    x0, x1 = max(0, head_x + 10), min(w, head_x + 65)
-    # 角标实测在头像中心上方约 55px（cur2：头 y=237、角标 y=182~219），
-    # 所以窗口要盖到 head_y-25，之前卡在 -45 把角标切掉一半 → 一个都认不出
-    y0, y1 = max(0, head_y - 130), min(h, head_y - 25)
+    # 只看头像右上角这一块，上边界停在 head_y-70：再往上就是屏幕顶部的「絕佳」按钮
+    x0, x1 = max(0, head_x - 5), min(w, head_x + 70)
+    y0, y1 = max(0, head_y - 70), min(h, head_y + 6)
     if x1 - x0 < 20 or y1 - y0 < 20:
         return False
     hsv = cv2.cvtColor(img[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)
-    pink = ((hsv[:, :, 0] >= 158) & (hsv[:, :, 0] <= 178)
-            & (hsv[:, :, 1] >= 150) & (hsv[:, :, 2] >= 190)).astype(np.uint8)
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(pink, 8)
-    best = None
+    white = (((hsv[:, :, 1] <= 70) & (hsv[:, :, 2] >= 185))).astype(np.uint8)
+    n, _, stats, _ = cv2.connectedComponentsWithStats(white, 8)
+    stems, dots = [], []
     for i in range(1, n):
         bx, by, bw, bh, area = [int(v) for v in stats[i]]
-        if 22 <= bw <= 55 and 22 <= bh <= 55 and area >= 250:
-            if best is None or area > best[0]:
-                best = (area, bx, by, bw, bh, i)
-    if best is None:
-        return False
-    _, bx, by, bw, bh, idx = best
-    badge = img[y0 + by : y0 + by + bh, x0 + bx : x0 + bx + bw]
-    bsv = cv2.cvtColor(badge, cv2.COLOR_BGR2HSV)
-    white = (((bsv[:, :, 1] <= 70) & (bsv[:, :, 2] >= 185)).astype(np.uint8)) * 255
-    cnt, _, wst, _ = cv2.connectedComponentsWithStats(white, 8)
-    stems, dots = [], []
-    for j in range(1, cnt):
-        wx, wy, ww, wh, wa = [int(v) for v in wst[j]]
-        if (int(8 * scale) <= ww <= int(26 * scale) and wh >= int(16 * scale)
-                and wh >= ww * 1.25 and wa >= int(100 * scale * scale)):
-            stems.append((wx, wy, ww, wh))
-        elif (max(2, int(3 * scale)) <= ww <= int(20 * scale)
-                and max(2, int(2 * scale)) <= wh <= int(16 * scale)
-                and wa >= max(5, int(12 * scale * scale))):
-            dots.append((wx, wy, ww, wh))
+        if (int(8 * scale) <= bw <= int(26 * scale) and bh >= int(16 * scale)
+                and bh >= bw * 1.35 and area >= int(100 * scale * scale)):
+            stems.append((bx, by, bw, bh))
+        elif (max(3, int(6 * scale)) <= bw <= int(24 * scale)
+                and max(3, int(6 * scale)) <= bh <= int(24 * scale)
+                and area >= max(3, int(12 * scale * scale))):
+            dots.append((bx, by, bw, bh))
     for sx, sy, sw, sh in stems:
         for dx, dy, dw, dh in dots:
-            if abs((dx + dw / 2.0) - (sx + sw / 2.0)) <= max(5, sw * 0.9) and \
-               sy + sh - 4 <= dy <= sy + sh + 14:
+            if abs((dx + dw / 2.0) - (sx + sw / 2.0)) > max(4, sw):
+                continue
+            if not (sy + sh - 5 <= dy <= sy + sh + int(28 * scale)):
+                continue
+            # 角标底色必须是红的：把竖杠外扩一圈看红色占比（和平号「絕佳」那种大白字区分开）
+            rx0, ry0 = max(0, sx - 7), max(0, sy - 7)
+            rx1 = min(hsv.shape[1], sx + sw + 7)
+            ry1 = min(hsv.shape[0], sy + sh + 7)
+            ring = hsv[ry0:ry1, rx0:rx1]
+            red = (((ring[:, :, 0] <= 20) | (ring[:, :, 0] >= 160))
+                   & (ring[:, :, 1] >= 120) & (ring[:, :, 2] >= 100))
+            if float(red.mean()) >= 0.35:
                 return True
     return False
 
