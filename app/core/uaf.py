@@ -331,11 +331,14 @@ def training_screen_evidence(shot: str | Path) -> dict:
 def at_home(shot: str | Path) -> bool:
     """是不是停在「育成主界面」（休息/外出/商量/訓練/競賽 那排按钮那一页）。
 
-    **2026-12-13 改判据**：只看底部「訓練」大按钮的模板分 ≥0.85（模板 `home_train_btn`）。
+    **2026-12-13 改判据**：底部按钮模板分 ≥0.85，两种主界面形态各一个模板：
+    · `home_train_btn`（普通主界面：底部「訓練」大按钮）——实测 1.000，其它页面 ≤0.424
+    · `home_race_btn`（**比赛日**主界面：没有訓練/休息，右下「競賽+上場」）——实测 1.000，
+      普通主界面 ≤0.498、训练界面/面板 ≤0.634
 
     为什么换掉 class_panel：那个模板（160×282）把**每回合都在变的 Lv 数字和「還剩N」**
     也框进去了，分数在 0.66~0.84 之间飘；夏天那次界面掉到 **0.664**（阈值 0.70）→ 主界面
-    被判成「不在主界面」，主循环的 ensure_training 就会走错分支。
+    被判成「不在主界面」，主循环的 ensure_training 就会走错分支，`do_race` 也没法在比赛日启动。
     底部那排按钮是**静态 UI**：实测真主界面（含夏天版）**1.000**，训练界面 / 商量面板 /
     大會結束页 / 事件对话框 / 赛事列表 最高只有 0.424。
 
@@ -349,7 +352,9 @@ def at_home(shot: str | Path) -> bool:
     from app.core import vision
 
     try:
-        return vision.match_score(vision.load(shot), "home_train_btn") >= 0.85
+        shot = vision.load(shot)
+        return (vision.match_score(shot, "home_train_btn") >= 0.85
+                or vision.match_score(shot, "home_race_btn") >= 0.85)
     except Exception:  # noqa: BLE001 —— 读图失败就当「不在主界面」，调用方会去点返回
         return False
 
