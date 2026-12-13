@@ -192,22 +192,24 @@ def main(argv: list[str] | None = None) -> int:
         print(f"不在训练界面，一下都不点：{ev}")
         return 1
 
-    # 「当前选中哪格」优先用「確定」缎带的 x 判断（模板法常常认不出），
-    # 这一步错了后果很严重：会把已选中那格也点一遍 = 直接开始训练、白烧一个回合。
+    # 「当前选中哪格」**必须有「確定」缎带这个硬证据**：模板法（uaf.selected_tile）常常认不出，
+    # 也曾认错格。一旦猜错，遍历时就会点到已选中那格 = 直接开始训练、白烧一个回合。
+    # 所以：缎带认不出 → 一格都不点；缎带和模板两种方法打架 → 也停手。
     rib = uaf.find_confirm(entry)
-    selected = None
-    if rib is not None:
-        idx = min(range(5), key=lambda i: abs(uaf.TILE_CENTERS[i] - rib[0]))
-        if abs(uaf.TILE_CENTERS[idx] - rib[0]) <= 45:
-            selected = idx
-    if selected is None:
-        selected = uaf.selected_tile(entry)
-    if selected is None:
-        # 「確定」缎带认不出、兜底也判不出 → 不知道哪格已经选中。
-        # 这时候点任何一格都可能点中已选中那格 = 直接开始训练、白烧一个回合，所以一格都不点。
+    if rib is None:
         print("[stop] 认不出「確定」缎带落在哪一格，不敢点任何格（点已选中的格会直接开练），停手")
         return 1
-    print(f"入口选中第 {selected + 1} 格")
+    selected = min(range(5), key=lambda i: abs(uaf.TILE_CENTERS[i] - rib[0]))
+    if abs(uaf.TILE_CENTERS[selected] - rib[0]) > 45:
+        print(f"[stop] 「確定」缎带在 x={rib[0]}，对不上任何一格（格心 {list(uaf.TILE_CENTERS)}），停手")
+        return 1
+    guess = uaf.selected_tile(entry)   # 模板法只做交叉验证，不再当兜底
+    if guess is not None and guess != selected:
+        print(f"[stop] 两种方法判出的选中格不一致（缎带→第 {selected + 1} 格，"
+              f"模板→第 {guess + 1} 格），不敢点任何格，停手")
+        return 1
+    print(f"入口选中第 {selected + 1} 格"
+          f"{'' if guess is not None else '（模板法没给出交叉验证，仅凭缎带）'}")
 
     chara2person = deck_chara_map()
     chara2type = deck_chara_type()
@@ -302,7 +304,9 @@ def main(argv: list[str] | None = None) -> int:
                 person = chara2person[r["chara_id"]]
                 if heads.hint_near(shot, r["y"], r["x"]):
                     hints.add(person)
-                m = bond.measure(img, r["y"])
+                # 友人卡（[友]…）不参与「满格黄=99 / 绿=未到80」那套颜色推断，按比例给值
+                m = bond.measure(img, r["y"],
+                                 is_friend=chara2type.get(str(r["chara_id"])) == "友")
                 if m["ok"]:
                     friendship[person] = m["friendship"]
         line = f"  {uaf.TILE_NAME[i]}({uaf.COLOR_CN.get(colors[i], '?') if colors[i] else '?'}) 人头 {len(rows)}: "
