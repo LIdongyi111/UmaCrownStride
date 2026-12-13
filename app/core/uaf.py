@@ -491,8 +491,10 @@ def find_green_button(shot: str | Path) -> tuple[int, int] | None:
         if not (w >= 120 and h >= 40 and area >= 4000 and cy >= 600
                 and 2.0 <= w / max(h, 1) <= 7.0):
             continue
-        # 左下角那对 `SKIP ▶▶`(≈255,1249) / `縮短版`(≈415,1249) 也是绿的，永远不是「確認/繼續」
-        if cy >= 1200 and cx <= 480:
+        # 左下角那对 `SKIP ▶▶`(≈255,1249) / `縮短版`(≈415,1249) 也是绿的，永远不是「確認/繼續」。
+        # ⚠️ 阈值用 **1238**（不是 1200）：URA 決勝预赛的奖励页「繼續」在 **(360,1204)**，
+        # 正中偏下，按 1200 会被当成底栏按钮砍掉（2026-12-13 实测卡在那一页）。
+        if cy >= 1238 and cx <= 480:
             continue
         s_mean = float(sat[lab == i].mean()) if area else 0.0
         key = (round(s_mean), cy, area)
