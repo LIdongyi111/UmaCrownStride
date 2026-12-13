@@ -171,9 +171,10 @@ def persist_next_turn(turn: int, fallback: dict, state_file: Path | None = None)
     skillPt 875 写回成 847、五维写回几小时前的值，害得后续按 state 读数的工具全拿错数。
     execute_turn 本身不写 state（它只写 gains.json），所以这里必须先读盘、只改 turn。
 
-    另外顺手把同一份内容同步给 UmaAi 的 `thisTurn.json`（2026-12-13 用户反馈后加）：
-    主循环退出后用户打开 UmaAi 窗口看的就是这个文件——不同步的话它还算在**上一回合**，
-    而五维/体力是 execute_turn 刚落盘的新值，两边对不上，用户会看到「回合数差一格」。
+    ⚠️ **不要再顺手同步 `thisTurn.json`**（2026-12-13 用户反馈"每回合还是给 UmaAi 传两次"）：
+    `execute_turn` 里 `ai.analyze()` 已经写过一次 thisTurn.json 了（那是 UmaAi 真正需要的那次），
+    这里再 `write_state()` 一次会让 UmaAi **白白重算一整个面板**（多 8 秒，日志里就是两段面板）。
+    用户要的是「一回合只传一次」→ 这里只写 state.json。
     """
     path = state_file or STATE
     try:
@@ -183,12 +184,6 @@ def persist_next_turn(turn: int, fallback: dict, state_file: Path | None = None)
         latest = dict(fallback)
     latest["turn"] = turn
     path.write_text(json.dumps(latest, ensure_ascii=False, indent=2), encoding="utf-8")
-    try:
-        from app.core.umaai import write_state
-
-        write_state(latest)
-    except Exception as exc:  # noqa: BLE001 —— 同步不过去不影响本回合
-        print(f"[warn] 同步 thisTurn.json 失败：{exc}")
     return latest
 
 
