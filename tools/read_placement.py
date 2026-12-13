@@ -81,36 +81,34 @@ def ribbon_tile(shot_path: Path) -> int | None:
     return idx if abs(uaf.TILE_CENTERS[idx] - rib[0]) <= 45 else None
 
 
-def select_tile(adb, i: int, path: Path) -> bool:
-    """点第 i 格，并把**缎带确实停在第 i 格**的那一帧存到 path。
+def select_tile(adb, i: int, path: Path, tries: int = 4) -> bool:
+    """点第 i 格，并确认「確定」缎带**稳定**落在第 i 格。
 
-    安全性前提：只有确认「当前选中的是别的格」才允许再点；如果压根认不出缎带，
-    绝不能重按（那一格可能已经是选中状态，再点一下 = 直接开始训练、白烧一个回合）。
+    ⚠️ **只点一次，绝不重按同一格**（2026-12-13 用血换来的）：
+    第一次点击其实多半已经选中了，只是缎带还在滑动、这一帧读歪（实测读到隔壁格）——
+    此时再点同一格 = 点已选中的格 = **立刻开始训练、白烧一个回合**（实测剩餘 3→2）。
+    所以策略改成「点一次 → 连续看几帧 → 连续两帧都确认在第 i 格才算成功，否则停手」。
+    空跑一轮的代价远小于烧一个回合。
+
+    返回 False 时调用方必须停手（一格都不要再点）。
     """
     x = (uaf.TILE_X[i][0] + uaf.TILE_X[i][1]) // 2
-    for attempt in range(3):
-        adb.tap(x, TILE_TAP_Y, settle=SETTLE)
+    adb.tap(x, TILE_TAP_Y, settle=SETTLE)
+    seen: list[int | None] = []
+    for k in range(tries):
+        if k:
+            time.sleep(0.6)
         adb.screenshot(path)
-        got = ribbon_tile(path)
-        if got == i:
+        seen.append(ribbon_tile(path))
+        # 连续两帧都在这一格 → 认为缎带停稳了
+        if len(seen) >= 2 and seen[-1] == i and seen[-2] == i:
             return True
-        if got is None:
-            # 不重按，先多看两帧：切格有动画，偶尔刚点完那一帧还没画出「確定」缎带
-            # （实测 1.8s 后仍然抓空一次，隔 1.2s 再看就有了）
-            for _ in range(2):
-                time.sleep(1.2)
-                adb.screenshot(path)
-                got = ribbon_tile(path)
-                if got is not None:
-                    break
-            if got == i:
-                return True
-            if got is None:
-                print(f"[stop] 点第 {i + 1} 格后连「確定」缎带都找不到，"
-                      f"不敢再点（再点可能直接开练），停手")
-                return False
-        print(f"[warn] 点第 {i + 1} 格后选中的是第 {got + 1} 格，重试（{attempt + 1}/3）")
-    print(f"[stop] 第 {i + 1} 格连点 3 次都选不中，停手不猜")
+    last = seen[-1] if seen else None
+    if last is None:
+        print(f"[stop] 点第 {i + 1} 格后连续 {tries} 帧都没认出「確定」缎带 → "
+              f"不敢重按（重按可能点到已选中的格 = 直接开练），停手")
+    else:
+        print(f"[stop] 点第 {i + 1} 格后缎带没停在这一格（{seen}）→ 不敢重按，停手")
     return False
 
 
