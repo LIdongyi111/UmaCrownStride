@@ -108,6 +108,21 @@ def run(adb: Adb, go: bool = True) -> int:
     for row in info.get("arrow_detail", []):
         print(f"   箭头 x={row['x']} 蓝={row['blue']} 灰={row['gray']}")
 
+    # **「已走N段」以游戏面板为准**（2026-12-13 用户反馈：游戏显示 4 段、UmaAi 只显示 3 段）。
+    # UmaAi 那行文字用的是 `lianghua_outgoingUsed`，而这个数以前只有我们自己每次外出 +1 在维护，
+    # 一旦有一次不是我们点的（手动玩/事件带出去），账本就会永远落后 1。
+    # 选人面板的「事件進度」箭头刚好就是这个段数 → 每次打开面板都对齐一次。
+    progress = int(info.get("completed") or 0)
+    try:
+        st = json.loads(STATE.read_text(encoding="utf-8"))
+        old_used = int(st.get("lianghua_outgoingUsed") or 0)
+        if progress and old_used != progress:
+            st["lianghua_outgoingUsed"] = progress
+            STATE.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
+            print(f"[outing] 已走段数与游戏面板同步：{old_used} → {progress}")
+    except Exception as exc:  # noqa: BLE001
+        print(f"[warn] 读取/同步已走段数失败：{exc}")
+
     if not go:
         print("    （--go 才真的选人 + 確定）")
         return 0
@@ -150,7 +165,9 @@ def run(adb: Adb, go: bool = True) -> int:
     # 记账：已外出次数 + 友人卡阶段（外出解锁 = 4）
     try:
         state = json.loads(STATE.read_text(encoding="utf-8"))
-        state["lianghua_outgoingUsed"] = int(state.get("lianghua_outgoingUsed") or 0) + 1
+        # 以刚才面板上的「事件進度」为基准 +1（而不是在可能已经落后的旧账本上 +1）
+        state["lianghua_outgoingUsed"] = progress + 1 if progress else (
+            int(state.get("lianghua_outgoingUsed") or 0) + 1)
         STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
         cur = friend.load()
         if cur.get("stage") != friend.STAGE_AFTER_UNLOCK:
