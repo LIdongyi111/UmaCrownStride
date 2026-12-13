@@ -628,6 +628,18 @@ def read_buffs(shot: str | Path) -> dict:
                 if sc > best[0]:
                     best = (sc, bank["labels"][k])
         num = int(best[1]) if best[1] is not None and best[0] >= 0.60 else None
+        if num is None:
+            # 兜底：**字形库读不出就用 Windows OCR**（2026-12-13 实测「還剩1次」，那个「1」只有
+            # 5px 宽，字形库的 8~22px 宽度门槛直接把它滤掉了，最后拿「次」的偏旁当数字 → 0.58 不及格）；
+            # 整颗胶囊丢给 OCR（scale=3）反而读得出 [1]。抄的是 read_uaf_wins.read_count 的「字形优先、OCR 兜底」。
+            try:
+                from app.core.ocr import numbers_in
+
+                got = numbers_in(shot, (20 + x, y, 20 + x + w, y + h), scale=3)
+                if len(got) == 1 and 0 <= got[0] <= 9:
+                    num = int(got[0])
+            except Exception:  # noqa: BLE001 —— 兜底失败就保持 None，上层会 warn
+                pass
         out[color] = {"active": True, "num": num, "score": round(best[0], 2),
                       "pill_y": y, "row_y": anchors[color]}
     return out

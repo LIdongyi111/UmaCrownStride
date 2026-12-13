@@ -403,7 +403,9 @@ def main(argv: list[str] | None = None) -> int:
     skill_pt: int | None = None
     pt_shot = IMG / "place_pt.png"
     adb.screenshot(pt_shot)
-    pts = numbers_in(pt_shot, (600, 840, 700, 900), scale=2)
+    # ⚠️ 框子左边原来写 600：**4 位数的「1」正好被切掉**（2026-12-13 实测 1806 读成 806，
+    # 白框实际从 x≈607 起、字宽 ~90px）。放宽到 590 之后 2/3/4 倍缩放都读对 1806。
+    pts = numbers_in(pt_shot, (590, 835, 710, 905), scale=2)
     if pts:
         skill_pt = pts[0]
         print(f"→ skillPt = {skill_pt}")
