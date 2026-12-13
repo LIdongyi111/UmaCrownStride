@@ -39,6 +39,8 @@ RACE_BTN = (485, 1095)      # 主界面右下「競賽」（粉红按钮）
 # 比赛结果页（「第1」那种）是「TAP」页，没有按钮，点屏幕任意处继续
 TAP_ANYWHERE = (360, 900)
 SETTLE = 2.0
+# 底栏「SKIP ▶▶」(≈255,1249) / 「縮短版」(≈415,1249) 也是绿色按钮，y ≥ 这个值一律不点
+GREEN_MAX_Y = 1200
 
 
 def shot(adb: Adb, name: str) -> Path:
@@ -48,7 +50,11 @@ def shot(adb: Adb, name: str) -> Path:
 
 
 def green(path: Path) -> tuple[int, int] | None:
-    return uaf.find_green_button(path)
+    """绿色按钮中心；**底栏那排 SKIP ▶▶ / 縮短版（y ≥ GREEN_MAX_Y）不算**。"""
+    point = uaf.find_green_button(path)
+    if point is None or point[1] >= GREEN_MAX_Y:
+        return None
+    return point
 
 
 def wait_green(adb: Adb, name: str, tries: int = 6, gap: float = 1.5) -> tuple[Path, tuple[int, int] | None]:
@@ -123,27 +129,38 @@ def main(argv: list[str] | None = None) -> int:
             adb.tap(*btn3, settle=SETTLE)
         raced_live = True
 
-    # 5) 等比赛结束：**只看剩餘 N 是否少了一格**，或已经回到主界面
+    # 5) 等比赛结束。三个判据任一成立：
+    #    ① 剩餘 N 少一格（最硬，但**比赛日主界面的剩餘卡是空的** → 读到 None，不能只靠它）
+    #    ② 又回到了主界面（要先看见离开过，否则「競賽没点进去」会被当成「已经跑完」）
+    #    ③ 弹出了 U.A.F. 大会舞台页（「回合结束后举办 U.A.F.」时，比赛完直接进大会）
+    left_home = False
     ok = False
-    tries = 30 if raced_live else 12
+    tries = 30 if raced_live else 14
     for i in range(tries):
         time.sleep(3.0)
         page = shot(adb, "race_6_running.png")
+        if not (uaf.at_home(page) or uaf.training_screen_evidence(page)["is_training"]):
+            left_home = True
         rem = stats.remaining_turns(page)
         if before is not None and rem is not None and rem < before:
             print(f"[ok] 比赛结束：剩餘 {before} → {rem}")
             ok = True
             break
-        if uaf.at_home(page):
+        if uaf.festival_stage(page):
+            print("[ok] 比赛结束（接着就办大会）→ 已到 U.A.F. 舞台页")
+            ok = True
+            break
+        if left_home and uaf.at_home(page):
             print("[ok] 比赛结束，已回主界面")
             ok = True
             break
-        # 结果页/播放中可能挂着绿色「繼續 / OK」，顺便点掉
+        # ⚠️ **只接受 y < 1200 的绿按钮**：底栏那排「SKIP ▶▶ / 縮短版」也是绿色的
+        # （y≈1249），会认成「繼續」点开「事件縮短設定」弹窗（2026-12-13 实测踩到）。
         point = green(page)
-        if point is not None and (not raced_live or i >= 2):
+        if point is not None and point[1] < GREEN_MAX_Y:
             print(f"    …结果页/播放中，点一下绿色按钮 {point}")
             adb.tap(*point, settle=2.0)
-        elif i >= 2:
+        elif left_home and i >= 2:
             # ⚠️ 2026-12-13 实测：比赛结果页（「第1」那种）**没有绿色按钮**，是「TAP」——
             # 点屏幕任意处才继续。原来这里只等绿按钮 → 一直等到超时。
             print("    …结果页（TAP 版），点一下屏幕继续")
@@ -154,14 +171,17 @@ def main(argv: list[str] | None = None) -> int:
         print("[stop] 等到超时还没结束，停手（可能卡在播放确认/结果页）")
         return 1
 
-    # 6) 结果页收到主界面
+    # 6) 结果页收到主界面（大會舞台页也算收尾成功——主循环那边会接着走 do_uaf）
     for i in range(8):
         page = shot(adb, "race_7_after.png")
+        if uaf.festival_stage(page):
+            print("[ok] 已到 U.A.F. 舞台页（大会由 do_uaf 接手）")
+            return 0
         if uaf.at_home(page):
             print(f"[ok] 已回主界面（剩餘 {stats.remaining_turns(page)}）")
             return 0
         point = green(page)
-        if point is not None:
+        if point is not None and point[1] < GREEN_MAX_Y:
             print(f"    结果页第 {i + 1} 次：点绿色按钮 {point}")
             adb.tap(*point, settle=2.2)
             continue

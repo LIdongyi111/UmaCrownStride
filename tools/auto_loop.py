@@ -101,6 +101,66 @@ def ensure_training(adb: Adb) -> bool:
     return False
 
 
+def await_stage(adb: Adb, seconds: float = 6.0) -> bool:
+    """回合刚结束的那几秒，大会舞台页是**淡入**的；给一点时间，别急着去点「訓練」。"""
+    end = time.time() + seconds
+    while True:
+        p = shot(adb, "loop_stage.png")
+        if uaf.festival_stage(p):
+            return True
+        if time.time() >= end:
+            return False
+        time.sleep(1.5)
+
+
+def clear_blockers(adb: Adb, py: str, probe: Path | None = None,
+                   allow_race: bool = True) -> tuple[bool, Path, str]:
+    """把「挡在训练门口」的页面先处理掉，返回 (能不能继续, 最新截图, 刚做了什么)。
+
+    `acted` 只有两种：`""` / `"race"`（比赛自己消耗了 1 回合，调用方要把回合数记对）。
+
+    2026-12-13 之前这三件事都得手动跑，主循环遇到就 `return 3` 停手：
+      1. **「可商量！」弹窗**（大会结束/半年刷新后弹）——`at_home` 这时只有 0.842，
+         主循环会以为「既不是主界面也不是训练界面」直接停手；它也没有绿色按钮。
+      2. **U.A.F. 大会舞台页**（回合结束后自动弹，**不消耗回合**）→ `tools/do_uaf.py --go`。
+      3. **比赛日主界面**（没有「訓練/休息」，右下是「競賽+上場」）→ `tools/do_race.py --go`，
+         比赛**消耗 1 回合**（这个由调用方处理回合数）。
+    """
+    p = probe or shot(adb, "loop_blocker.png")
+    for _ in range(6):
+        if uaf.consultable_popup(p):
+            print("[popup] 「可商量！」弹窗 → 点關閉(360,835)")
+            adb.tap(360, 835, settle=2.0)
+            p = shot(adb, "loop_blocker.png")
+            continue
+        if uaf.festival_stage(p):
+            print("[uaf] 大会舞台页 → tools/do_uaf.py --go（大会不消耗回合）")
+            rc = run([py, "tools/do_uaf.py", "--go"])
+            if rc != 0:
+                print(f"[stop] 大会没走完（rc={rc}）")
+                return False, p, ""
+            # 顺手把三色累计優勝写回 state：`uaf_winHistory` 是 UmaAi 算「训练效果提升档位」的输入。
+            # 这个工具自己会核对横条颜色 + 关掉面板；写不成（历史有部分失手时它拒写）只 warn。
+            rc2 = run([py, "tools/read_uaf_wins.py", "--write"])
+            if rc2 != 0:
+                print(f"[warn] read_uaf_wins 没写成功（rc={rc2}），不影响继续跑")
+            p = shot(adb, "loop_blocker.png")
+            continue
+        if allow_race and uaf.race_day(p):
+            print("[race] 比赛日主界面 → tools/do_race.py --go（比赛消耗 1 回合）")
+            rc = run([py, "tools/do_race.py", "--go"])
+            if rc != 0:
+                print(f"[stop] 比赛没走完（rc={rc}）")
+                return False, p, ""
+            p = shot(adb, "loop_blocker.png")
+            return True, p, "race"
+        # 回合刚结束的那几秒：舞台页还在淡入 → 等一下再看一眼
+        if not allow_race and (uaf.at_home(p) or uaf.consultable_popup(p)) and await_stage(adb, 4.0):
+            continue
+        return True, p, ""
+    return True, p, ""
+
+
 def handle_event(adb: Adb) -> None:
     """训练后可能弹事件；用户定的策略：默认选第一个选项。
 
@@ -121,6 +181,10 @@ def handle_event(adb: Adb) -> None:
             return {}
         if uaf.at_home(p) or uaf.training_screen_evidence(p)["is_training"]:
             return {}   # 主界面「提示」气泡 / 训练界面都被 parse_event 误认过
+        # 大会舞台页 / 比赛日主界面 / 「可商量！」弹窗 也都不是事件对话框。
+        # ⚠️ 尤其是舞台页：它右下角就是 ☰ 選單，误走「无选项剧情」分支会往 (655,1215) 连点 6 次。
+        if uaf.festival_stage(p) or uaf.race_day(p) or uaf.consultable_popup(p):
+            return {}
         return info
 
     info: dict = {}
@@ -173,6 +237,23 @@ def main(argv: list[str] | None = None) -> int:
             fan_goal.dismiss(adb, probe)
             time.sleep(1.0)
             probe = shot(adb, "loop_turn.png")
+        # 先处理「挡在训练门口」的页面：可商量弹窗 / 大会舞台页 / 比赛日（三件事以前都得手动跑）
+        ok, probe, acted = clear_blockers(adb, py, probe)
+        if not ok:
+            return 1
+        if acted == "race":
+            # 比赛自己消耗了 1 回合 → 重新读屏幕计数把回合数记对，这一轮就算用掉了
+            probe = shot(adb, "loop_turn.png")
+            rem = stats.remaining_turns(probe)
+            uaf_left = stats.uaf_remaining(probe)
+            prev = int(state.get("turn", 0))
+            turn = stats.turn_from_uaf(uaf_left, prev)
+            if turn is None or abs(turn - prev) > 3:
+                turn = prev + 1
+            state["turn"] = turn
+            persist_next_turn(turn, state)
+            print(f"[race] 比赛结束，回合记到 {turn}（剩餘 {rem} · U.A.F. {uaf_left}）")
+            continue
         # 粉丝缺口（主界面目标卡）：目标是 5000 名粉絲，还差 N 人
         gap = fan_goal.read_goal(probe)
         if gap["ok"]:
@@ -220,6 +301,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[stop] 本回合没执行（rc={rc}），回合数不加")
             return 1
         handle_event(adb)
+        # 回合结束后可能紧接着办大会（「回合結束後舉辦U.A.F.」）→ 舞台页会自己弹出来。
+        # 这里只处理弹窗/大会，**不跑比赛**（新回合是不是比赛日交给下一轮开头去判）。
+        ok, _, _ = clear_blockers(adb, py, allow_race=False)
+        if not ok:
+            return 1
         state["turn"] = turn + 1
         persist_next_turn(turn + 1, state)
         print(f"[ok] 回合 {turn} 完成 → 下一回合记 {turn + 1}")
