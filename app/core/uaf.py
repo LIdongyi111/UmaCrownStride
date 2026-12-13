@@ -314,10 +314,17 @@ def training_screen_evidence(shot: str | Path) -> dict:
     ev["tile_row"] = sc["tile_row"] >= 0.28
     ev["stats"] = len(numbers_in(shot, (55, 846, 665, 884), scale=2)) >= 5
     ev["ribbon"] = find_confirm(shot) is not None
-    ev["count"] = sum(1 for k, v in ev.items() if k not in ("count", "ribbon") and v)
+    # **主界面一票否决**（2026-12-13 加）：`find_confirm` 会在主界面**误报**——把右下角
+    # 「競賽」按钮那一带的黄色连通块当成「確定」缎带（实测 `ribbon=(673,1115)`，而真缎带
+    # 都在 `y 1123~1135 / x 105~494`）。这样主界面会被判成训练界面，`read_placement` 白跑一轮
+    # （虽然缎带-格心校验会让它停手，不会乱点，但等于空转）。
+    # 底部「訓練」大按钮模板（`home_train_btn`）正好能一票否决：主界面 1.000、训练界面 ≤0.42。
+    ev["home"] = at_home(shot)
+    ev["count"] = sum(1 for k, v in ev.items() if k not in ("count", "ribbon", "home") and v)
     # 缎带是硬标志（主界面 None / 训练界面有）；「刚进训练页、什么都没选中」那种帧没有缎带，
     # 靠 5 格徽章兜底（exec_verify 那种：徽章 3 个、缎带无）。
-    ev["is_training"] = ev["ribbon"] or ev["tiles"]
+    # `not ev["home"]` 是硬约束：主界面上一律不算训练界面，不管缎带/徽章怎么误判。
+    ev["is_training"] = (ev["ribbon"] or ev["tiles"]) and not ev["home"]
     return ev
 
 
@@ -333,9 +340,11 @@ def at_home(shot: str | Path) -> bool:
     大會結束页 / 事件对话框 / 赛事列表 最高只有 0.424。
 
     为什么**不再**依赖「不是训练界面」这条 guard：`training_screen_evidence` 的硬证据是
-    `find_confirm`（「確定」缎带），而它会在主界面上误报——把左上「大會期待度」那条橙底红字的
-    横幅当成缎带（2026-12-13 实测 `ribbon=True`、count=1 → is_training=True），
-    结果主界面被这条 guard 直接否掉。底部按钮模板本身分得干干净净（1.000 vs ≤0.424），不需要它。
+    `find_confirm`（「確定」缎带），而它会在主界面上误报——把右下角「競賽」按钮那一带的
+    黄色连通块当成缎带（2026-12-13 实测 `ribbon=(673,1115)`，真缎带都在 `y 1123~1135 / x 105~494`），
+    `is_training=True`，结果主界面被这条 guard 直接否掉。底部按钮模板本身分得干干净净
+    （1.000 vs ≤0.424），不需要它。
+    （反方向的修法已经加在 `training_screen_evidence` 里：`ev["home"]` 一票否决。）
     """
     from app.core import vision
 
