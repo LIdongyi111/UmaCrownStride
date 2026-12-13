@@ -193,7 +193,15 @@ def main(argv: list[str] | None = None) -> int:
     # 「当前选中哪格」**必须有「確定」缎带这个硬证据**：模板法（uaf.selected_tile）常常认不出，
     # 也曾认错格。一旦猜错，遍历时就会点到已选中那格 = 直接开始训练、白烧一个回合。
     # 所以：缎带认不出 → 一格都不点；缎带和模板两种方法打架 → 也停手。
+    # 但**刚进训练界面那一两帧**里缎带/属性行可能还没画出来（2026-12-13 实测：进入后第一张
+    # stats=False、ribbon=None），所以先原地重截几次，别一帧判死。
     rib = uaf.find_confirm(entry)
+    for _ in range(5):
+        if rib is not None:
+            break
+        time.sleep(0.8)
+        adb.screenshot(entry)
+        rib = uaf.find_confirm(entry)
     if rib is None:
         print("[stop] 认不出「確定」缎带落在哪一格，不敢点任何格（点已选中的格会直接开练），停手")
         return 1
