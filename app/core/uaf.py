@@ -324,20 +324,23 @@ def training_screen_evidence(shot: str | Path) -> dict:
 def at_home(shot: str | Path) -> bool:
     """是不是停在「育成主界面」（休息/外出/商量/訓練/競賽 那排按钮那一页）。
 
-    判定（实测）：类別面板模板分 ≥0.70，**并且**不是训练界面。
-    训练界面的 class_panel 也高（0.8~0.9），不排掉就会把训练页当主界面——
-    然后在主界面坐标上点「訓練」(360,1002)，在训练页上那一下就是点训练格，
-    点中已选中的格子等于直接开始训练（白烧一个回合）。
+    **2026-12-13 改判据**：只看底部「訓練」大按钮的模板分 ≥0.85（模板 `home_train_btn`）。
 
-    这个判定原来只写在 `tools/do_consult.py::at_home` 里，商量收尾和主循环各抄了一份；
-    现在统一放这里，两边共用同一套前提。
+    为什么换掉 class_panel：那个模板（160×282）把**每回合都在变的 Lv 数字和「還剩N」**
+    也框进去了，分数在 0.66~0.84 之间飘；夏天那次界面掉到 **0.664**（阈值 0.70）→ 主界面
+    被判成「不在主界面」，主循环的 ensure_training 就会走错分支。
+    底部那排按钮是**静态 UI**：实测真主界面（含夏天版）**1.000**，训练界面 / 商量面板 /
+    大會結束页 / 事件对话框 / 赛事列表 最高只有 0.424。
+
+    为什么**不再**依赖「不是训练界面」这条 guard：`training_screen_evidence` 的硬证据是
+    `find_confirm`（「確定」缎带），而它会在主界面上误报——把左上「大會期待度」那条橙底红字的
+    横幅当成缎带（2026-12-13 实测 `ribbon=True`、count=1 → is_training=True），
+    结果主界面被这条 guard 直接否掉。底部按钮模板本身分得干干净净（1.000 vs ≤0.424），不需要它。
     """
     from app.core import vision
 
     try:
-        if training_screen_evidence(shot)["is_training"]:
-            return False
-        return vision.scores(vision.load(shot))["class_panel"] >= 0.70
+        return vision.match_score(vision.load(shot), "home_train_btn") >= 0.85
     except Exception:  # noqa: BLE001 —— 读图失败就当「不在主界面」，调用方会去点返回
         return False
 
