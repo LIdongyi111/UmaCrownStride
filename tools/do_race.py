@@ -166,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
         # ⚠️ **只接受 y < 1200 的绿按钮**：底栏那排「SKIP ▶▶ / 縮短版」也是绿色的
         # （y≈1249），会认成「繼續」点开「事件縮短設定」弹窗（2026-12-13 实测踩到）。
         point = green(page)
-        if point is not None and point[1] < GREEN_MAX_Y:
+        if point is not None:   # green() 已经滤掉左下角 SKIP/縮短版，别再按 y 一刀切
             print(f"    …结果页/播放中，点一下绿色按钮 {point}")
             adb.tap(*point, settle=2.0)
         elif left_home and i >= 2:
@@ -190,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[ok] 已回主界面（剩餘 {stats.remaining_turns(page)}）")
             return 0
         point = green(page)
-        if point is not None and point[1] < GREEN_MAX_Y:
+        if point is not None:   # green() 已经滤掉左下角 SKIP/縮短版，别再按 y 一刀切
             print(f"    结果页第 {i + 1} 次：点绿色按钮 {point}")
             adb.tap(*point, settle=2.2)
             continue
