@@ -130,11 +130,22 @@ def main(argv: list[str] | None = None) -> int:
     state["uaf_buffActivated"] = [1 if buffs[c]["active"] else 0 for c in ("blue", "red", "yellow")]
     state["uaf_buffNum"] = [int(buffs[c]["num"] or 0) for c in ("blue", "red", "yellow")]
     print(f"[buff] 激化 activated={state['uaf_buffActivated']} num={state['uaf_buffNum']}")
-    # 五项属性**每回合都要重新读**（之前只在开局手填过一次，UmaAi 一直拿 746 在用，实际已经 1232）
-    vals = ocr.numbers_in(shot, (55, 846, 665, 884), scale=2)[:5]
-    if len(vals) == 5 and all(v > 0 for v in vals):
+    # 五项属性**每回合都要重新读**（之前只在开局手填过一次，UmaAi 一直拿 746 在用，实际已经 1232）。
+    # ⚠️ 2026-12-13 回合 52 踩到：**框子左边界 55 把「速」格左边的等级徽章 `S+` 框了进来**，
+    # Windows OCR 把 `S` 认成 `9` → 速 1052 读成 **91052**（总属性 93931），还写盘喂给了 UmaAi。
+    # 现在两道保险：① 框子左边界挪到 70（徽章右沿≈77，数字从≈79 起；实测 70 仍读全 1052）；
+    # ② 读到的值要过**合理性校验**（单个 ≤2000、比上一回合跳 ≤300），不过就保留旧值并 warn。
+    prev_five = state.get("fiveStatus") or []
+    vals = ocr.numbers_in(shot, (70, 846, 665, 884), scale=2)[:5]
+    plausible = (len(vals) == 5 and all(0 < v <= 2000 for v in vals)
+                 and (len(prev_five) != 5 or all(abs(v - p) <= 300 for v, p in zip(vals, prev_five))))
+    if plausible:
         state["fiveStatus"] = vals
         print(f"[stats] 五维 {vals}（总 {sum(vals)}）")
+    elif len(vals) == 5:
+        print(f"[warn] 五维读数可疑 {vals}（上一回合 {prev_five}）→ 保留旧值、不写盘")
+        if len(prev_five) == 5:
+            state["fiveStatus"] = prev_five
     else:
         print(f"[warn] 五维没读全：{vals}")
     # 友人卡阶段：一旦「外出」按钮上出现红小人（可外出），就说明已经解锁外出

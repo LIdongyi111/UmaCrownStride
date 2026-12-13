@@ -39,8 +39,12 @@ RACE_BTN = (485, 1095)      # 主界面右下「競賽」（粉红按钮）
 # 比赛结果页（「第1」那种）是「TAP」页，没有按钮，点屏幕任意处继续
 TAP_ANYWHERE = (360, 900)
 SETTLE = 2.0
-# 底栏「SKIP ▶▶」(≈255,1249) / 「縮短版」(≈415,1249) 也是绿色按钮，y ≥ 这个值一律不点
+# 底栏「SKIP ▶▶」(≈255,1249) / 「縮短版」(≈415,1249) 也是绿色按钮，**不能当「繼續」点**。
+# ⚠️ 2026-12-13 实测不能只用 y 判断：赛后奖励页的「繼續」在 **(512,1227)** —— 也在 y>1200，
+# 一刀切 y<1200 会把**真正的「繼續」**漏掉，于是结果页死活走不出去（大阪盃那次就卡在这里）。
+# 正确判据：**左下角那对**（y≥1200 且 x≤480）才是 SKIP/縮短版。
 GREEN_MAX_Y = 1200
+GREEN_BOTTOM_BAR_X = 480
 
 
 def shot(adb: Adb, name: str) -> Path:
@@ -50,9 +54,14 @@ def shot(adb: Adb, name: str) -> Path:
 
 
 def green(path: Path) -> tuple[int, int] | None:
-    """绿色按钮中心；**底栏那排 SKIP ▶▶ / 縮短版（y ≥ GREEN_MAX_Y）不算**。"""
+    """绿色按钮中心；**左下角那对 SKIP ▶▶ / 縮短版不算**（其余位置的「繼續/OK」都算）。
+
+    ⚠️ 别用「y<1200」一刀切：赛后奖励页的「繼續」在 (512,1227)，那样会被漏掉（2026-12-13 踩到）。
+    """
     point = uaf.find_green_button(path)
-    if point is None or point[1] >= GREEN_MAX_Y:
+    if point is None:
+        return None
+    if point[1] >= GREEN_MAX_Y and point[0] <= GREEN_BOTTOM_BAR_X:
         return None
     return point
 

@@ -465,11 +465,22 @@ def find_green_button(shot: str | Path) -> tuple[int, int] | None:
     best = None
     for i in range(1, n):
         w, h, area = int(stats[i][2]), int(stats[i][3]), int(stats[i][4])
+        cx, cy = int(cents[i][0]), int(cents[i][1])
         # 只认「下半屏的宽按钮」：弹窗标题栏也是绿色大块，会把 (359,410) 这种误当按钮
-        cy = int(cents[i][1])
-        if w >= 120 and h >= 40 and area >= 4000 and cy >= 600 and 2.0 <= w / max(h, 1) <= 7.0:
-            if best is None or area > best[0]:
-                best = (area, int(cents[i][0]), int(cents[i][1]))
+        if not (w >= 120 and h >= 40 and area >= 4000 and cy >= 600
+                and 2.0 <= w / max(h, 1) <= 7.0):
+            continue
+        # 左下角那对 `SKIP ▶▶`(≈255,1249) / `縮短版`(≈415,1249) 也是绿的，永远不是「確認/繼續」
+        if cy >= 1200 and cx <= 480:
+            continue
+        # **排序改成「越靠下越优先」**（同位置再比面积）：
+        # ⚠️ 2026-12-13 大阪盃实测：『目標達成！』页有两条斜绿缎带连成 532×129（面积 23251），
+        # 比真「繼續」(282×73, area 14455) 还大 → 原来按面积取就一路点缎带，回合卡死。
+        # 真按钮永远是这一页**最靠下**的那块绿；而 大會結束/賽程表 那种「按钮和背景绿带连成
+        # 720×172」的帧，最靠下的也正好是它。
+        key = (cy, area)
+        if best is None or key > best[0]:
+            best = (key, cx, cy)
     return (best[1], best[2]) if best else None
 
 

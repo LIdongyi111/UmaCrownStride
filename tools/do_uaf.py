@@ -39,9 +39,18 @@ ROOT = Path(r"F:\UmaAuto")
 IMG = ROOT / "runtime" / "img"
 STAGE_BTN = (360, 1075)     # 舞台页「上場 / U.A.F.」
 POPUP_CLOSE = (360, 835)    # 「可商量！」弹窗的「關閉」
-BOTTOM_BAR_Y = 1200         # y ≥ 这个值的绿按钮是底栏 SKIP ▶▶ / 縮短版，绝不是「繼續」
+BOTTOM_BAR_Y = 1200         # y ≥ 这个值 **且 x ≤ 480** 的绿按钮是左下角 SKIP ▶▶ / 縮短版，绝不是「繼續」
+BOTTOM_BAR_X = 480          # ⚠️ 不能只用 y 一刀切：赛后奖励页的「繼續」在 (512,1227)，
+#                             一刀切会把真按钮漏掉（2026-12-13 大阪盃那次 do_race 就卡死了）
 SETTLE = 2.2
 STEP = 1.6
+
+
+def is_continue(point: tuple[int, int] | None) -> bool:
+    """这个绿按钮能不能当「繼續」点：排除左下角那对 SKIP / 縮短版。"""
+    if point is None:
+        return False
+    return not (point[1] >= BOTTOM_BAR_Y and point[0] <= BOTTOM_BAR_X)
 
 
 def shot(adb: Adb, name: str = "uaf_step.png") -> Path:
@@ -123,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
             continue
         # 4) 绿色「繼續」：只接受 y < 1200 的（底栏 SKIP / 縮短版 也是绿的）
         g = uaf.find_green_button(p)
-        if g is not None and g[1] < BOTTOM_BAR_Y:
+        if is_continue(g):
             print(f"[{step}] 继续按钮 {g} → 点它")
             adb.tap(*g, settle=SETTLE)
             saw_continue += 1
