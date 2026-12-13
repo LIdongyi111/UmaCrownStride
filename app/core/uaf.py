@@ -652,9 +652,11 @@ def read_buffs(shot: str | Path) -> dict:
             try:
                 from app.core.ocr import numbers_in
 
-                got = numbers_in(shot, (20 + x, y, 20 + x + w, y + h), scale=3)
-                if len(got) == 1 and 0 <= got[0] <= 9:
-                    num = int(got[0])
+                for _scale in (3, 4, 5):
+                    got = numbers_in(shot, (20 + x, y, 20 + x + w, y + h), scale=_scale)
+                    if len(got) == 1 and 0 <= got[0] <= 9:
+                        num = int(got[0])
+                        break
             except Exception:  # noqa: BLE001 —— 兜底失败就保持 None，上层会 warn
                 pass
         out[color] = {"active": True, "num": num, "score": round(best[0], 2),

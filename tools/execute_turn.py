@@ -131,23 +131,23 @@ def main(argv: list[str] | None = None) -> int:
     state["uaf_buffNum"] = [int(buffs[c]["num"] or 0) for c in ("blue", "red", "yellow")]
     print(f"[buff] 激化 activated={state['uaf_buffActivated']} num={state['uaf_buffNum']}")
     # 五项属性**每回合都要重新读**（之前只在开局手填过一次，UmaAi 一直拿 746 在用，实际已经 1232）。
-    # ⚠️ 2026-12-13 回合 52 踩到：**框子左边界 55 把「速」格左边的等级徽章 `S+` 框了进来**，
-    # Windows OCR 把 `S` 认成 `9` → 速 1052 读成 **91052**（总属性 93931），还写盘喂给了 UmaAi。
-    # 现在两道保险：① 框子左边界挪到 70（徽章右沿≈77，数字从≈79 起；实测 70 仍读全 1052）；
-    # ② 读到的值要过**合理性校验**（单个 ≤2000、比上一回合跳 ≤300），不过就保留旧值并 warn。
+    # 2026-12-13 改用**逐格读**（抄 MaaUma `training_current_stats.py` + manifest 里的 rois：
+    # speed(74,854,134,884) / stamina(188,…) / power(300,…) / guts(413,…) / wisdom(526,…)）——
+    # 整行一把梭会被评级徽章污染（S 认成 9 → 1052 读成 91052）、跨格粘连（812 → 804119）、掉尾位（1207 → 120）。
     prev_five = state.get("fiveStatus") or []
-    vals = ocr.numbers_in(shot, (70, 846, 665, 884), scale=2)[:5]
-    plausible = (len(vals) == 5 and all(0 < v <= 2000 for v in vals)
+    five = stats.read_five_stats(shot)
+    vals = five["values"]
+    plausible = (five["ok"] and all(0 < v <= 2000 for v in vals)
                  and (len(prev_five) != 5 or all(abs(v - p) <= 300 for v, p in zip(vals, prev_five))))
     if plausible:
         state["fiveStatus"] = vals
         print(f"[stats] 五维 {vals}（总 {sum(vals)}）")
-    elif len(vals) == 5:
+    elif five["ok"]:
         print(f"[warn] 五维读数可疑 {vals}（上一回合 {prev_five}）→ 保留旧值、不写盘")
         if len(prev_five) == 5:
             state["fiveStatus"] = prev_five
     else:
-        print(f"[warn] 五维没读全：{vals}")
+        print(f"[warn] 五维有格子没读出来：{five['fields']}")
     # 友人卡阶段：一旦「外出」按钮上出现红小人（可外出），就说明已经解锁外出
     # → 我们账本记 4（After unlocking outgoing），写状态时换算成 UmaAi 的
     # `lianghua_outgoingStage = 2`（**只能是 0/1/2**，填 3 以上 UmaAi 会断言崩溃）。

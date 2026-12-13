@@ -18,6 +18,60 @@ import numpy as np
 BAR_ROI = (228, 158, 578, 166)  # 抄 MaaUma larc_vitality_preview._ROI：条子中间那一条带
 REMAIN_BOX = (30, 45, 130, 140)  # 左上「剩餘 N 回合」的大数字区
 
+# ---------------------------------------------------------------- 五维（速耐力根智）
+#
+# 抄 **MaaUma** 的做法：`pacer/backend/core/auto_trainer/training_current_stats.py` 是
+# **一格里一格的读**，每格的 ROI 写在 `assets/main_menu_state_templates/manifest.json` 的
+# `rois.speed/stamina/power/guts/wisdom`（数值 0~1999、最多 4 位、每位槽距 20px）。
+# 关键点：**ROI 的左边界正好跳过每格左边的评级徽章**（UG/A+/A/B…）——
+# 2026-12-13 我们原来是把整个行 `(55,846,665,884)` 一把丢给 Windows OCR，徽章被一起读进去，
+# `S` 被当成 `9`（速 1052→91052）、或者跨格粘连（力 812 读成 804119），
+# 而且还会掉尾位（意志力 1207→120）。改成逐格、且用 MaaUma 的框后就稳了。
+FIVE_STAT_ROIS = (
+    ("speed", (74, 854, 134, 884)),
+    ("stamina", (188, 854, 248, 884)),
+    ("power", (300, 854, 360, 884)),
+    ("guts", (413, 854, 473, 884)),
+    ("wisdom", (526, 854, 586, 884)),
+)
+STAT_MAX = 1999      # MaaUma manifest 里每项 max
+
+
+def _read_small_number(shot: str | Path, box: tuple[int, int, int, int], maximum: int) -> int | None:
+    """在一格小数字里读数：**先字形库（warm 掩码，橙棕字）再 Windows OCR（4 倍、再 6 倍）**。
+
+    实测（回合 62 那帧，真值 1286/855/812/1207/854）：字形库只有 3 格能中（855/854 认不出），
+    所以必须两路都试；OCR 4 倍最稳（6 倍会把 855 看成 850、8 倍直接丢位）。
+    """
+    from app.core import glyphs, ocr
+
+    try:
+        got = glyphs.read_number(shot, box, mode="warm")
+        if got.get("ok") and 0 < int(got["value"]) <= maximum:
+            return int(got["value"])
+    except Exception:  # noqa: BLE001 —— 字形库挂了还有 OCR
+        pass
+    for scale in (4, 6):
+        try:
+            nums = ocr.numbers_in(shot, box, scale=scale)
+        except Exception:  # noqa: BLE001
+            continue
+        if len(nums) == 1 and 0 < nums[0] <= maximum:
+            return int(nums[0])
+    return None
+
+
+def read_five_stats(shot: str | Path) -> dict:
+    """五维 → {"ok": bool, "values": [速,耐,力,根,智], "fields": {名字: 值或None}}。"""
+    values: list[int | None] = []
+    fields: dict[str, int | None] = {}
+    for name, box in FIVE_STAT_ROIS:
+        v = _read_small_number(shot, box, STAT_MAX)
+        fields[name] = v
+        values.append(v)
+    return {"ok": all(v is not None for v in values), "values": values, "fields": fields}
+
+
 
 def _runs(labels):
     import numpy as np
