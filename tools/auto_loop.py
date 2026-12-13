@@ -38,6 +38,25 @@ def run(cmd: list[str]) -> int:
     return subprocess.run(cmd, cwd=str(ROOT), check=False).returncode
 
 
+def persist_next_turn(turn: int, fallback: dict, state_file: Path | None = None) -> dict:
+    """把「下一回合」写进 state.json，**并保留磁盘上已有的一切**。
+
+    ⚠️ 实测坑（2026-12-13）：原来直接写内存里那份（启动时的快照），会把 read_placement
+    每回合刚写进去的站位/颜色/15 级等级/激化/技能Pt 整份覆盖掉——实测把刚读到的
+    skillPt 875 写回成 847、五维写回几小时前的值，害得后续按 state 读数的工具全拿错数。
+    execute_turn 本身不写 state（它只写 gains.json），所以这里必须先读盘、只改 turn。
+    """
+    path = state_file or STATE
+    try:
+        latest = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001 —— 读不到就退回内存这份，至少回合不丢
+        print(f"[warn] 读不到 state.json（{exc}），用内存里这份写回")
+        latest = dict(fallback)
+    latest["turn"] = turn
+    path.write_text(json.dumps(latest, ensure_ascii=False, indent=2), encoding="utf-8")
+    return latest
+
+
 def shot(adb: Adb, name: str) -> Path:
     p = IMG / name
     adb.screenshot(p)
@@ -202,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         handle_event(adb)
         state["turn"] = turn + 1
-        STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+        persist_next_turn(turn + 1, state)
         print(f"[ok] 回合 {turn} 完成 → 下一回合记 {turn + 1}")
         time.sleep(1.5)
     return 0

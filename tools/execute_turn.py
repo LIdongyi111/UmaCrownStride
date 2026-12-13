@@ -62,6 +62,28 @@ def consult_pairs(text: str | None) -> list[tuple[str, str]]:
     return []
 
 
+def run_consult_pairs(pairs: list[tuple[str, str]], cn_to_cn: dict[str, str]) -> bool:
+    """按相谈建议逐条执行商量，全部生效才返回 True。
+
+    ⚠️ 实测坑（2026-12-13）：`do_consult.py` 会因为「那一列没有目标色」直接 return 1、
+    **什么都不点**，而这里原来 `check=False` 又不看返回值 → 盘面没变照样往下练。
+    UmaAi 的推荐与评分都是按「变更后」的盘面算的，练下去就是练错格。
+    所以两重校验：返回码必须为 0，且账本「剩余商量次数」必须真的减少。
+    """
+    for src, dst in pairs:
+        print(f"  商量：{cn_to_cn[src]} → {cn_to_cn[dst]}")
+        before_left = consult.remaining()
+        rc = subprocess.run([sys.executable, "tools/do_consult.py",
+                             "--from", cn_to_cn[src], "--to", cn_to_cn[dst], "--go"],
+                            cwd=str(ROOT), check=False).returncode
+        after_left = consult.remaining()
+        if rc != 0 or after_left >= before_left:
+            print(f"[stop] 商量没生效（do_consult rc={rc}，商量剩 {before_left}→{after_left}），"
+                  f"盘面没变，不继续训练，停手")
+            return False
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--turn", type=int, help="覆盖回合数（0 基）")
@@ -198,11 +220,8 @@ def main(argv: list[str] | None = None) -> int:
     if pairs:
         print(f"相谈建议 {panel.mc.consult} → 需要 {len(pairs)} 次商量：{pairs}")
         adb.tap(*BACK_BTN, settle=1.6)  # 商量在主界面
-        for src, dst in pairs:
-            print(f"  商量：{cn_to_cn[src]} → {cn_to_cn[dst]}")
-            subprocess.run([sys.executable, "tools/do_consult.py",
-                            "--from", cn_to_cn[src], "--to", cn_to_cn[dst], "--go"],
-                           cwd=str(ROOT), check=False)
+        if not run_consult_pairs(pairs, cn_to_cn):
+            return 3
         # 商量完回训练界面：**先确认在主界面**再点「訓練」（之前直接点，可能点进别的页；
         # 更糟的是判错成主界面后在训练页上点 (360,1002) = 点训练格，点中已选中的格子就直接开练）
         shot2 = IMG / "after_consult.png"
