@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -36,6 +37,99 @@ SETTLE = 2.0
 
 def run(cmd: list[str]) -> int:
     return subprocess.run(cmd, cwd=str(ROOT), check=False).returncode
+
+
+def run_tee(cmd: list[str]) -> tuple[int, str]:
+    """跑子进程，**把它的输出原样打出来**，同时把文本返回给本函数做摘要。
+
+    为什么不用 `run()` 直接继承 stdout：用户 2026-12-13 要求「每回合读到了什么都写出来」，
+    摘要要按回合聚合成一段（读数 / 五维 / 站位 / 推荐 / 商量 / 真值 / 事件），
+    所以子进程的输出得先经过我们手里。
+    """
+    proc = subprocess.run(cmd, cwd=str(ROOT), check=False, capture_output=True,
+                          text=True, encoding="utf-8", errors="replace")
+    text = (proc.stdout or "") + (proc.stderr or "")
+    if text:
+        print(text.rstrip())
+    return proc.returncode, text
+
+
+def screen_date(shot_path: Path) -> str:
+    """读左上那行日期（「資深級 2月前半」）。复用 read_uaf_wins 里已经验证过的 OCR。"""
+    try:
+        sys.path.insert(0, str(ROOT / "tools"))
+        from read_uaf_wins import date_text  # noqa: PLC0415 —— 复用现成实现
+
+        return date_text(shot_path) or "?"
+    except Exception:  # noqa: BLE001 —— 读不到日期不该挡住主流程
+        return "?"
+
+
+_RE_ADVICE = re.compile(r"UmaAi 推荐：(\S+)（NN 相谈 (\S+) / MC 相谈 (\S+)）· 评分 ([\d.]+)")
+_RE_PICK = re.compile(r"相谈决策：([^（\s]+)")
+_RE_AVG = re.compile(r"平均分：(.+)$", re.M)
+_RE_CONSULT_DONE = re.compile(r"商量生效：(\d+) → (\d+)")
+_RE_GAIN = re.compile(r"游戏真值（两行相加）：(.+)$", re.M)
+_RE_FIVE = re.compile(r"五维 \[([\d, ]+)\]")
+_RE_TAPED = re.compile(r"当前选中的是别的格（缎带在 x=(\d+)）")
+_RE_LV_TOT = re.compile(r"uaf_trainingLevel = 蓝Lv(\d+) / 红Lv(\d+) / 黄Lv(\d+)")
+
+
+def build_digest(turn: int, date: str, readout: dict, place_text: str, exec_text: str,
+                 event_note: str, counts: str, vital: float | None) -> str:
+    """把这一回合「读到了什么 + 干了什么」压成一段给人看（同时追加到 runtime/turns.md）。"""
+    cn = {1: "蓝", 2: "红", 3: "黄"}
+    names = ["速", "耐", "力", "根", "智"]
+    colors = readout.get("uaf_trainingColor") or []
+    color_line = " ".join(f"{n}{cn.get(c, '?')}" for n, c in zip(names, colors)) or "?"
+    dist = readout.get("personDistribution") or []
+    def _heads(row: list) -> str:
+        row = [p for p in (row or []) if p != -1]
+        return ",".join(map(str, row)) if row else "空"
+
+    heads = " / ".join(f"{n}={_heads(row)}" for n, row in zip(names, dist)) or "?"
+    persons = readout.get("persons") or []
+    hint = [i for i, p in enumerate(persons) if p.get("isHint")]
+    bond = {i: p.get("friendship") for i, p in enumerate(persons) if (p.get("friendship") or 0) > 0}
+    levels = readout.get("uaf_trainingLevel") or []
+    lv = _RE_LV_TOT.search(place_text)
+    # 五维只有 execute_turn 在内存里读过（不落盘），所以优先用它的 stdout
+    if m := _RE_FIVE.search(exec_text):
+        five = [int(x) for x in m.group(1).replace(" ", "").split(",") if x]
+    else:
+        five = readout.get("fiveStatus") or []
+
+    rows = [f"---------------- 回合 {turn}（{date}） ----------------",
+            f"  读数：{counts} · 技能Pt {readout.get('skillPt', '?')}"
+            + (f" · 体力 {vital:.1f}%" if vital is not None else ""),
+            f"  五维：{'/'.join(map(str, five)) if five else '?'}（总 {sum(five) if five else '?'}）",
+            f"  等级：{('蓝%s 红%s 黄%s' % lv.groups()) if lv else '?'}"
+            f"（15 格 {'/'.join(map(str, levels)) if levels else '?'}）",
+            f"  颜色：{color_line}    站位：{heads}    hint={hint}",
+            f"  羁绊：{bond}"]
+    if m := _RE_ADVICE.search(exec_text):
+        rows.append(f"  UmaAi：推荐 {m.group(1)} · NN 相谈 {m.group(2)} · MC 相谈 {m.group(3)}"
+                    f" · 评分 {m.group(4)}")
+    if m := _RE_PICK.search(exec_text):
+        avg = _RE_AVG.search(exec_text)
+        rows.append(f"  相谈决策：{m.group(1)}" + (f"   采样均分 {avg.group(1).strip()}" if avg else ""))
+    if m := _RE_CONSULT_DONE.search(exec_text):
+        rows.append(f"  商量：账本 {m.group(1)} → {m.group(2)}")
+    if m := _RE_GAIN.search(exec_text):
+        rows.append(f"  训练真值：{m.group(1).strip()}")
+    rows.append("  执行：" + ("点了别的格再按缎带" if _RE_TAPED.search(exec_text) else "缎带已在本格，直接点"))
+    rows.append(f"  事件：{event_note}")
+    return "\n".join(rows)
+
+
+def report(block: str) -> None:
+    """打到控制台 + 追加进 runtime/turns.md（用户要「每回合读到了什么」都能回看）。"""
+    print(block)
+    try:
+        with (ROOT / "runtime" / "turns.md").open("a", encoding="utf-8") as fh:
+            fh.write(block + "\n\n")
+    except OSError as exc:  # noqa: BLE001
+        print(f"[warn] 写 turns.md 失败：{exc}")
 
 
 def persist_next_turn(turn: int, fallback: dict, state_file: Path | None = None) -> dict:
@@ -196,7 +290,7 @@ def handle_event(adb: Adb) -> None:
             break
     if not info:
         print("[event] 没有事件对话框（主界面/训练界面都不点），跳过事件处理")
-        return
+        return "无"
     opts = info.get("options") or []
     if not opts:
         # **没有选项的剧情事件**（左上角会出现支援卡/育成马娘图标）。
@@ -208,12 +302,13 @@ def handle_event(adb: Adb) -> None:
             p2 = shot(adb, "loop_after.png")
             if not dialog_of(p2):
                 print("[event] 剧情结束")
-                return
+                return f"无选项剧情「{info.get('title')}」翻页完成"
         print("[event] 点了 6 次还在剧情里，停手")
-        return
+        return f"无选项剧情「{info.get('title')}」点了 6 次还没翻完"
     x, y = opts[0]["center"]
     print(f"[event] {info.get('title')!r} → 默认选第一个：{opts[0].get('text')!r} @ ({x},{y})")
     adb.tap(x, y, settle=2.5)
+    return f"「{info.get('title')}」→ 选第一个「{opts[0].get('text')}」"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -292,20 +387,31 @@ def main(argv: list[str] | None = None) -> int:
         if not ensure_training(adb):
             return 1
         print(f"\n===== 回合 {turn}（第 {i + 1}/{args.max} 次）=====")
-        if run([py, "tools/read_placement.py"]) != 0:
+        # 这一回合的「读数」要在采集前就拿到（体力条在训练界面顶部也在，读这里最省事）
+        vital = stats.vital(probe)
+        vital_val = vital["value"] if vital.get("ok") else None
+        rc, place_text = run_tee([py, "tools/read_placement.py"])
+        if rc != 0:
             print("[stop] 站位采集失败（可能不在训练界面）")
             return 1
-        rc = run([py, "tools/execute_turn.py", "--turn", str(turn), "--confirm"])
+        rc, exec_text = run_tee([py, "tools/execute_turn.py", "--turn", str(turn), "--confirm"])
         if rc != 0:
             # 2/3 = 没真的执行（找不到缎带 / 推荐不是训练），别把回合数加歪
             print(f"[stop] 本回合没执行（rc={rc}），回合数不加")
             return 1
-        handle_event(adb)
+        event_note = handle_event(adb)
         # 回合结束后可能紧接着办大会（「回合結束後舉辦U.A.F.」）→ 舞台页会自己弹出来。
         # 这里只处理弹窗/大会，**不跑比赛**（新回合是不是比赛日交给下一轮开头去判）。
         ok, _, _ = clear_blockers(adb, py, allow_race=False)
         if not ok:
             return 1
+        # 每回合把「读到了什么 + 干了什么」打一段出来（并追加到 runtime/turns.md）
+        try:
+            readout = json.loads(STATE.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            readout = state
+        report(build_digest(turn, screen_date(probe), readout, place_text, exec_text,
+                            event_note, f"剩餘 {rem} · U.A.F. {uaf_left}", vital_val))
         state["turn"] = turn + 1
         persist_next_turn(turn + 1, state)
         print(f"[ok] 回合 {turn} 完成 → 下一回合记 {turn + 1}")
