@@ -378,9 +378,13 @@ def main(argv: list[str] | None = None) -> int:
             rem = stats.remaining_turns(probe)
             uaf_left = stats.uaf_remaining(probe)
             prev = int(state.get("turn", 0))
-            turn = stats.turn_from_uaf(uaf_left, prev)
-            if turn is None or abs(turn - prev) > 3:
+            if state.get("uaf_phase") == "URA":
+                # URA 決勝阶段：UAF 倒计时没意义，比赛消耗的就是 prev 这一回合 → 下一回合 = prev + 1
                 turn = prev + 1
+            else:
+                turn = stats.turn_from_uaf(uaf_left, prev)
+                if turn is None or abs(turn - prev) > 3:
+                    turn = prev + 1
             state["turn"] = turn
             persist_next_turn(turn, state)
             print(f"[race] 比赛结束，回合记到 {turn}（剩餘 {rem} · U.A.F. {uaf_left}）")
@@ -403,6 +407,19 @@ def main(argv: list[str] | None = None) -> int:
                   f"出道战后剩餘的含义变了，以 UAF 为准")
         turn = uaf_turn if uaf_turn is not None else (
             hint_turn if hint_turn is not None else prev)
+        # **URA 決勝階段不能用 UAF 倒计时推回合**（2026-12-13 用户确认）：UAF 已经打完，
+        # 屏幕上那个「U.A.F. 剩餘」不再有意义（一直显示 8），按它推会算出 75 这种假回合号，
+        # 而 UmaAi 是按 turn 判断「这回合该不该比赛」的 → 直接断言崩溃
+        # （`Assertion failed: isRacing` / `!isRacing`，2026-12-13 实测）。
+        # 用户给的节奏：UAF 打完还有 6 回合，**训、赛、训、赛、训、赛**。
+        # 所以 URA 阶段一律按「上一回合 +1」记，比赛日靠 `uaf.race_day()` 认（主界面按钮不一样）。
+        if state.get("uaf_phase") == "URA":
+            # state.turn 本来就是「当前要打的那一回合」（上一回合结束时 persist 成 turn+1），
+            # 所以这里直接沿用 prev，不要再 +1（+1 会把训练回合记成下一回合，UmaAi 就会以为该比赛
+            # → `Assertion failed: isRacing`）。
+            turn = prev
+            print(f"[ura] URA 決勝阶段：回合号沿用 state（{turn}），忽略 UAF 倒计时 {uaf_left}")
+            state["turn"] = turn
         # 读数会偶尔错（实例：U.A.F.剩餘 11 被读成 1 → 一下跳 11 回合）。
         # 回合只能往前走 1~2，跳太多就当读错了，按上一回合 +1 处理。
         if abs(turn - prev) > 3:

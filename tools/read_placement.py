@@ -391,13 +391,22 @@ def main(argv: list[str] | None = None) -> int:
     adb.screenshot(buff_shot)
     buffs = uaf.read_buffs(buff_shot)
     anchors = buffs.get("_anchors", {})
+    try:  # 上一回合的激化次数（读不出 N 时用来兜底，别把「激活」写成 0）
+        state_prev = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        state_prev = {}
     buff_activated = [1 if buffs[c]["active"] else 0 for c in uaf.COLORS]
     buff_num = [int(buffs[c]["num"] or 0) for c in uaf.COLORS]
     print(f"→ 激化 activated={buff_activated} num={buff_num}（行锚点 {anchors}）")
     for idx, color in enumerate(uaf.COLORS):
         if buffs[color]["active"] and buffs[color]["num"] is None:
-            print(f"[warn] {uaf.COLOR_CN[color]}行有激化胶囊但「還剩N次」的数字没认出来"
-                  f"（字形分 {buffs[color].get('score')}）→ num 记 0，可能需要人工核对")
+            # 读不出 N 时**不要再记 0**（那等于告诉 UmaAi「没激活」，用户 2026-12-13 反馈过）：
+            # 沿用上一回合该色的数（>0 才用），否则按「至少还剩 1 次」记 1。
+            prev = int((state_prev.get("uaf_buffNum") or [0, 0, 0])[idx] or 0)
+            fallback = prev if prev > 0 else 1
+            buff_num[idx] = fallback
+            print(f"[warn] {uaf.COLOR_CN[color]}行有激化胶囊但「還剩N次」读不出"
+                  f"（字形分 {buffs[color].get('score')}）→ 记 {fallback}（上次 {prev or '无'}）")
 
     # ---- 技能 Pt（右侧「技能Pt」框）每回合都会涨，面板的预测分要用它 -------------
     skill_pt: int | None = None

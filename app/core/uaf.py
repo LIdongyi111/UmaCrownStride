@@ -659,18 +659,37 @@ def read_buffs(shot: str | Path) -> dict:
                     best = (sc, bank["labels"][k])
         num = int(best[1]) if best[1] is not None and best[0] >= 0.60 else None
         if num is None:
-            # 兜底：**字形库读不出就用 Windows OCR**（2026-12-13 实测「還剩1次」，那个「1」只有
+            # 兜底 1：**字形库读不出就用 Windows OCR**（2026-12-13 实测「還剩1次」，那个「1」只有
             # 5px 宽，字形库的 8~22px 宽度门槛直接把它滤掉了，最后拿「次」的偏旁当数字 → 0.58 不及格）；
-            # 整颗胶囊丢给 OCR（scale=3）反而读得出 [1]。抄的是 read_uaf_wins.read_count 的「字形优先、OCR 兜底」。
+            # 整颗胶囊丢给 OCR（scale=3）反而读得出 [1]。
             try:
                 from app.core.ocr import numbers_in
 
-                for _scale in (3, 4, 5):
+                for _scale in (3, 4, 5, 6):
                     got = numbers_in(shot, (20 + x, y, 20 + x + w, y + h), scale=_scale)
                     if len(got) == 1 and 0 <= got[0] <= 9:
                         num = int(got[0])
                         break
             except Exception:  # noqa: BLE001 —— 兜底失败就保持 None，上层会 warn
+                pass
+        if num is None:
+            # 兜底 2：**只裁中间那块数字**（跳过「還剩」「次」两个字），放宽到字形 + OCR 双路。
+            # 药丸宽 76px：「還剩」约 32px、数字约 14px、 「次」约 20px → 取 x+30..x+48。
+            try:
+                from app.core import glyphs as _g
+                from app.core.ocr import numbers_in
+
+                box = (20 + x + 28, y, 20 + x + 50, y + h)
+                got = _g.read_number(shot, box, mode="bright", min_area=8, min_h=8)
+                if got.get("ok") and 0 <= int(got["value"]) <= 9:
+                    num = int(got["value"])
+                else:
+                    for _scale in (6, 8):
+                        nums = numbers_in(shot, box, scale=_scale)
+                        if len(nums) == 1 and 0 <= nums[0] <= 9:
+                            num = int(nums[0])
+                            break
+            except Exception:  # noqa: BLE001
                 pass
         out[color] = {"active": True, "num": num, "score": round(best[0], 2),
                       "pill_y": y, "row_y": anchors[color]}
