@@ -386,10 +386,14 @@ def find_confirm(shot: str | Path) -> tuple[int, int] | None:
     best = None
     for i in range(1, n):
         x, y, w, h, area = [int(v) for v in stats[i]]
-        if 55 <= w <= 110 and h >= 60 and area >= 1500:
+        # h≥75（原来 60）：**实测 720p 下真「確定」缎带 h=82~90**，而旁边「連結」小缎带 h=61~64、
+        # 选中格发光边框 h≈61~63。用 60 做门槛时这些假阳性会以「面积更大」压过真缎带
+        # （2026-12-13 实测 place_selected.png：真缎带 cx=116 h=82 area=3006 被 cx=243 h=63 area=2740 顶掉）。
+        # w 上限放宽到 130：真缎带实测宽 72~112（第 2 格那帧 112，原来卡 110 会把真缎带也筛掉）。
+        if 55 <= w <= 130 and h >= 75 and area >= 1500:
             if best is None or area > best[0]:
                 best = (area, int(cents[i][0]), int(cents[i][1]) + y0)
-    return (best[1], best[2]) if best else None
+    return (best[1], best[2]) if best is not None else None
 
 
 def find_green_button(shot: str | Path) -> tuple[int, int] | None:
