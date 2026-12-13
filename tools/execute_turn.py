@@ -22,7 +22,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import consult, friend, glyphs, ocr, stats, uaf, vision
+from app.core import consult, consult_choice, friend, glyphs, ocr, stats, uaf, vision
 from app.core.adb import Adb, AdbConfig
 from app.core.umaai import UmaAi
 
@@ -35,6 +35,7 @@ REST_BTN = (110, 1030)     # 主界面左边「休息」
 OUTING_BTN = (320, 1090)   # 主界面下方「外出」
 SETTLE = 1.8
 CONFIRM_Y = 1200  # 「確定」角标在选中格正下方，x 跟着选中的格子走
+SAMPLES = 3       # 问 UmaAi 的次数（蒙特卡洛有抽样噪声，多问两次取平均）
 
 ACTION_TO_TILE = {"速": 0, "耐": 1, "力": 2, "根": 3, "智": 4}
 COLOR_KEY = {"蓝": "blue", "红": "red", "黄": "yellow"}
@@ -142,6 +143,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # 用当前状态问 UmaAi
     ai = UmaAi()
+    panels: list = []
     try:
         state["uaf_xiangtanRemain"] = consult.remaining()
         v = stats.vital(shot)
@@ -151,6 +153,16 @@ def main(argv: list[str] | None = None) -> int:
         # 内存里还是旧值 → UmaAi 一直看到 lianghua_outgoingStage=0 → 那行永远写「友人卡未点击」。
         friend.apply_to_dict(state)
         panel = ai.analyze(state)
+        panels.append(panel)
+        # 蒙特卡洛是**随机抽样**的：实测同一份状态连问两次，一次给「全蓝 163 vs 蓝->黄 157」、
+        # 另一次给「蓝->黄 170 vs 全蓝 151」。6 分的差距全在噪声里，单次不能当准。
+        # 所以商量还有剩、且有相谈表时，再多问两次，交给 consult_choice 平均后按 20 分门槛决策。
+        left = int(state.get("uaf_xiangtanRemain") or 0)
+        if panel.ok and panel.mc is not None and left > 0:
+            for _ in range(SAMPLES - 1):
+                more = ai.analyze(state)
+                if more.ok and more.rows:
+                    panels.append(more)
     finally:
         ai.stop()
 
@@ -159,8 +171,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     action = panel.mc.action
-    print(f"UmaAi 推荐：{action}" + (f"（相谈 {panel.mc.consult}）" if panel.mc.consult not in (None, "无") else "")
-          + f" · 评分 {panel.score}")
+    print(f"UmaAi 推荐：{action}（NN 相谈 {panel.nn.consult if panel.nn else '?'} / "
+          f"MC 相谈 {panel.mc.consult}）· 评分 {panel.score}")
+    decision = consult_choice.decide(
+        panels, action, left=int(state.get("uaf_xiangtanRemain") or 0))
+    if len(panels) > 1 or decision["scores"]:
+        print(f"相谈决策：{decision['consult']}（{decision['reason']}）")
+        print(f"  采样 {len(panels)} 次 · 平均分：{consult_choice.format_scores(decision['scores'])}")
+    pairs = consult_pairs(decision["consult"])
     if action == "外出":
         # 外出**不是**「点一下 → 绿色 OK」那种（那是休息的形态）。外出的真实流程是：
         # 主界面「外出」→ 选人面板（标题「外出」/友人名/「事件進度」五支箭头）→ 点友人那一行
@@ -216,9 +234,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # 先按面板的相谈建议改变设施颜色，再训练（面板已把相谈后的结果算好了）
     cn_to_cn = {v: k for k, v in COLOR_KEY.items()}
-    pairs = consult_pairs(panel.mc.consult)
     if pairs:
-        print(f"相谈建议 {panel.mc.consult} → 需要 {len(pairs)} 次商量：{pairs}")
+        print(f"相谈：{decision['consult']} → 需要 {len(pairs)} 次商量：{pairs}")
         adb.tap(*BACK_BTN, settle=1.6)  # 商量在主界面
         if not run_consult_pairs(pairs, cn_to_cn):
             return 3
