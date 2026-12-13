@@ -85,6 +85,26 @@ def run_consult_pairs(pairs: list[tuple[str, str]], cn_to_cn: dict[str, str]) ->
     return True
 
 
+def persist_readbacks(updates: dict, state_file: Path | None = None) -> None:
+    """把「只有内存里才有的读数」写回 state.json —— **只改这几个键**，别整份覆盖。
+
+    ⚠️ 2026-12-13 实测：`fiveStatus` / `vital` 一直只在内存里，`state.json` 里是几小时前的
+    460/266/328/400/347 与 vital=31（实际 75）。后果不只是"看着旧"：**`thisTurn.json` 是同一份
+    结构**，主循环退出后用户随手打开 UmaAi 窗口，它拿这份过期数据算出来的是
+    「MC=外出、评分 26669」（实测），而真实盘面该是「速、34489」。
+    所以每回合读到五维/体力就立刻落盘（照 `auto_loop.persist_next_turn` 的思路：先读盘、
+    只改自己这几个键再写回，避免把别人刚写进去的站位/等级覆盖掉）。
+    """
+    path = state_file or STATE
+    try:
+        latest = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001 —— 读不到就只 warn，不挡住本回合
+        print(f"[warn] 回写五维/体力失败（读不到 state.json：{exc}）")
+        return
+    latest.update(updates)
+    path.write_text(json.dumps(latest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--turn", type=int, help="覆盖回合数（0 基）")
@@ -125,6 +145,10 @@ def main(argv: list[str] | None = None) -> int:
     vit = stats.vital(shot)
     if vit.get("ok"):
         state["vital"] = round(vit["value"])
+    # 五维/体力/激化**立刻落盘**：这几个只有内存里有（UmaAi 的 thisTurn.json 是同一份结构，
+    # 主循环退出后用户打开 UmaAi 窗口会按这份算，过期值会给出「MC=外出」这种荒谬建议）。
+    persist_readbacks({k: state[k] for k in
+                       ("fiveStatus", "vital", "uaf_buffActivated", "uaf_buffNum") if k in state})
     print(f"[glyph] 存了「剩餘」样本：{saved.name}")
     # 闸门放宽：训练界面的多证据投票会抽风（banner+stats 有了但 tiles/tile_row 掉了 → count=2），
     # 而「確定」缎带**只在训练界面出现**，是最硬的标志。两者有一个成立就认。

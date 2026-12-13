@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import events, fan_goal, friend, stats, uaf, vision
+from app.core import consult_choice, events, fan_goal, friend, stats, uaf, vision
 from app.core.adb import Adb, AdbConfig
 
 ROOT = Path(r"F:\UmaAuto")
@@ -75,6 +75,33 @@ _RE_TAPED = re.compile(r"当前选中的是别的格（缎带在 x=(\d+)）")
 _RE_LV_TOT = re.compile(r"uaf_trainingLevel = 蓝Lv(\d+) / 红Lv(\d+) / 黄Lv(\d+)")
 
 
+def tie_note(avg_text: str) -> str:
+    """两种**单次**商量方案贴脸时给一行提示（用户 2026-12-13 定的：保持现状 + 标出来）。
+
+    实测（同一份 state 反复问）：蓝->黄 与 黄->蓝 的分数在 90~155 之间跳，两种方向都会赢
+    （新进程 3 次里 2:1、同进程 3 次全是另一边）。差 <20 分时「选谁」纯属抽样噪声，
+    所以摘要里必须写出来，免得看日志的人以为方向读反了。
+    """
+    scores: dict[str, float] = {}
+    for tok in (avg_text or "").split():
+        if ":" in tok:
+            k, v = tok.split(":", 1)
+            try:
+                scores[k] = float(v)
+            except ValueError:
+                continue
+    singles = {k: v for k, v in scores.items()
+               if k in consult_choice.SINGLE or k == consult_choice.NONE}
+    if len(singles) < 2:
+        return ""
+    top = sorted(singles.items(), key=lambda kv: kv[1], reverse=True)[:2]
+    gap = top[0][1] - top[1][1]
+    if gap >= consult_choice.MARGIN:
+        return ""
+    return (f"  ⚠️ 贴脸：{top[0][0]} {top[0][1]:.0f} vs {top[1][0]} {top[1][1]:.0f}"
+            f"（差 {gap:.0f} < {consult_choice.MARGIN}）→ 方向由抽样噪声决定，不是读反")
+
+
 def build_digest(turn: int, date: str, readout: dict, place_text: str, exec_text: str,
                  event_note: str, counts: str, vital: float | None) -> str:
     """把这一回合「读到了什么 + 干了什么」压成一段给人看（同时追加到 runtime/turns.md）。"""
@@ -113,6 +140,10 @@ def build_digest(turn: int, date: str, readout: dict, place_text: str, exec_text
     if m := _RE_PICK.search(exec_text):
         avg = _RE_AVG.search(exec_text)
         rows.append(f"  相谈决策：{m.group(1)}" + (f"   采样均分 {avg.group(1).strip()}" if avg else ""))
+        if avg and m.group(1) != consult_choice.NONE:
+            note = tie_note(avg.group(1))
+            if note:
+                rows.append(note)
     if m := _RE_CONSULT_DONE.search(exec_text):
         rows.append(f"  商量：账本 {m.group(1)} → {m.group(2)}")
     if m := _RE_GAIN.search(exec_text):
@@ -139,6 +170,10 @@ def persist_next_turn(turn: int, fallback: dict, state_file: Path | None = None)
     每回合刚写进去的站位/颜色/15 级等级/激化/技能Pt 整份覆盖掉——实测把刚读到的
     skillPt 875 写回成 847、五维写回几小时前的值，害得后续按 state 读数的工具全拿错数。
     execute_turn 本身不写 state（它只写 gains.json），所以这里必须先读盘、只改 turn。
+
+    另外顺手把同一份内容同步给 UmaAi 的 `thisTurn.json`（2026-12-13 用户反馈后加）：
+    主循环退出后用户打开 UmaAi 窗口看的就是这个文件——不同步的话它还算在**上一回合**，
+    而五维/体力是 execute_turn 刚落盘的新值，两边对不上，用户会看到「回合数差一格」。
     """
     path = state_file or STATE
     try:
@@ -148,6 +183,12 @@ def persist_next_turn(turn: int, fallback: dict, state_file: Path | None = None)
         latest = dict(fallback)
     latest["turn"] = turn
     path.write_text(json.dumps(latest, ensure_ascii=False, indent=2), encoding="utf-8")
+    try:
+        from app.core.umaai import write_state
+
+        write_state(latest)
+    except Exception as exc:  # noqa: BLE001 —— 同步不过去不影响本回合
+        print(f"[warn] 同步 thisTurn.json 失败：{exc}")
     return latest
 
 
