@@ -342,19 +342,12 @@ def _main(argv: list[str], rec: dict) -> int:
         rec["executed"] = "rest_failed"
         return 3
     if action == "比赛":
-        # 2026-12-14 接上：UmaAi 推荐比赛时**真的去跑**（以前直接 return 3 停手）。
-        # 走 do_race 全流程（競賽 → 參賽 → 參賽 → 觀看結果 → TAP → 獎勵頁 → 目標達成）。
-        # ⚠️ 现在只是「跑列表里默认选中的那场」；G1 优先 / 跳过 OP / 资质≥C 的筛选还没做。
-        print("推荐「比赛」→ 走 do_race 流程（跑列表里当前选中的那场）")
-        adb.tap(*BACK_BTN, settle=1.6)   # 先回主界面（競賽按钮在主界面）
-        rc = subprocess.run([sys.executable, "tools/do_race.py", "--go"],
-                            cwd=str(ROOT), check=False).returncode
-        if rc != 0:
-            print(f"[stop] 比赛流程没走通（rc={rc}），停手")
-            rec["executed"] = "race_failed"
-            return 3
-        rec["executed"] = "race"
-        return 0
+        # ⚠️ 2026-12-14：**先不要盲跑**。实测「競賽一覧」里默认选中/第一场常常是 **OP 公開賽**
+        # （新手級10月後半的「萩錦標賽」就是），而用户明确要求「不跑 OP、优先 G1、资质<C 不跑」。
+        # 场次筛选（等级 GI/GII/GIII/OP + 场地/距离适性）还没实现，所以这里只停手、把现场留给用户看。
+        print("推荐「比赛」→ 但场次筛选（G1 优先 / 跳过 OP / 资质≥C）还没实现，先停手")
+        rec["executed"] = "race_not_selected"
+        return 3
     if action not in ACTION_TO_TILE:
         print(f"推荐是「{action}」，暂不支持（外出走 do_outing、比赛走 do_race）→ 停手")
         return 3
