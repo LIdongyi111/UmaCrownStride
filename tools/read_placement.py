@@ -14,9 +14,7 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 
-import cv2
 import json
 import time
 import sys
@@ -71,62 +69,100 @@ def deck_chara_type() -> dict[str, str]:
     return out
 
 
-def lane_hash(shot_path: Path) -> str:
-    """右栏人头区的 md5（720×1280 基准：x 560~720、y 125~850）。
+def ribbon_tile(shot_path: Path) -> int | None:
+    """这张图里「確定」缎带落在第几格（0 基）；没认出来给 None。
 
-    用来判断「切格之后画面到底有没有换」。缎带位置只能证明**选中**了哪一格，
-    证明不了**人头栏刷新了**——实测出现过五格采到同一帧。
+    缎带是「当前选中哪格」的硬证据（模板法常常认不出）。
     """
-    img = cv2.imread(str(shot_path))
-    if img is None:
-        return ""
-    h, w = img.shape[:2]
-    x1, y1, x2, y2 = int(w * 560 / 720), int(h * 125 / 1280), int(w * 720 / 720), int(h * 850 / 1280)
-    roi = np.ascontiguousarray(img[y1:y2, x1:x2])
-    return hashlib.md5(roi.tobytes()).hexdigest()
+    rib = uaf.find_confirm(shot_path)
+    if rib is None:
+        return None
+    idx = min(range(5), key=lambda k: abs(uaf.TILE_CENTERS[k] - rib[0]))
+    return idx if abs(uaf.TILE_CENTERS[idx] - rib[0]) <= 45 else None
 
 
-def read_heads_until_changed(adb, shot_path: Path, prev_ids, candidates: list[str],
-                             types: dict[str, str], tries: int = 10) -> tuple[list[dict], bool]:
-    """点完格子后，等右栏真的换成这一格的人再读。
+def select_tile(adb, i: int, path: Path) -> bool:
+    """点第 i 格，并把**缎带确实停在第 i 格**的那一帧存到 path。
 
-    实测坑（2026-12-12 晚）：点格子后缎带 0.3s 就移过去了，但**右栏头像要 4~5 秒才刷新**；
-    我们原来 1.8s 就截、还连拍三帧「确认稳定」——三帧都是**上一格的旧人**，于是五格读出同一对
-    （理事长 + 大鸣），还被判成「稳定」。所以现在改成：轮询到「身份集合和上一格不同」才采信。
-    注意不能用画面哈希判变化：右栏有闪光动画，每帧哈希都在变（实测同一格 5 帧 5 个哈希）。
+    安全性前提：只有确认「当前选中的是别的格」才允许再点；如果压根认不出缎带，
+    绝不能重按（那一格可能已经是选中状态，再点一下 = 直接开始训练、白烧一个回合）。
+    """
+    x = (uaf.TILE_X[i][0] + uaf.TILE_X[i][1]) // 2
+    for attempt in range(3):
+        adb.tap(x, TILE_TAP_Y, settle=SETTLE)
+        adb.screenshot(path)
+        got = ribbon_tile(path)
+        if got == i:
+            return True
+        if got is None:
+            # 不重按，先多看两帧：切格有动画，偶尔刚点完那一帧还没画出「確定」缎带
+            # （实测 1.8s 后仍然抓空一次，隔 1.2s 再看就有了）
+            for _ in range(2):
+                time.sleep(1.2)
+                adb.screenshot(path)
+                got = ribbon_tile(path)
+                if got is not None:
+                    break
+            if got == i:
+                return True
+            if got is None:
+                print(f"[stop] 点第 {i + 1} 格后连「確定」缎带都找不到，"
+                      f"不敢再点（再点可能直接开练），停手")
+                return False
+        print(f"[warn] 点第 {i + 1} 格后选中的是第 {got + 1} 格，重试（{attempt + 1}/3）")
+    print(f"[stop] 第 {i + 1} 格连点 3 次都选不中，停手不猜")
+    return False
+
+
+def read_heads_in_tile(adb, i: int, path: Path, candidates: list[str], types: dict[str, str],
+                       prev_ids, tries: int = 8) -> tuple[list[dict], str]:
+    """在**已确认选中第 i 格**的画面上读人头，返回 (rows, status)。
+
+    status 三态：
+      "ok"   读到的是这一格、且和上一格人头不同（正常）
+      "same" 等了几轮仍和上一格完全一样（可能真是同一批人，也可能是右栏没刷新）
+      "lost" 采集中途「確定」缎带离开了这一格（画面被改动，比如用户在旁边操作）→ 调用方必须停手
+      "unstable" 隔帧重读几次，人头一直在变（换格动画/掉帧）→ 调用方不能写 state
+
+    实测坑（2026-12-13）：切格后缎带 0.3s 就移过去了，右栏头像却要一会儿才刷新；
+    旧实现为了等刷新会**无脑重拍并覆盖同一张图**——而重拍时屏幕早就停在最后点过的那格，
+    于是五格全读成同一批人（13:26 那轮 tile0/2/3/4 的缎带全在 x≈614 就是物证，白等 7s/格）。
+    现在的规则反过来：**每次重拍都必须先确认缎带仍停在第 i 格**，确认不了就立刻停手，
+    绝不拿别的格的画面当这一格的人头。注意不能用画面哈希判变化：右栏闪光动画每帧哈希都在变。
     """
     rows: list[dict] = []
     for k in range(tries):
-        adb.screenshot(shot_path)
-        rows = heads_geometry.read_heads(shot_path, candidates=candidates, types=types)
+        if k:
+            time.sleep(0.7)
+            adb.screenshot(path)
+            if ribbon_tile(path) != i:
+                print(f"[stop] 读第 {i + 1} 格时「確定」缎带已经不在这一格，"
+                      f"这一帧不是这格的人头，不采信")
+                return rows, "lost"
+        rows = heads_geometry.read_heads(path, candidates=candidates, types=types)
         ids = tuple(sorted(str(r["chara_id"]) for r in rows if r.get("ok")))
-        if prev_ids is None or (k >= 1 and ids != prev_ids):
-            return rows, True
-        time.sleep(0.7)
-    return rows, False
+        if prev_ids is None or ids != prev_ids:
+            break
+    else:
+        return rows, "same"
 
-
-def read_heads_stable(adb, shot_path: Path, candidates: list[str],
-                      types: dict[str, str]) -> tuple[list[dict], bool]:
-    """连拍几帧读人头，**两帧结果一致才采信**；返回 (rows, 是否稳定)。
-
-    实测坑一（2026-12-12）：切到某格后第一帧头像还没画全（智格只画出黄金巨匠一个，
-    实际那一格站着两个人）→ 人头数少一个，personDistribution 就错了。
-    实测坑二（同一天更糟）：换格动画期间连拍，人头数在 0/1/2/4 之间跳，硬读出来的结果是垃圾
-    （五格全被判成「理事长」）。所以现在**不稳定就明确告诉调用方**，别再硬写 state。
-    """
-    rows = heads_geometry.read_heads(shot_path, candidates=candidates, types=types)
+    # 采信之后还要**验稳定**：隔 0.6s 再取一帧，身份集合必须一致才认。
+    # 实测坑（2026-12-12）：换格/掉帧期间连拍，人头数会在 0/1/2/4 之间跳，硬读出来的结果是垃圾
+    # （五格全被判成「理事长」）；另有一帧头像还没画全就少一个头。最多看 3 帧，
+    # 连续两帧一致就认；三帧都对不上 → "unstable"，上层**不写 state** 直接停手。
     for _ in range(3):
         time.sleep(0.6)
-        adb.screenshot(shot_path)
-        again = heads_geometry.read_heads(shot_path, candidates=candidates, types=types)
-        key = [(r["y"], r["chara_id"]) for r in rows]
-        key2 = [(r["y"], r["chara_id"]) for r in again]
-        if key2 == key:
-            return again, True
-        print(f"    （人头两帧不一致：{len(rows)} 个 → {len(again)} 个，再看一帧）")
-        rows = again
-    return rows, False
+        adb.screenshot(path)
+        if ribbon_tile(path) != i:
+            print(f"[stop] 验第 {i + 1} 格稳定性时「確定」缎带离开了这一格，画面被改动")
+            return rows, "lost"
+        again = heads_geometry.read_heads(path, candidates=candidates, types=types)
+        ids_again = tuple(sorted(str(r["chara_id"]) for r in again if r.get("ok")))
+        if ids_again == ids:
+            return again, "ok"
+        print(f"    （第 {i + 1} 格隔帧人头不一致：{ids} → {ids_again}，再看一帧）")
+        rows, ids = again, ids_again
+    return rows, "unstable"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -166,94 +202,66 @@ def main(argv: list[str] | None = None) -> int:
             selected = idx
     if selected is None:
         selected = uaf.selected_tile(entry)
-    print(f"入口选中第 {selected + 1 if selected is not None else '?'} 格")
-
-    shots: dict[int, Path] = {selected: entry} if selected is not None else {}
-
-    def which_tile(shot_path: Path) -> int | None:
-        """这张图里「確定」缎带落在第几格（0 基）；没认出来给 None。"""
-        rib = uaf.find_confirm(shot_path)
-        if rib is None:
-            return None
-        idx = min(range(5), key=lambda k: abs(uaf.TILE_CENTERS[k] - rib[0]))
-        return idx if abs(uaf.TILE_CENTERS[idx] - rib[0]) <= 45 else None
-
-    for i in [i for i in range(5) if i != selected]:
-        x = (uaf.TILE_X[i][0] + uaf.TILE_X[i][1]) // 2
-        shots[i] = IMG / f"tile{i}.png"
-        # 点完必须**核对选中的是不是第 i 格**：实测有一次点「力」却选到了「智」，
-        # 于是两格读到同一组人头（同一张卡出现在两个训练上，UmaAi 直接算错）。
-        # 重试是安全的**只因为**我们确认了「选中的是别的格」——如果压根没认出缎带，
-        # 就绝不能重点（那一格可能已经是选中状态，再点一下 = 直接开始训练、白烧回合）。
-        for attempt in range(3):
-            adb.tap(x, TILE_TAP_Y, settle=SETTLE)
-            adb.screenshot(shots[i])
-            got = which_tile(shots[i])
-            if got == i:
-                break
-            if got is None:
-                # **不重按**，但可以多看两帧：切格有动画，偶尔刚点完那一帧还没画出「確定」缎带
-                # （实测 1.8s 后仍然抓空一次，隔 1.2s 再看就有了）
-                for _ in range(2):
-                    time.sleep(1.2)
-                    adb.screenshot(shots[i])
-                    got = which_tile(shots[i])
-                    if got is not None:
-                        break
-                if got == i:
-                    break
-            if got is None:
-                print(f"[stop] 点第 {i + 1} 格后连「確定」缎带都找不到，"
-                      f"不敢再点（再点可能直接开练），停手")
-                return 1
-            print(f"[warn] 点第 {i + 1} 格后选中的是第 {got + 1} 格，重试（{attempt + 1}/3）")
-        else:
-            print(f"[stop] 第 {i + 1} 格连点 3 次都选不中，停手不猜")
-            return 1
-    # ⚠️ 千万别点回原来那格：**点已经选中的格子 = 直接开始训练**（会消耗回合）。
-    # 之前就是「遍历完点回去」，结果一采集完就把回合用掉了、界面也切走了。
-    # 现在采完就停在最后被选中的那格，由 execute_turn 按「確定」缎带位置自己判断该点谁。
-    print(f"采完停在最后选中的那格（原来入口是第 {selected + 1 if selected is not None else '?'} 格）")
+    if selected is None:
+        # 「確定」缎带认不出、兜底也判不出 → 不知道哪格已经选中。
+        # 这时候点任何一格都可能点中已选中那格 = 直接开始训练、白烧一个回合，所以一格都不点。
+        print("[stop] 认不出「確定」缎带落在哪一格，不敢点任何格（点已选中的格会直接开练），停手")
+        return 1
+    print(f"入口选中第 {selected + 1} 格")
 
     chara2person = deck_chara_map()
     chara2type = deck_chara_type()
     entry_colors = uaf.read_tile_colors(entry, selected)  # 兜底：入口截图按徽章/底色读一遍
+    candidates = [str(c) for c in chara2person]
     colors: list[str | None] = [None] * 5
     per_tile: list[list[dict]] = [[] for _ in range(5)]
-    unstable: list[int] = []
+    shots: dict[int, Path] = {}
     prev_ids = None              # 上一格读到的身份集合（用来判断右栏有没有刷新）
     same_as_prev: list[int] = [] # 等了几秒右栏仍和上一格一样
     friendship: dict[int, int] = {}
     hints: set[int] = set()
     unknown: list[str] = []
 
-    for i in range(5):
-        shot = shots.get(i)
-        if shot is None:
-            continue
-        color = uaf.read_selected_color(shot)  # 这格刚被点中，上方横幅底色就是它当前的颜色
-        if color is None:
-            color = uaf.read_tile_colors(shot, i)[i]
-        if color is None:
-            color = entry_colors[i]
-        colors[i] = color
+    # **「点格 → 核对缎带 → 立刻读人头」必须是同一个循环**（2026-12-13 修）：
+    # 旧实现先循环点完 5 格、再回头读文件，而读的时候屏幕早就停在最后点过的那格，
+    # 「为了等右栏刷新」的重拍会把每格的文件都覆盖成同一帧 → 五格读到同一批人
+    # （物证：13:26 那轮 tile0/2/3/4 的缎带全在 x≈613~614，等于五格都采的第 5 格）。
+    # 顺序：入口已选中那格**不点**（点它 = 直接开练），直接读入口截图；其余 4 格依次点→核对→读。
+    order = [selected] + [i for i in range(5) if i != selected]
+    for i in order:
+        shot = entry if i == selected else IMG / f"tile{i}.png"
+        if i != selected and not select_tile(adb, i, shot):
+            return 1
+        shots[i] = shot
         # 几何优先：固定 5 槽位（242 + 115*slot）→ 每个槽位用「圆 ∪ 下半弧白环+羁绊条圆帽」确认，
         # 再认身份。**只在卡组这 8 个人里认**（6 张卡 + 记者/理事长），这是 MaaUma
         # `LarcSupportReader` 的 identity_matcher 设计（caller 提供已验证的卡组）。
         # 2026-12-11 夜：闪彩（羁绊第 4 格起）会把白环顶掉、把条子变金色，老的两道门
         # （白环≥0.55 且青色条≥0.30）会把整个头丢掉——速格「神鹰(MAX)+大鸣大放」只认出大鸣。
-        rows_i, changed_i = read_heads_until_changed(
-            adb, shot, prev_ids, [str(c) for c in chara2person], chara2type)
+        rows_i, status_i = read_heads_in_tile(adb, i, shot, candidates, chara2type, prev_ids)
         per_tile[i] = rows_i
         prev_ids = tuple(sorted(str(r["chara_id"]) for r in rows_i if r.get("ok")))
-        if not changed_i:
+        if status_i == "lost":
+            print(f"[stop] 采第 {i + 1} 格途中画面被改动（缎带离开这一格），这轮站位不可信，不写 state")
+            return 1
+        if status_i == "unstable":
+            print(f"[stop] 第 {i + 1} 格隔帧读了几次人头都不一致（换格动画/掉帧）→ "
+                  f"这轮站位不可信，不写 state")
+            return 1
+        if status_i == "same":
             print(f"    [warn] 第 {i + 1} 格等了几秒，右栏人头和上一格完全一样（可能真的是同一批人）")
             same_as_prev.append(i + 1)
-        # **硬校验：切格后右栏内容必须真的变了**。
-        # 实测坑：五格扫完，runtime/img 里 tile0/tile2/tile3/place_selected 的右栏 ROI
-        # md5 完全一样 —— 那次「五格全同一个人」有一半原因是压根采的同一帧
-        # （缎带位置变了但人头栏没刷新，老的「看缎带」校验照样放行）。
-
+        # 颜色必须在**这一格自己的那一帧**上读：上方横幅底色 = 该训练当前的颜色
+        # （比按格子坐标取样稳，因为换选中格时整排格子会挪位置）。
+        color = uaf.read_selected_color(shot)
+        if color is None:
+            color = uaf.read_tile_colors(shot, i)[i]
+        if color is None:
+            color = entry_colors[i]
+        colors[i] = color
+    # ⚠️ 采完就停在最后被选中的那格，**绝不点回原来那格**：
+    # 点已经选中的格子 = 直接开始训练（会消耗回合）。由 execute_turn 按缎带位置自己判断该点谁。
+    print(f"采完停在最后选中的那格（原来入口是第 {selected + 1} 格）")
 
     # **同一个人在整屏只可能站一个训练格**：5 格扫完再统一去重，重复的只留分高的那格。
     # （单格内「两个头不可能是同一张卡」已经在 heads_geometry.read_heads 里做掉了，这里管跨格。）
@@ -321,11 +329,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"→ 羁绊 = { {p: f for p, f in sorted(friendship.items())} }")
     print(f"→ 有 hint(感叹号) 的人 = {sorted(hints)}")
 
-    # 连拍几帧人头都不一致 = 换格动画/掉帧期间读的，**这轮站位不可信** → 不写 state 直接停手。
+    # 连拍几帧人头不一致 = 换格动画/掉帧期间读的，**这轮站位不可信** → 不写 state 直接停手。
     # （踩过：五格全被判成「理事长」，UmaAi 拿到错的 personDistribution。）
-    if unstable:
-        print(f"[stop] 第 {unstable} 格的人头连拍几帧都不一致 → 这轮站位不可信，不写 state")
-        return 1
+    # 这条校验现在由 read_heads_in_tile 的 "unstable" 在采集当时就拦住（见上），这里不再重复。
 
     # ---- 15 个训练等级（UAF 专属，每回合都会涨）--------------------------------
     # 一局里三色设施 Lv 每回合都在变，UmaAi 拿它算「相谈怎么改」「训练收益」，
