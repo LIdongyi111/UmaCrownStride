@@ -230,14 +230,20 @@ def find_consult_badge(shot: str | Path, region: tuple[int, int, int, int] | Non
     if not cands:
         return {"rect": None, "glyph": None}
     x, y, w, h, _ = max(cands, key=lambda t: t[4])
-    patch = im[y : y + h, x : x + w].astype(np.uint8)
+    # **裁切要留边**：只裁粉圆 bbox 时，白字（笔画 5~6px 且是反锯齿的）可能被切掉一部分，
+    # 或被 2x2 开运算打断成半截（2026-12-14 实测 t001 的「3」只剩 7x13、分到 0.519）。
+    # 改成向外扩 8px、不做开运算，按离圆心距离挑分量。
+    pad = 8
+    patch = im[max(0, y - pad): y + h + pad, max(0, x - pad): x + w + pad].astype(np.uint8)
     white = ((patch[:, :, 0] > 200) & (patch[:, :, 1] > 200) & (patch[:, :, 2] > 200)).astype(np.uint8)
-    white = cv2.morphologyEx(white, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
     nn, ll, ss, cc = cv2.connectedComponentsWithStats(white, 8)
+    cx0, cy0 = min(pad, x), min(pad, y)
+    cx0 += w / 2
+    cy0 += h / 2
     best = None
     for i in range(1, nn):
         cx, cy = cc[i]
-        if ss[i][4] >= 25 and ((cx - w / 2) ** 2 + (cy - h / 2) ** 2) ** 0.5 < 10:
+        if ss[i][4] >= 25 and ((cx - cx0) ** 2 + (cy - cy0) ** 2) ** 0.5 < 14:
             if best is None or ss[i][4] > best[0]:
                 best = (ss[i][4], i, ss[i])
     glyph = None
@@ -454,6 +460,29 @@ def find_confirm(shot: str | Path) -> tuple[int, int] | None:
         if 55 <= w <= 130 and h >= 75 and area >= 1500:
             if best is None or area > best[0]:
                 best = (area, int(cents[i][0]), int(cents[i][1]) + y0)
+        elif w > 130 and h >= 75 and area >= 1500:
+            # 选中格的金色发光会和缎带连成一大块（实测 214x90，w 超过 130 上限）。
+            # 发光只出现在**格子那一层**，缎带在格子下方 → 取这块的**下半带**（y 55%~100%）里
+            # 黄色像素的最长连续段，它的中点就是缎带中心（实测 tile1→104、tile4→486，误差 ≤3px）。
+            yy0 = y + int(h * 0.55)
+            band = mask[yy0: y + h, x: x + w]
+            cols = band.sum(axis=0)
+            xs = [j for j, v in enumerate(cols) if v > 0]
+            if xs:
+                runs = []
+                start = prev = xs[0]
+                for j in xs[1:]:
+                    if j - prev <= 3:
+                        prev = j
+                    else:
+                        runs.append((start, prev))
+                        start = prev = j
+                runs.append((start, prev))
+                runs.sort(key=lambda r: r[1] - r[0])
+                s0, s1 = runs[-1]
+                cx = x + (s0 + s1) // 2
+                if best is None or area > best[0]:
+                    best = (area, cx, y + h // 2 + y0)
     if best is None:
         # **兜底：模板匹配**（2026-12-14 实测）。选中格的**金色发光边框**会和黄缎带连成一块
         # （2114x90 area 6174，w 超过 130 上限）→ 色块法直接失败、read_placement 只好停手。

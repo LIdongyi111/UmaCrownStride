@@ -30,11 +30,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import racing, stats, uaf, vision
+from app.core import aptitude, events, racing, racelist, races, stats, uaf, vision
 from app.core.adb import Adb, AdbConfig
 
 ROOT = Path(r"F:\UmaAuto")
 IMG = ROOT / "runtime" / "img"
+sys.path.insert(0, str(ROOT / "tools"))
+from read_uaf_wins import date_text  # noqa: E402
 # 主界面「競賽」按钮有**两种位置**（2026-12-14 实测）：
 #   · 比赛日主界面（右下变成「競賽+上場」的大按钮）→ (485, 1095)
 #   · 平常主界面（第二行第四个圆按钮，粉色）→ (600, 1100)
@@ -86,10 +88,19 @@ def wait_green(adb: Adb, name: str, tries: int = 6, gap: float = 1.5) -> tuple[P
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--go", action="store_true", help="真的点（否则只打印计划）")
+    ap.add_argument("--pick", action="store_true",
+                    help="按赛程表+资质挑一场（跳过 OP、场地/距离都要≥C）；挑不到就返回 2")
     args = ap.parse_args(argv)
 
     adb = Adb(AdbConfig())
+    # 比赛日的「競賽」按钮有呼吸光效：抓早一帧时 home_race_btn 只匹配到 0.73（<0.85）→ 误判「不在主界面」。
+    # 所以重试几帧再判（2026-12-14 回合 41 踩到）。
     home = shot(adb, "race_1_home.png")
+    for _ in range(4):
+        if uaf.at_home(home):
+            break
+        time.sleep(1.2)
+        home = shot(adb, "race_1_home.png")
     before = stats.remaining_turns(home)
     if not uaf.at_home(home):
         print(f"[stop] 现在不在主界面（home={uaf.at_home(home)}），不点")
@@ -108,6 +119,35 @@ def main(argv: list[str] | None = None) -> int:
     if btn is None:
         print("[stop] 没认出「參賽」按钮（可能不在赛事列表页）")
         return 1
+
+    # 2.5) --pick：先按「赛程表 + 资质」挑一张卡（用户规则：除了 OP 都跑、场地/距离都要 ≥C）
+    if args.pick:
+        import json
+
+        from app.core import races as _races
+
+        info = racelist.read(page)
+        print(f"[pick] 读到 {len(info['cards'])} 张卡：")
+        for c in info["cards"]:
+            print(f"    {c['grade']:2s} {c['distance_m']}m {c['surface']} "
+                  f"(色相 {c['hue']}, 草地分 {c['surface_score']})")
+        d = _races.parse_date(date_text(page))
+        st = json.loads((ROOT / "runtime" / "state.json").read_text(encoding="utf-8"))
+        apt = st.get("aptitude") or None
+        cands = _races.for_date(**d) if d else []
+        ok_races = _races.pick(cands, apt)
+        print(f"[pick] 日期 {d} · 赛程表 {len(cands)} 场 · 资质合格 {len(ok_races)} 场：")
+        for r in ok_races:
+            print(f"    {_races.label(r)}")
+        elig = {r["distance_m"] for r in ok_races}
+        card = racelist.pick(info["cards"], elig)
+        if card is None:
+            print("[pick] 没有符合规则的场次（跳过 OP / 资质<C）→ 退出比赛列表，这回合去训练")
+            adb.tap(85, 1225, settle=2.0)
+            return 2
+        print(f"[pick] 选这张：{card['grade']} {card['distance_m']}m {card['surface']} → 点 {card['tap']}")
+        adb.tap(*card["tap"], settle=1.6)
+        page = shot(adb, "race_2b_selected.png")
 
     # 3) 參賽
     adb.tap(*btn, settle=SETTLE)
@@ -129,14 +169,24 @@ def main(argv: list[str] | None = None) -> int:
             break
         time.sleep(1.0)
     if not acts.get("ok"):
-        print(f"[stop] 没认出賽前詳情的两个按钮（{acts.get('reason')}），不瞎点")
-        return 1
-    if not acts["locked"]:
+        if args.pick:
+            # **自由出赛没有「賽前詳情」预览页**（实测 2026-12-14：确认参赛后直接进比赛）。
+            # 那就当作已经开跑，交给下面的「等比赛结束」循环。
+            print(f"[4] 没认出賽前詳情（{acts.get('reason')}）→ 判为自由出赛，直接等比赛跑完")
+            raced_live = True
+            page, btn3 = wait_green(adb, "race_5_play_confirm.png", tries=3)
+            if btn3 is not None:
+                print(f"    播放確認：点 {btn3}")
+                adb.tap(*btn3, settle=SETTLE)
+        else:
+            print(f"[stop] 没认出賽前詳情的两个按钮（{acts.get('reason')}），不瞎点")
+            return 1
+    if acts.get("ok") and not acts["locked"]:
         print(f"[4] 賽前詳情：觀看結果可点 → 点它跳过演出 {acts['view_result']}"
               f"（{acts['detail']}）")
         adb.tap(*acts["view_result"], settle=3.0)
         raced_live = False
-    else:
+    elif acts.get("ok"):
         print(f"[4] 賽前詳情：觀看結果锁着（灰）→ 点「前往競賽」{acts['go_to_race']}")
         adb.tap(*acts["go_to_race"], settle=3.0)
         page, btn3 = wait_green(adb, "race_5_play_confirm.png", tries=4)
@@ -157,6 +207,14 @@ def main(argv: list[str] | None = None) -> int:
         page = shot(adb, "race_6_running.png")
         if not (uaf.at_home(page) or uaf.training_screen_evidence(page)["is_training"]):
             left_home = True
+        # **赛后事件**（「競賽獲勝！」两选一）：它没有绿色按钮、也不是主界面 →
+        # 老的「TAP 版结果页」判断会一直点屏幕直到超时（2026-12-14 实测）。先认事件、点第一个选项。
+        ev = events.parse_event(page)
+        if ev.get("is_event") and ev.get("options"):
+            x, y = ev["options"][0]["center"]
+            print(f"    …赛后事件「{ev.get('title')}」→ 选第一个 @({x},{y})")
+            adb.tap(x, y, settle=2.2)
+            continue
         # 「可商量！」弹窗会盖在主界面上：它没有绿色按钮、at_home 也只有 0.84 → 老逻辑会一直点 TAP
         # 直到超时（2026-12-14 出道战实测）。这里显式认它、点關閉。
         if uaf.consultable_popup(page):
@@ -199,6 +257,12 @@ def main(argv: list[str] | None = None) -> int:
         if uaf.consultable_popup(page):
             print("    可商量弹窗 → 点關閉")
             adb.tap(360, 835, settle=2.0)
+            continue
+        ev2 = events.parse_event(page)
+        if ev2.get("is_event") and ev2.get("options"):
+            x, y = ev2["options"][0]["center"]
+            print(f"    赛后事件「{ev2.get('title')}」→ 选第一个")
+            adb.tap(x, y, settle=2.2)
             continue
         if uaf.festival_stage(page):
             print("[ok] 已到 U.A.F. 舞台页（大会由 do_uaf 接手）")

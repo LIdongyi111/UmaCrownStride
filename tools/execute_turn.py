@@ -199,10 +199,14 @@ def _main(argv: list[str], rec: dict) -> int:
     vit = stats.vital(shot)
     if vit.get("ok"):
         state["vital"] = round(vit["value"])
+    # 商量剩余次数以**账本**为准（read_placement 已把角标 adopt 进 consult.json）；
+    # state.json 里的 uaf_xiangtanRemain 可能是几回合前的旧值（2026-12-14 实测整局日志一直是 3）。
+    state["uaf_xiangtanRemain"] = consult.remaining()
     # 五维/体力/激化**立刻落盘**：这几个只有内存里有（UmaAi 的 thisTurn.json 是同一份结构，
     # 主循环退出后用户打开 UmaAi 窗口会按这份算，过期值会给出「MC=外出」这种荒谬建议）。
     persist_readbacks({k: state[k] for k in
-                       ("fiveStatus", "vital", "uaf_buffActivated", "uaf_buffNum") if k in state})
+                       ("fiveStatus", "vital", "uaf_buffActivated", "uaf_buffNum",
+                        "uaf_xiangtanRemain") if k in state})
     rec["five"] = state.get("fiveStatus")
     rec["vital"] = state.get("vital")
     rec["buffs"] = {"active": state.get("uaf_buffActivated"), "num": state.get("uaf_buffNum")}
@@ -341,13 +345,76 @@ def _main(argv: list[str], rec: dict) -> int:
         print(f"[fail] {name}后回合没变，可能没生效")
         rec["executed"] = "rest_failed"
         return 3
-    if action == "比赛":
-        # ⚠️ 2026-12-14：**先不要盲跑**。实测「競賽一覧」里默认选中/第一场常常是 **OP 公開賽**
-        # （新手級10月後半的「萩錦標賽」就是），而用户明确要求「不跑 OP、优先 G1、资质<C 不跑」。
-        # 场次筛选（等级 GI/GII/GIII/OP + 场地/距离适性）还没实现，所以这里只停手、把现场留给用户看。
-        print("推荐「比赛」→ 但场次筛选（G1 优先 / 跳过 OP / 资质≥C）还没实现，先停手")
-        rec["executed"] = "race_not_selected"
-        return 3
+    # ---- 比赛判定（用户 2026-12-14 规则）----
+    # * 目标赛日：主循环直接走 do_race（这里不用管）
+    # * 其余回合：UmaAi 的「比赛」权重 vs 推荐训练的权重，**差 <20 就去跑比赛**（补粉丝）
+    # * 跑的时候按规则挑场次：跳过 OP、场地和距离资质都要 ≥C（do_race --pick）
+    race_offer = (panel.action_scores or {}).get("比赛")
+    # ⚠️ 训练分要取「无」这一行的**最高分**（那才是 UmaAi 认为最好的训练，行里标 * 的那格），
+    # 不是推荐格自身的数值——那些是相对分，推荐格常常是 0/负数（2026-12-14 踩到：
+    # 用 action 自己的分（-59）去比比赛 87 → 差 -146 → 每回合都判「该跑比赛」）。
+    train_score = None
+    for row in panel.rows:
+        if row["consult"] == "无":
+            vals = [v for v in (row["stats"] or {}).values() if v is not None]
+            if vals:
+                train_score = max(vals)
+    want_race = action == "比赛"
+    if (not want_race and race_offer is not None and train_score is not None
+            and (train_score - race_offer) < 20):
+        want_race = True
+        print(f"比赛权重 {race_offer} vs 训练 {train_score}（差 {train_score - race_offer} < 20）→ 改去跑比赛")
+    rec["race_offer"] = race_offer
+    rec["train_score"] = train_score
+    if want_race:
+        print("→ 按规则挑一场（跳过 OP、场地/距离资质 ≥C）")
+        adb.tap(*BACK_BTN, settle=1.6)   # 先回主界面
+        rc = subprocess.run([sys.executable, "tools/do_race.py", "--pick", "--go"],
+                            cwd=str(ROOT), check=False, timeout=900).returncode
+        if rc == 0:
+            rec["executed"] = "race"
+            return 0
+        if rc != 2:
+            print(f"[stop] 比赛流程没走通（rc={rc}），停手")
+            rec["executed"] = "race_failed"
+            return 3
+        # rc == 2：今天没有符合规则的场次 → 回来做训练（取「无」行里分数最高的那一格）
+        print("  今天没有符合规则的场次 → 改回训练")
+        best_name, best_val = None, None
+        for row in panel.rows:
+            if row["consult"] != "无":
+                continue
+            for name, val in (row["stats"] or {}).items():
+                if val is not None and (best_val is None or val > best_val):
+                    best_name, best_val = name, val
+        if best_name not in ACTION_TO_TILE:
+            print(f"[stop] 没有可训练的格子（{best_name}），停手")
+            return 3
+        action = best_name
+        pairs = []
+        print(f"  改练「{action}」（无 行最高分 {best_val}）")
+        # 重新进训练界面
+        p_tmp = IMG / "exec_race_fallback.png"
+        adb.screenshot(p_tmp)
+        for _ in range(3):
+            if uaf.at_home(p_tmp):
+                break
+            adb.tap(*BACK_BTN, settle=1.6)
+            adb.screenshot(p_tmp)
+        adb.tap(360, 1002, settle=2.5)
+        ok_back = False
+        for _ in range(4):
+            adb.screenshot(p_tmp)
+            if (uaf.training_screen_evidence(p_tmp)["is_training"]
+                    or uaf.find_confirm(p_tmp) is not None):
+                ok_back = True
+                break
+            time.sleep(1.5)
+        if not ok_back:
+            print("[stop] 改训练时没回到训练界面，停手")
+            return 3
+        shot = p_tmp
+
     if action not in ACTION_TO_TILE:
         print(f"推荐是「{action}」，暂不支持（外出走 do_outing、比赛走 do_race）→ 停手")
         return 3

@@ -139,7 +139,9 @@ def read_heads_in_tile(adb, i: int, path: Path, candidates: list[str], types: di
                 return rows, "lost"
         rows = heads_geometry.read_heads(path, candidates=candidates, types=types)
         ids = tuple(sorted(str(r["chara_id"]) for r in rows if r.get("ok")))
-        if prev_ids is None or ids != prev_ids:
+        # 空集是合法读数（该格没有支援卡站着）——不能拿 () == () 当成「右栏没刷新」。
+        # 2026-12-14 实测 4 次 "same" 警告全是两个相邻空格（截图确认右栏确实是空的）。
+        if prev_ids is None or ids != prev_ids or not ids:
             break
     else:
         return rows, "same"
@@ -270,6 +272,13 @@ def main(argv: list[str] | None = None) -> int:
     # ⚠️ 采完就停在最后被选中的那格，**绝不点回原来那格**：
     # 点已经选中的格子 = 直接开始训练（会消耗回合）。由 execute_turn 按缎带位置自己判断该点谁。
     print(f"采完停在最后选中的那格（原来入口是第 {selected + 1} 格）")
+    # 入口格的截图一直存在 place_selected.png 里，`tile{selected}.png` 不会重写 →
+    # 日志归档时那一格的图还是上一回合/上一局的旧图（2026-12-14 实测 21 个回合命中）。
+    # 这里补一份，保证 `tileN.png` 五张都是当回合的。
+    try:
+        (IMG / f"tile{selected}.png").write_bytes(entry.read_bytes())
+    except OSError as exc:  # noqa: BLE001 —— 写不进只影响日志证据，不影响识别
+        print(f"[warn] 入口格截图补写失败：{exc}")
 
     # **同一个人在整屏只可能站一个训练格**：5 格扫完再统一去重，重复的只留分高的那格。
     # （单格内「两个头不可能是同一张卡」已经在 heads_geometry.read_heads 里做掉了，这里管跨格。）
@@ -371,8 +380,15 @@ def main(argv: list[str] | None = None) -> int:
     # 每半年刷新 3 次、不累积，是 UmaAi 算「相谈」的资源。**以角标为准**，
     # 别再靠「日期标签换半年」去猜——实测猜错过（屏幕 1 次，账本算成 3 次）。
     badge_shot = IMG / "place_back.png"
-    adb.screenshot(badge_shot)
-    badge = uaf.read_consult_times(badge_shot)
+    # 角标读不到时重拍几帧：刚关掉「类别」面板那 0.8s 里训练页还在淡入，粉圆角标可能还没画出来
+    # （2026-12-14 实测 12 个回合 rect=None，重读同一帧多半能读到）。
+    badge = {"ok": False, "value": None, "rect": None, "score": 0.0}
+    for _try in range(4):
+        adb.screenshot(badge_shot)
+        badge = uaf.read_consult_times(badge_shot)
+        if badge["ok"]:
+            break
+        time.sleep(0.6)
     if badge["ok"]:
         consult.adopt(badge["value"])
         print(f"→ uaf_xiangtanRemain = {badge['value']}（角标，字形分 {badge['score']}）")
@@ -431,6 +447,8 @@ def main(argv: list[str] | None = None) -> int:
         state["uaf_trainingLevel"] = levels_state
     state["uaf_buffActivated"] = buff_activated
     state["uaf_buffNum"] = buff_num
+    state["uaf_xiangtanRemain"] = consult.remaining() if badge["ok"] else int(
+        state.get("uaf_xiangtanRemain") or consult.remaining())
     if skill_pt is not None:
         state["skillPt"] = skill_pt
     padded = [row + [-1] * (5 - len(row)) for row in distribution]

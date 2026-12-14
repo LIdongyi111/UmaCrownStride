@@ -30,6 +30,19 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 _RE_TURN = re.compile(r"回合数：(\d+)/(\d+)(?:,\s*(.+))?")
 _RE_RACE = re.compile(r"距离下一场比赛还有\s*(\d+)\s*个回合")
+# 「休息:    0  外出: - 49  比赛: ----」——注意负号后面可能带空格
+_RE_ACTION = re.compile(r"休息:\s*(-?\s*\d+|-+)\s+外出:\s*(-?\s*\d+|-+)\s+比赛:\s*(-?\s*\d+|-+)")
+
+def _act_score(raw: str) -> int | None:
+    """「- 49」→ -49；「----」或空 → None。"""
+    t = (raw or "").replace(" ", "")
+    if not t or set(t) <= {"-"}:
+        return None
+    try:
+        return int(t)
+    except ValueError:
+        return None
+
 _RE_UAF = re.compile(r"距离下次UAF还有\s*(\d+)\s*回合")
 _RE_TOTAL = re.compile(r"总属性：(\d+)\s+pt：(\d+)")
 _RE_LV_TOTAL = re.compile(r"^Lv(\d+)\s")
@@ -79,6 +92,8 @@ class Panel:
     this_turn: float | None = None
     luck: int | None = None
     rows: list[dict] = field(default_factory=list)  # 相谈表每一行
+    # 「相谈: 无 … | 休息: 0 外出: -49 比赛: ----」那行里三个行动权重（None = 该行显示 ----）
+    action_scores: dict = field(default_factory=dict)
 
     @property
     def text(self) -> str:
@@ -147,6 +162,10 @@ def parse(lines: list[str]) -> Panel:
                 else:
                     stats[name] = int(val.replace(" ", ""))
             p.rows.append({"consult": m.group(1), "best": "*" in ln, "stats": stats})
+
+        if m := _RE_ACTION.search(ln):
+            for name, raw in zip(("休息", "外出", "比赛"), m.groups()):
+                p.action_scores[name] = _act_score(raw)
 
         # 评分那行一行里塞了三个数（本局 / 本回合 / 评分预测），必须独立匹配
         if m := _RE_SCORE.search(ln):

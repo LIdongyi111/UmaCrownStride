@@ -26,7 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import consult_choice, events, fan_goal, friend, stats, uaf, vision
+from app.core import consult_choice, events, fan_goal, friend, inherit, stats, uaf, vision
 from app.core.runlog import RunLog, git_rev
 from app.core.adb import Adb, AdbConfig
 
@@ -259,7 +259,20 @@ def clear_blockers(adb: Adb, py: str, probe: Path | None = None,
          比赛**消耗 1 回合**（这个由调用方处理回合数）。
     """
     p = probe or shot(adb, "loop_blocker.png")
-    for _ in range(6):
+    inherit_count = 0
+    for _ in range(10):
+        # **因子繼承过场**（經典級/資深級 4月前半）：抄 MaaUma —— 点 (360,1047) 推进，
+        # 不是点 SKIP（2026-12-14 实测：点 SKIP 只会在 on/off 之间来回拨，画面不动）。
+        if inherit.is_scene(p):
+            if inherit_count >= 6:
+                print("[stop] 因子繼承过场点了 6 次还没过，停手等用户")
+                return False, p, ""
+            inherit_count += 1
+            pt = inherit.advance_point()
+            print(f"[inherit] 因子繼承过场 → 点 {pt}（第 {inherit_count} 次）")
+            adb.tap(*pt, settle=2.2)
+            p = shot(adb, "loop_blocker.png")
+            continue
         if uaf.consultable_popup(p):
             print("[popup] 「可商量！」弹窗 → 点關閉(360,835)")
             adb.tap(360, 835, settle=2.0)
@@ -278,6 +291,15 @@ def clear_blockers(adb: Adb, py: str, probe: Path | None = None,
                 print(f"[warn] read_uaf_wins 没写成功（rc={rc2}），不影响继续跑")
             p = shot(adb, "loop_blocker.png")
             continue
+        # 比赛日主界面的「競賽」按钮带呼吸光效：某些帧 home_race_btn 只到 0.73 → race_day() 误判 False，
+        # 于是主循环去点「訓練」（比赛日没有训练按钮）→ 卡在 ensure_training（2026-12-14 回合 47 实测）。
+        # 这里在 at_home 成立时多截两帧再判一次。
+        if allow_race and uaf.at_home(p) and not uaf.race_day(p):
+            for _ in range(3):
+                time.sleep(1.2)
+                p = shot(adb, loop_blocker.png)
+                if uaf.race_day(p):
+                    break
         if allow_race and uaf.race_day(p):
             print("[race] 比赛日主界面 → tools/do_race.py --go（比赛消耗 1 回合）")
             rc = run([py, "tools/do_race.py", "--go"])

@@ -216,23 +216,35 @@ def main(argv: list[str] | None = None) -> int:
     history = list(state.get("uaf_winHistory") or [])
     if len(history) < 75:
         history = list(history) + [True] * (75 - len(history))
+    # **每个颜色每场大会的真实胜场数**（不是「全胜/没全胜」的布尔值）。
+    # 2026-12-14 用户指出：黄色第一场 4 胜（输 1 场）后，第二场累计 9 胜（= 4+5，第二场其实是全胜），
+    # 但老算法用「之前几场全胜 × 5」当基线 → 黄 9−0=9 超范围 → 判「对不上」不写；
+    # 蓝/红 第二场 10−5=5 也写成 True? 不——老代码只认「之前全胜场次」，黄没被写进去就永久错位。
+    # 所以改成**按真实胜场数累加**：uaf_winCounts[场次][颜色] = 这一场赢了几次。
+    counts_ledger = state.get("uaf_winCounts") or []
+    # 老状态没有这个账本时，先用已有历史（全胜=5、否则 0）做一次退化估算
+    while len(counts_ledger) < event:
+        slot = len(counts_ledger)
+        counts_ledger.append([5 if history[i * 5 + slot] else 0 for i in range(3)])
     changed = {}
     ok = True
     for idx, color in enumerate(("blue", "red", "yellow")):
-        # 只数**这一场之前**的场次：之前有几场全胜 → 已经拿了那么多 ×5 次優勝
-        prev_full = sum(1 for slot in range(event) if history[idx * 5 + slot])
-        # 这次这一色加了多少 = 累计 − 之前全胜场次×5
-        delta = counts[color] - prev_full * 5
+        prev = sum(entry[idx] for entry in counts_ledger[:event]) if counts_ledger else 0
+        delta = counts[color] - prev
         if delta < 0 or delta > 5:
-            print(f"[warn] {COLOR_CN[color]}：累计 {counts[color]} 与历史 {prev_full} 场全胜（{prev_full * 5}）对不上（差 {delta}）")
+            print(f"[warn] {COLOR_CN[color]}：累计 {counts[color]} 与账本前 {event} 场累计 {prev} 对不上（差 {delta}）")
             ok = False
             continue
         history[idx * 5 + event] = (delta == 5)
         changed[color] = (delta == 5)
+        if len(counts_ledger) <= event:
+            counts_ledger.append([0, 0, 0])
+        counts_ledger[event][idx] = delta
     print("本次判定：", {COLOR_CN[c]: ("全胜" if v else "输过") for c, v in changed.items()})
 
     if args.write and ok:
         state["uaf_winHistory"] = history
+        state["uaf_winCounts"] = counts_ledger
         STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"已写 {STATE}")
     elif not args.write:
