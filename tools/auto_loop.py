@@ -885,15 +885,43 @@ def finalize_run(runlog, state: dict, stop_reason=None, last_attempt: dict | Non
     return out
 
 
+def ensure_career_started(adb: Adb, py: str, deck_index: int = 1) -> bool:
+    """开启 --auto-start 时：若当前不在育成内（如在游戏大厅），自动开局并跑完开局初始化。"""
+    probe = shot(adb, "loop_autostart_probe.png")
+    if (
+        uaf.at_home(probe)
+        or uaf.training_screen_evidence(probe)["is_training"]
+        or uaf.festival_stage(probe)
+        or uaf.career_end_confirm(probe)
+    ):
+        return True
+    print(f"[auto-start] 当前不在育成界面，开始自动开局（U.A.F. / 牌組{deck_index}）…")
+    for label, cmd in (
+        ("自动开局", [py, "tools/start_career.py", "--go", "--deck", str(deck_index)]),
+        ("读取卡组", [py, "tools/read_deck.py"]),
+        ("读取资质", [py, "tools/read_aptitude.py"]),
+    ):
+        rc, _ = run_tee(cmd)
+        if rc != 0:
+            print(f"[stop] auto-start 阶段「{label}」失败（rc={rc}），停手")
+            return False
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--max", type=int, default=1, help="最多跑几回合（默认 1）")
     ap.add_argument("--turn", type=int, help="起始回合（不给就用 state 里的）")
     ap.add_argument("--run-name", help="日志目录名（默认用时间戳）")
+    ap.add_argument("--auto-start", action="store_true", help="在大厅启动时自动选 U.A.F./默认马娘/默认种马/卡组并开局")
+    ap.add_argument("--deck", type=int, default=1, help="配合 --auto-start 使用的支援卡组编号（默认 1）")
     args = ap.parse_args(argv)
 
     py = sys.executable
     adb = Adb(AdbConfig())
+    if args.auto_start:
+        if not ensure_career_started(adb, py, deck_index=args.deck):
+            return 1
     state = json.loads(STATE.read_text(encoding="utf-8"))
     if args.turn is not None:
         state["turn"] = args.turn
