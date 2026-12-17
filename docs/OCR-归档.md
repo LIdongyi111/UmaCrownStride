@@ -72,3 +72,11 @@
 - 数字 OCR（`numbers_in`）仍在用：競賽一覽卡片的距离（如 1800m）、技能 Pt、剩餘 N。
 - 中文 OCR 仍不可靠：競賽一覽的等级徽章 GI/GII/GIII/OP 字样读不出（改用徽章色相），
   场地「草地」用模板匹配（`data/templates/race_turf.png`）。
+
+---
+
+## 2026-12-18 更新
+
+- **五维数字混合通路（`app/core/stats.py`）**：字形库（`warm` 掩码）未过阈值时，除原图 2/3/4/5/6 倍 OCR 外，新增 `_ocr_warm_binary`（用 `warm` 暖色掩码滤除边框连通域后生成白底黑字留白图送 Windows OCR），且优先采信不含中文杂字的纯数字票，解决浅底低对比度与右沿噪点掉位。
+- **15 格训练等级补全（`app/core/uaf.py`）**：整行 OCR 用 `_RE_LV.finditer` 拆分粘连的 `Lv100Lv100`，不足 5 格时按固定槽位中心 x 用 `orange`/`dark` 掩码 + 字形库单格补齐。
+- **大厅开局页面标题 OCR（`app/core/career_start.py`）**：顶部 `(0, 120, 720, 265)` 识别「選擇劇本 / 選擇培育 / 選擇繼承 / 編組支援 / 牌組 N」，配合右下「培育」模板 `lobby_career_btn.png` 完成开局状态机判别。
