@@ -156,6 +156,11 @@ def main(argv: list[str] | None = None) -> int:
             adb.tap(*g, settle=SETTLE)
             saw_continue += 1
             continue
+        skip_pt = uaf.find_race_skip_button(p)
+        if skip_pt is not None:
+            print(f"[{step}] 右下角双箭头跳过 {skip_pt} → 点它")
+            adb.tap(*skip_pt, settle=SETTLE)
+            continue
         time.sleep(STEP)
 
     print(f"[stop] 轮询 {args.max_steps} 次还没回到主界面，停手（最后页面：{describe(p)}）")

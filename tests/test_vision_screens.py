@@ -179,6 +179,17 @@ class TestVisionScreens(unittest.TestCase):
                 self.assertFalse(ev["is_training"])
         self.assertEqual(uaf.RACE_BTN_THRESHOLD, 0.72)
 
+    def test_find_race_skip_button(self) -> None:
+        pt = uaf.find_race_skip_button(FIXTURES / "conf_02.png")
+        self.assertIsNotNone(pt)
+        self.assertTrue(620 <= pt[0] <= 685, f"unexpected x={pt[0]}")
+        self.assertTrue(1170 <= pt[1] <= 1235, f"unexpected y={pt[1]}")
+        for p in sorted(FIXTURES.rglob("*.png")):
+            if p.name == "conf_02.png":
+                continue
+            with self.subTest(neg=str(p.relative_to(FIXTURES))):
+                self.assertIsNone(uaf.find_race_skip_button(p))
+
 
 if __name__ == "__main__":
     unittest.main()

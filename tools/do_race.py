@@ -273,6 +273,9 @@ def main(argv: list[str] | None = None) -> int:
         if point is not None:   # green() 已经滤掉左下角 SKIP/縮短版，别再按 y 一刀切
             print(f"    …结果页/播放中，点一下绿色按钮 {point}")
             adb.tap(*point, settle=2.0)
+        elif (skip_pt := uaf.find_race_skip_button(page)) is not None:
+            print(f"    …演出中发现右下角双箭头跳过 {skip_pt} → 点它跳过")
+            adb.tap(*skip_pt, settle=2.0)
         elif left_home and i >= 2:
             # ⚠️ 2026-12-13 实测：比赛结果页（「第1」那种）**没有绿色按钮**，是「TAP」——
             # 点屏幕任意处才继续。原来这里只等绿按钮 → 一直等到超时。

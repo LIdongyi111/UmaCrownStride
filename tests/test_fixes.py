@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app.core import consult, inherit, stats, tool_runner, uaf, umaai
+from app.core import consult, events, inherit, racing, stats, tool_runner, uaf, umaai
 from tests import FIXTURES, ROOT
 
 
@@ -29,6 +29,8 @@ class TestFixesAndPersistence(unittest.TestCase):
         cls.loop = _load_module("test_loop_mod", "tools/auto_loop.py")
         cls.et = _load_module("test_et_mod", "tools/execute_turn.py")
         cls.outing = _load_module("test_outing_mod", "tools/do_outing.py")
+        cls.uaf_tool = _load_module("test_uaf_mod", "tools/do_uaf.py")
+        cls.race_tool = _load_module("test_race_mod", "tools/do_race.py")
 
     def test_persist_next_turn_preserves_new_disk_data(self) -> None:
         with tempfile.TemporaryDirectory(prefix="persist_") as tmp:
@@ -265,6 +267,129 @@ class TestFixesAndPersistence(unittest.TestCase):
                     self.assertEqual(rc, 0)
                     rec = json.loads(exec_json.read_text(encoding="utf-8"))
                     self.assertEqual(rec["executed"], "rest")
+
+    def test_do_uaf_taps_race_skip_button(self) -> None:
+        class FakeAdb:
+            def __init__(self) -> None:
+                self.taps: list[tuple[int, int]] = []
+
+            def screenshot(self, path: Path) -> None:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"")
+
+            def tap(self, x: int, y: int, settle: float = 0.0) -> None:
+                self.taps.append((x, y))
+
+        step_calls = {"n": 0}
+
+        def fake_shot(adb_obj, name: str) -> Path:
+            p = Path(tmp_dir) / name
+            adb_obj.screenshot(p)
+            if name == "uaf_step.png":
+                step_calls["n"] += 1
+            return p
+
+        with tempfile.TemporaryDirectory(prefix="uaf_skip_") as tmp_dir:
+            adb = FakeAdb()
+            patches = [
+                patch.object(self.uaf_tool, "IMG", Path(tmp_dir)),
+                patch.object(self.uaf_tool, "Adb", return_value=adb),
+                patch.object(self.uaf_tool, "AdbConfig", return_value=object()),
+                patch.object(self.uaf_tool, "shot", side_effect=fake_shot),
+                patch.object(self.uaf_tool.time, "sleep", return_value=None),
+                patch.object(uaf, "festival_stage", side_effect=lambda p: Path(p).name == "uaf_stage.png"),
+                patch.object(uaf, "at_home", side_effect=lambda p: Path(p).name == "uaf_step.png" and step_calls["n"] >= 2),
+                patch.object(uaf, "race_day", return_value=False),
+                patch.object(uaf, "consultable_popup", return_value=False),
+                patch.object(events, "parse_event", return_value={"is_event": False}),
+                patch.object(uaf, "find_green_button", return_value=None),
+                patch.object(
+                    uaf,
+                    "find_race_skip_button",
+                    side_effect=lambda p: (652, 1200) if step_calls["n"] == 1 else None,
+                ),
+            ]
+            with contextlib.ExitStack() as stack:
+                for cm in patches:
+                    stack.enter_context(cm)
+                rc = self.uaf_tool.main(["--go", "--max-steps", "5"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(adb.taps, [self.uaf_tool.STAGE_BTN, (652, 1200)])
+
+    def test_do_race_taps_race_skip_button_before_tap_anywhere(self) -> None:
+        class FakeAdb:
+            def __init__(self) -> None:
+                self.taps: list[tuple[int, int]] = []
+
+            def screenshot(self, path: Path) -> None:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"")
+
+            def tap(self, x: int, y: int, settle: float = 0.0) -> None:
+                self.taps.append((x, y))
+
+        run_calls = {"n": 0}
+
+        def fake_shot(adb_obj, name: str) -> Path:
+            p = Path(tmp_dir) / name
+            adb_obj.screenshot(p)
+            if name == "race_6_running.png":
+                run_calls["n"] += 1
+            return p
+
+        def fake_at_home(p: Path) -> bool:
+            name = Path(p).name
+            if name in ("race_1_home.png", "race_7_after.png"):
+                return True
+            if name == "race_6_running.png":
+                return run_calls["n"] >= 4
+            return False
+
+        def fake_green(p: Path):
+            name = Path(p).name
+            if name == "race_2_list.png":
+                return (359, 1089)
+            if name in ("race_3_confirm.png", "race_5_play_confirm.png"):
+                return (518, 923)
+            return None
+
+        with tempfile.TemporaryDirectory(prefix="race_skip_") as tmp_dir:
+            adb = FakeAdb()
+            patches = [
+                patch.object(self.race_tool, "IMG", Path(tmp_dir)),
+                patch.object(self.race_tool, "Adb", return_value=adb),
+                patch.object(self.race_tool, "AdbConfig", return_value=object()),
+                patch.object(self.race_tool, "shot", side_effect=fake_shot),
+                patch.object(self.race_tool, "green", side_effect=fake_green),
+                patch.object(self.race_tool, "is_race_recommend", return_value=False),
+                patch.object(self.race_tool.time, "sleep", return_value=None),
+                patch.object(uaf, "at_home", side_effect=fake_at_home),
+                patch.object(uaf, "race_day", return_value=True),
+                patch.object(uaf, "career_end_confirm", return_value=False),
+                patch.object(uaf, "consultable_popup", return_value=False),
+                patch.object(uaf, "festival_stage", return_value=False),
+                patch.object(uaf, "training_screen_evidence", return_value={"is_training": False}),
+                patch.object(
+                    uaf,
+                    "find_race_skip_button",
+                    side_effect=lambda p: (560, 1221) if run_calls["n"] <= 3 else None,
+                ),
+                patch.object(events, "parse_event", return_value={"is_event": False}),
+                patch.object(stats, "remaining_turns", return_value=None),
+                patch.object(stats, "uaf_remaining", return_value=5),
+                patch.object(
+                    racing,
+                    "preview_actions",
+                    return_value={"ok": True, "locked": True, "go_to_race": (465, 1173), "view_result": None},
+                ),
+            ]
+            with contextlib.ExitStack() as stack:
+                for cm in patches:
+                    stack.enter_context(cm)
+                rc = self.race_tool.main(["--go"])
+            self.assertEqual(rc, 0)
+            self.assertIn((560, 1221), adb.taps)
+            self.assertNotIn(self.race_tool.TAP_ANYWHERE, adb.taps)
 
 
 if __name__ == "__main__":
