@@ -46,6 +46,10 @@ CONSULT_BADGE_SCAN = (400, 1030, 560, 1140)
 # 训练页左侧「商量」胶囊 (110,745) 右上角的同名角标：粉圆直径 ≈28，圆心 ≈(138,693)
 CONSULT_BADGE_SCAN_TRAINING = (114, 666, 168, 724)
 
+# 主界面模板匹配阈值：普通主界面按钮静态稳定(0.85)，比赛日按钮带呼吸光效会降到 0.73~0.84（非比赛日实测 ≤0.568）
+HOME_TRAIN_THRESHOLD = 0.85
+RACE_BTN_THRESHOLD = 0.72
+
 _RE_LV = re.compile(r"Lv\s*(\d{1,3})", re.IGNORECASE)
 
 
@@ -243,9 +247,11 @@ def find_consult_badge(shot: str | Path, region: tuple[int, int, int, int] | Non
     best = None
     for i in range(1, nn):
         cx, cy = cc[i]
-        if ss[i][4] >= 25 and ((cx - cx0) ** 2 + (cy - cy0) ** 2) ** 0.5 < 14:
-            if best is None or ss[i][4] > best[0]:
-                best = (ss[i][4], i, ss[i])
+        w_i, h_i, area_i = int(ss[i][2]), int(ss[i][3]), int(ss[i][4])
+        if (area_i >= 25 and 4 <= w_i <= 22 and 10 <= h_i <= 24
+                and ((cx - cx0) ** 2 + (cy - cy0) ** 2) ** 0.5 < 14):
+            if best is None or area_i > best[0]:
+                best = (area_i, i, ss[i])
     glyph = None
     if best:
         _, i, st = best
@@ -333,21 +339,23 @@ def training_screen_evidence(shot: str | Path) -> dict:
     # （虽然缎带-格心校验会让它停手，不会乱点，但等于空转）。
     # 底部「訓練」大按钮模板（`home_train_btn`）正好能一票否决：主界面 1.000、训练界面 ≤0.42。
     ev["home"] = at_home(shot)
+    non_training = (ev["home"] or festival_stage(shot)
+                    or career_end_confirm(shot) or consultable_popup(shot))
     ev["count"] = sum(1 for k, v in ev.items() if k not in ("count", "ribbon", "home") and v)
     # 缎带是硬标志（主界面 None / 训练界面有）；「刚进训练页、什么都没选中」那种帧没有缎带，
     # 靠 5 格徽章兜底（exec_verify 那种：徽章 3 个、缎带无）。
-    # `not ev["home"]` 是硬约束：主界面上一律不算训练界面，不管缎带/徽章怎么误判。
-    ev["is_training"] = (ev["ribbon"] or ev["tiles"]) and not ev["home"]
+    # `not non_training` 是硬约束：主界面/比赛日/大会舞台/终局确认/可商量弹窗一律不算训练界面。
+    ev["is_training"] = (ev["ribbon"] or ev["tiles"]) and not non_training
     return ev
 
 
 def at_home(shot: str | Path) -> bool:
     """是不是停在「育成主界面」（休息/外出/商量/訓練/競賽 那排按钮那一页）。
 
-    **2026-12-13 改判据**：底部按钮模板分 ≥0.85，两种主界面形态各一个模板：
-    · `home_train_btn`（普通主界面：底部「訓練」大按钮）——实测 1.000，其它页面 ≤0.424
-    · `home_race_btn`（**比赛日**主界面：没有訓練/休息，右下「競賽+上場」）——实测 1.000，
-      普通主界面 ≤0.498、训练界面/面板 ≤0.634
+    **2026-12-13 改判据**：底部按钮模板分，两种主界面形态各一个模板：
+    · `home_train_btn`（普通主界面：底部「訓練」大按钮，阈值 0.85）——实测 1.000，其它页面 ≤0.424
+    · `home_race_btn`（**比赛日**主界面：没有訓練/休息，右下「競賽+上場」，阈值 0.72）——
+      非比赛日实测 ≤0.568，呼吸光效帧可低至 0.73~0.84
 
     为什么换掉 class_panel：那个模板（160×282）把**每回合都在变的 Lv 数字和「還剩N」**
     也框进去了，分数在 0.66~0.84 之间飘；夏天那次界面掉到 **0.664**（阈值 0.70）→ 主界面
@@ -366,8 +374,8 @@ def at_home(shot: str | Path) -> bool:
 
     try:
         shot = vision.load(shot)
-        return (vision.match_score(shot, "home_train_btn") >= 0.85
-                or vision.match_score(shot, "home_race_btn") >= 0.85)
+        return (vision.match_score(shot, "home_train_btn") >= HOME_TRAIN_THRESHOLD
+                or vision.match_score(shot, "home_race_btn") >= RACE_BTN_THRESHOLD)
     except Exception:  # noqa: BLE001 —— 读图失败就当「不在主界面」，调用方会去点返回
         return False
 
@@ -379,12 +387,13 @@ def race_day(shot: str | Path) -> bool:
     「訓練」(360,1002)——比赛日那个位置没有训练按钮，点空了会白等一轮。所以主循环要先问
     `race_day()`，是的话改去跑 `tools/do_race.py`。
     模板 `home_race_btn` 取的是**左下「技能」按钮**：⚠️「競賽」按钮里的 1/2/3 门图标有动画，
-    两个比赛日之间只有 0.507~0.597（2026-12-13 实测踩过）。
+    两个比赛日之间只有 0.507~0.597（2026-12-13 实测踩过）；呼吸光效帧在 0.73~0.84，
+    非比赛日全量实测 ≤0.568，因此阈值设为 `RACE_BTN_THRESHOLD = 0.72`。
     """
     from app.core import vision
 
     try:
-        return vision.match_score(vision.load(shot), "home_race_btn") >= 0.85
+        return vision.match_score(vision.load(shot), "home_race_btn") >= RACE_BTN_THRESHOLD
     except Exception:  # noqa: BLE001 —— 读图失败就当不是比赛日
         return False
 
@@ -422,6 +431,22 @@ def consultable_popup(shot: str | Path) -> bool:
 
     try:
         return vision.match_score(vision.load(shot), "consultable_popup") >= 0.85
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def career_end_confirm(shot: str | Path) -> bool:
+    """是不是「培育結束確認」页（URA 决赛结束后或未达标结束时进入的终局页）。
+
+    模板 `career_end_confirm` 取左上角静态横幅「培育結束確認」，不含角色/属性/粉丝数，全角色通用。
+    实测（2026-12-16 全量回归）：终局页（`race_6_running`/`goal_after_*`/`dl_*`）1.000，
+    其余 770+ 张非终局帧与 `20261215_newcareer2/shots/` 全量帧最高 0.525（阈值 0.85）。
+    看到此页必须停手、绝不点「技能」或「培育結束！」，保留技能 Pt 给用户处理。
+    """
+    from app.core import vision
+
+    try:
+        return vision.match_score(vision.load(shot), "career_end_confirm") >= 0.85
     except Exception:  # noqa: BLE001
         return False
 
@@ -579,8 +604,9 @@ def outing_available(shot: str | Path) -> bool:
 BUFF_HUE = {"blue": (95, 125), "red": None, "yellow": (18, 38)}
 
 
-# 「類別」三行圆标的 y（固定 UI，实测 378 / 500 / 622，间距 122）
+# 「類別」三行圆标的 y（固定 UI，实测 378 / 500 / 622，间距 122）与合理区间
 ROW_ANCHORS = {"blue": 378, "red": 500, "yellow": 622}
+ROW_ANCHOR_BANDS = {"blue": (360, 435), "red": (470, 545), "yellow": (580, 655)}
 
 
 def _row_anchors(hsv, cv2):
@@ -594,10 +620,12 @@ def _row_anchors(hsv, cv2):
     现在：在左侧面板找「圆标大小的高饱和块」（实测 72×(74~107)），
     按块内**中位色相**认色（蓝 90~130 / 红 ≤12 或 ≥165 / 黄 13~45），
     缺哪行就用另两行的间距把中点补出来。
+    2026-12-17 修：扫描下界收窄到 y=670（避开左下角 y=703 的黄色「商量」按钮），
+    并校验每行锚点落在对应 UI 区间且行距在 80..145px，异常时回退到 `ROW_ANCHORS`。
     """
     import numpy as np
 
-    sub = hsv[335:725, 55:215]
+    sub = hsv[335:670, 55:215]
     mask = ((sub[:, :, 1] > 130) & (sub[:, :, 2] > 130)).astype(np.uint8)
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
     n, lab, stats, cent = cv2.connectedComponentsWithStats(mask, 8)
@@ -620,6 +648,9 @@ def _row_anchors(hsv, cv2):
         if color is None:
             continue
         cy = int(cent[i][1]) + 335
+        lo, hi = ROW_ANCHOR_BANDS[color]
+        if not (lo <= cy <= hi):
+            continue
         target = icons if is_icon else badges
         if color not in target or area > target[color][1]:
             target[color] = (cy, area)
@@ -636,7 +667,12 @@ def _row_anchors(hsv, cv2):
     elif "blue" in anchors and "yellow" in anchors:
         anchors.setdefault("red", (anchors["blue"] + anchors["yellow"]) // 2)
     if len(anchors) < 3:
-        return dict(ROW_ANCHORS)  # 兜底：写死那组（至少蓝行是准的）
+        return dict(ROW_ANCHORS)
+    valid = all(ROW_ANCHOR_BANDS[c][0] <= anchors[c] <= ROW_ANCHOR_BANDS[c][1] for c in COLORS)
+    g1 = anchors["red"] - anchors["blue"]
+    g2 = anchors["yellow"] - anchors["red"]
+    if not (valid and 80 <= g1 <= 145 and 80 <= g2 <= 145):
+        return dict(ROW_ANCHORS)
     return anchors
 
 
@@ -644,34 +680,48 @@ def _pill_digit(crop) -> tuple[int | None, float]:
     """一颗激化胶囊（RGB 小图）→ (数字, 匹配分)。
 
     两套字库：先用**胶囊小字专用库** `data/glyphs/buff_digits.json`（用户 2026-12-14 自己截的
-    「還剩1次 / 還剩2次」样本），再退到大号艺术字库 `game_glyphs.json`。
+    「還剩1次 / 還剩2次」样本），达标（≥0.65）直接采信；不足再退到大号艺术字库 `game_glyphs.json`。
 
-    ⚠️ 尺寸门槛是这套的关键：胶囊里数字只有 **4~7px 宽 / 9px 高**，原来写 `8≤gw≤22` 会把
-    「1」「2」直接滤掉（红行因此永远读不出）；而中文字（還/剩/次）都是 **11px 宽**，
-    用 `gw≤10` 正好把汉字排除，不会再出现「拿『次』的偏旁当 1」那种 0.889 的假匹配。
+    ⚠️ 尺寸与位置门槛（2026-12-17 加固）：
+      · 胶囊里数字宽 3~10px / 高 7~18px，位于「還剩」与「次」之间的中段水平区
+      · 右上角贴边白噪声（`gy==0` 或 `gx+gw > crop_w-6`）实测会以 0.76~0.81 的高分误匹成 '1'，
+        压过真正的 '2' → 过滤贴边连通域与左右非数字区即可根治。
     """
     import cv2
     import numpy as np
 
     from app.core import glyphs as _g
 
+    crop_h, crop_w = crop.shape[:2]
     chsv = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
     white = ((chsv[:, :, 1] < 90) & (chsv[:, :, 2] > 190)).astype(np.uint8)
     cn, lab, cst, _ = cv2.connectedComponentsWithStats(white, 8)
-    best: tuple[float, str | None] = (0.0, None)
-    banks = (_g.buff_bank(), _g.bank())
+    buff_bk = _g.buff_bank()
+    main_bk = _g.bank()
+    best_buff: tuple[float, str | None] = (0.0, None)
+    best_main: tuple[float, str | None] = (0.0, None)
+    x_min = int(crop_w * 0.35)
+    x_max = crop_w - 6
     for j in range(1, cn):
         gx, gy, gw, gh, ga = [int(v) for v in cst[j]]
         if not (3 <= gw <= 10 and 7 <= gh <= 18 and ga >= 10):
             continue
+        if gy == 0 or gx < x_min or (gx + gw) > x_max:
+            continue
         m = (lab == j).astype(np.uint8)[gy : gy + gh, gx : gx + gw]
         q = cv2.resize((m * 255), (24, 32), interpolation=cv2.INTER_AREA)
         qm = (q > 110).astype(np.uint8)
-        for bk in banks:
-            for k, t in enumerate(bk["masks"]):
-                sc = int((qm & t).sum()) / max(int((qm | t).sum()), 1)
-                if sc > best[0]:
-                    best = (sc, bk["labels"][k])
+        for k, t in enumerate(buff_bk["masks"]):
+            sc = int((qm & t).sum()) / max(int((qm | t).sum()), 1)
+            if sc > best_buff[0]:
+                best_buff = (sc, buff_bk["labels"][k])
+        for k, t in enumerate(main_bk["masks"]):
+            sc = int((qm & t).sum()) / max(int((qm | t).sum()), 1)
+            if sc > best_main[0]:
+                best_main = (sc, main_bk["labels"][k])
+    if best_buff[1] is not None and best_buff[0] >= 0.65:
+        return int(best_buff[1]), float(best_buff[0])
+    best = best_buff if best_buff[0] >= best_main[0] else best_main
     digit = int(best[1]) if best[1] is not None and best[0] >= 0.60 else None
     return digit, float(best[0])
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -22,7 +23,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import consult, consult_choice, friend, glyphs, ocr, stats, uaf, vision
+from app.core import consult, consult_choice, friend, glyphs, inherit, ocr, stats, tool_runner, uaf, vision
 from app.core.adb import Adb, AdbConfig
 from app.core.umaai import UmaAi
 
@@ -45,6 +46,7 @@ SAMPLES = 1       # 问 UmaAi 的次数：**用户 2026-12-13 傍晚定的「只
 
 ACTION_TO_TILE = {"速": 0, "耐": 1, "力": 2, "根": 3, "智": 4}
 COLOR_KEY = {"蓝": "blue", "红": "red", "黄": "yellow"}
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 def consult_pairs(text: str | None) -> list[tuple[str, str]]:
@@ -80,9 +82,11 @@ def run_consult_pairs(pairs: list[tuple[str, str]], cn_to_cn: dict[str, str]) ->
     for src, dst in pairs:
         print(f"  商量：{cn_to_cn[src]} → {cn_to_cn[dst]}")
         before_left = consult.remaining()
-        rc = subprocess.run([sys.executable, "tools/do_consult.py",
-                             "--from", cn_to_cn[src], "--to", cn_to_cn[dst], "--go"],
-                            cwd=str(ROOT), check=False).returncode
+        rc, _ = tool_runner.run_tool(
+            [sys.executable, "tools/do_consult.py",
+             "--from", cn_to_cn[src], "--to", cn_to_cn[dst], "--go"],
+            cwd=ROOT,
+        )
         after_left = consult.remaining()
         if rc != 0 or after_left >= before_left:
             print(f"[stop] 商量没生效（do_consult rc={rc}，商量剩 {before_left}→{after_left}），"
@@ -109,6 +113,20 @@ def persist_readbacks(updates: dict, state_file: Path | None = None) -> None:
         return
     latest.update(updates)
     path.write_text(json.dumps(latest, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def absorb_vital(state: dict, shot: Path) -> dict:
+    """读体力条 → 当前体力（绝对值）与上限（上限由条子长度反推）写进内存 state。
+
+    UmaAi 的表单是「Vital: 当前 / 上限」两个数（不是百分比）：上限 100 时百分比==绝对值，
+    所以以前没暴露出区别；上限 104 时 82.8% 要喂 86/104。上限每回合跟着条长重读。
+    """
+    v = stats.vital(shot)
+    if v.get("ok"):
+        mx = int(v.get("max") or state.get("maxVital") or 100)
+        state["maxVital"] = mx
+        state["vital"] = int(round(v["value"] * mx / 100))
+    return v
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -176,7 +194,7 @@ def _main(argv: list[str], rec: dict) -> int:
                 return False
         return True
 
-    plausible = five["ok"] and _plausible(vals, prev_five)
+    plausible = five["ok"] and _plausible(vals, [] if int(state.get("turn") or 0) == 0 else prev_five)
     if plausible:
         state["fiveStatus"] = vals
         print(f"[stats] 五维 {vals}（总 {sum(vals)}）")
@@ -196,19 +214,30 @@ def _main(argv: list[str], rec: dict) -> int:
             friend.save({**cur, "stage": friend.STAGE_AFTER_UNLOCK})
             print(f"[friend] 外出已解锁 → 友人卡阶段 = {friend.STAGE_AFTER_UNLOCK}"
                   f"（UmaAi lianghua_outgoingStage = 2）")
-    vit = stats.vital(shot)
+    vit = absorb_vital(state, shot)
     if vit.get("ok"):
-        state["vital"] = round(vit["value"])
+        print(f"[vital] 体力 {vit['value']}% · 上限 {state.get('maxVital')}"
+              f"（喂 UmaAi：{state.get('vital')}/{state.get('maxVital')}）")
+    # 干劲（体力条右边的标签）：每回合都变（休息/外出/事件/失败），必须每回合重读，
+    # 不能沿用旧局或上一回合的值。训练界面和主界面那个标签都在 (540,148)-(620,176)。
+    mot = stats.motivation(shot)
+    if mot.get("ok"):
+        state["motivation"] = int(mot["level"])
+        print(f"[motiv] 干劲 {mot['name']} → motivation={state['motivation']}")
+    else:
+        print(f"[warn] 干劲没读出来：{mot}；沿用旧值 {state.get('motivation')}")
     # 商量剩余次数以**账本**为准（read_placement 已把角标 adopt 进 consult.json）；
     # state.json 里的 uaf_xiangtanRemain 可能是几回合前的旧值（2026-12-14 实测整局日志一直是 3）。
     state["uaf_xiangtanRemain"] = consult.remaining()
-    # 五维/体力/激化**立刻落盘**：这几个只有内存里有（UmaAi 的 thisTurn.json 是同一份结构，
+    # 五维/体力/干劲/激化**立刻落盘**：这几个只有内存里有（UmaAi 的 thisTurn.json 是同一份结构，
     # 主循环退出后用户打开 UmaAi 窗口会按这份算，过期值会给出「MC=外出」这种荒谬建议）。
     persist_readbacks({k: state[k] for k in
                        ("fiveStatus", "vital", "uaf_buffActivated", "uaf_buffNum",
-                        "uaf_xiangtanRemain") if k in state})
+                        "uaf_xiangtanRemain", "motivation", "maxVital") if k in state})
     rec["five"] = state.get("fiveStatus")
     rec["vital"] = state.get("vital")
+    rec["motivation"] = state.get("motivation")
+    rec["motivation_name"] = stats.MOTIV_NAMES.get(int(state.get("motivation") or 0))
     rec["buffs"] = {"active": state.get("uaf_buffActivated"), "num": state.get("uaf_buffNum")}
     rec["consult_stock"] = state.get("uaf_xiangtanRemain")
     rec["remaining_before"] = stats.remaining_turns(shot)
@@ -233,9 +262,9 @@ def _main(argv: list[str], rec: dict) -> int:
     panels: list = []
     try:
         state["uaf_xiangtanRemain"] = consult.remaining()
-        v = stats.vital(shot)
-        if v["ok"]:
-            state["vital"] = int(round(v["value"] * int(state.get("maxVital") or 100) / 100))
+        absorb_vital(state, shot)
+        rec["vital"] = state.get("vital")
+        rec["maxVital"] = state.get("maxVital")
         # 友人卡阶段**必须在问之前同步进内存这份 state**：apply_to_state() 只改磁盘，
         # 内存里还是旧值 → UmaAi 一直看到 lianghua_outgoingStage=0 → 那行永远写「友人卡未点击」。
         friend.apply_to_dict(state)
@@ -271,7 +300,8 @@ def _main(argv: list[str], rec: dict) -> int:
         "rows": panel.rows, "levels": panel.levels, "level_totals": panel.level_totals,
         "consult_left": panel.consult_left, "attr_sum": panel.attr_sum, "pt": panel.pt,
     }
-    rec["panel_lines"] = list(panel.lines)
+    # 去 ANSI 颜色码（日志里留着会像乱码：ESC[1;33m …）
+    rec["panel_lines"] = [ANSI_RE.sub("", ln) for ln in panel.lines]
     rec["panel_score"] = panel.score
     rec["race_in"] = stats.remaining_turns(shot)
     decision = consult_choice.decide(
@@ -285,106 +315,73 @@ def _main(argv: list[str], rec: dict) -> int:
         print(f"  采样 {len(panels)} 次 · 平均分：{consult_choice.format_scores(decision['scores'])}")
     pairs = consult_pairs(decision["consult"])
     rec["consult_pairs"] = pairs
-    if action == "外出":
-        # 外出**不是**「点一下 → 绿色 OK」那种（那是休息的形态）。外出的真实流程是：
-        # 主界面「外出」→ 选人面板（标题「外出」/友人名/「事件進度」五支箭头）→ 点友人那一行
-        # → 「外出确认」弹窗 → 绿色「確定」→ 事件/剧情 → 回主界面。
-        # 抄 MaaUma `core/larc_outing_reader.py`，流程在 tools/do_outing.py（自己会回主界面）。
-        print("推荐「外出」→ 走友人外出流程（外出 → 选凉花 → 確定 → 事件）")
-        adb.tap(*BACK_BTN, settle=1.6)   # 先回主界面（外出按钮在主界面）
-        rc = subprocess.run([sys.executable, "tools/do_outing.py", "--go"],
-                            cwd=str(ROOT), check=False).returncode
-        if rc != 0:
-            print(f"[stop] 外出流程没走通（rc={rc}），停手")
-            rec["executed"] = "outing_failed"
-            return 3
-        rec["executed"] = "outing"
-        return 0
-    if action == "休息":
-        # 弹窗是**延迟出现**的（之前点完立刻找按钮，结果找到了别的东西，休息根本没执行）。
-        # 现在：点按钮 → 轮询等「下半屏的绿色 OK」→ 点 OK → 再等「剩餘 N」真的变小。
-        name = "休息"
-        btn = REST_BTN
-        before = stats.remaining_turns(shot)
-        print(f"推荐「{name}」→ 退回主界面点{name}（当前剩餘 {before}）")
-        adb.tap(*BACK_BTN, settle=1.6)
-        adb.tap(*btn, settle=2.0)
-        ok_btn = None
-        for _ in range(6):
-            p2 = IMG / "confirm_dialog.png"
-            adb.screenshot(p2)
-            ok_btn = uaf.find_green_button(p2)
-            if ok_btn is not None:
-                break
-            time.sleep(1.0)
-        if ok_btn is None:
-            print(f"[fail] 点{name}后没等到确认弹窗（找不到绿色 OK），停手")
-            return 3
-        print(f"确认弹窗 OK 在 {ok_btn}")
-        adb.tap(*ok_btn, settle=3.0)
-        after = None
-        for _ in range(6):
-            p3 = IMG / "confirm_after.png"
-            adb.screenshot(p3)
-            after = stats.remaining_turns(p3)
-            if after is not None and before is not None and after < before:
-                break
-            time.sleep(1.5)
-        print(f"{name}后剩餘 {before} → {after}")
-        rec["remaining_after"] = after
-        if before is not None and after is not None and after < before:
-            print(f"[ok] {name}已执行并消耗回合")
-            rec["executed"] = "rest"
-            return 0
-        # 兜底：休息后会弹事件/剧情，那一屏「剩餘」读不出来（None）→ 老逻辑判「没生效」然后重试，
-        # 结果白白多烧一回合（2026-12-14 回合 24 实测）。只要**已经离开了主界面**就当休息成功。
-        if not uaf.at_home(IMG / "confirm_after.png"):
-            print(f"[ok] {name}后已离开主界面（剩餘读不出）→ 按成功处理")
-            rec["executed"] = "rest"
-            return 0
-        print(f"[fail] {name}后回合没变，可能没生效")
-        rec["executed"] = "rest_failed"
-        return 3
-    # ---- 比赛判定（用户 2026-12-14 规则）----
-    # * 目标赛日：主循环直接走 do_race（这里不用管）
-    # * 其余回合：UmaAi 的「比赛」权重 vs 推荐训练的权重，**差 <20 就去跑比赛**（补粉丝）
-    # * 跑的时候按规则挑场次：跳过 OP、场地和距离资质都要 ≥C（do_race --pick）
+    # ---- 粉丝目标比赛计划（用户 2026-12-15 规则；取代旧「比赛权重-训练分<20」）----
+    # 训练分按用户口径：UmaAi 输出的**所有相谈行（包括相谈后）和「无」行**里最高的训练分。
+    from app.core import fan_goal as fan_goal_mod
+    from app.core import fan_plan as fan_plan_mod
+
     race_offer = (panel.action_scores or {}).get("比赛")
-    # ⚠️ 训练分要取「无」这一行的**最高分**（那才是 UmaAi 认为最好的训练，行里标 * 的那格），
-    # 不是推荐格自身的数值——那些是相对分，推荐格常常是 0/负数（2026-12-14 踩到：
-    # 用 action 自己的分（-59）去比比赛 87 → 差 -146 → 每回合都判「该跑比赛」）。
     train_score = None
+    train_score_no_consult = None
     for row in panel.rows:
-        if row["consult"] == "无":
-            vals = [v for v in (row["stats"] or {}).values() if v is not None]
-            if vals:
-                train_score = max(vals)
-    want_race = action == "比赛"
-    if (not want_race and race_offer is not None and train_score is not None
-            and (train_score - race_offer) < 20):
-        want_race = True
-        print(f"比赛权重 {race_offer} vs 训练 {train_score}（差 {train_score - race_offer} < 20）→ 改去跑比赛")
+        for val in (row.get("stats") or {}).values():
+            if val is None:
+                continue
+            if train_score is None or val > train_score:
+                train_score = val
+            if (row.get("consult") == "无"
+                    and (train_score_no_consult is None or val > train_score_no_consult)):
+                train_score_no_consult = val
     rec["race_offer"] = race_offer
     rec["train_score"] = train_score
+    rec["train_score_no_consult"] = train_score_no_consult
+    fan_goal = fan_goal_mod.read_goal(shot)
+    rec["fan_goal"] = fan_goal
+    fan_decision = fan_plan_mod.make_plan(
+        state.get("turn"), stats.remaining_turns(shot), train_score,
+        state.get("aptitude"), fan_goal)
+    rec["fan_plan"] = fan_decision
+    if fan_decision.get("active"):
+        print(f"[fan_plan] 粉丝还差 {fan_goal.get('remaining')} 人 · 剩餘 "
+              f"{fan_decision.get('turns_left')} 回合 · 训练分 {train_score}"
+              f"（无行 {train_score_no_consult}） · 窗口 G1 "
+              f"{len(fan_decision.get('g1_turns') or [])} 个 → "
+              f"{fan_decision.get('mode')}: {fan_decision.get('reason')}")
+    fan_want_race = bool(fan_decision.get("want_race"))
+    # 用户 2026-12-15：旧「比赛权重 - 无行最高训练分 <20」直接取消；
+    # UmaAi 面板 MC 直接推荐「比赛」的回合保留（用户选择保留）。
+    want_race = (action == "比赛") or fan_want_race
+    rec["want_race"] = want_race
     if want_race:
-        print("→ 按规则挑一场（跳过 OP、场地/距离资质 ≥C）")
+        why = []
+        if action == "比赛":
+            why.append("UmaAi 推荐比赛（保留规则）")
+        if fan_want_race:
+            why.append(f"fan_plan/{fan_decision.get('mode')}")
+        print(f"→ 跑比赛（{'；'.join(why)}）；按规则挑一场"
+              f"（跳过 OP、场地/距离资质 ≥C、隐藏事件优先）")
         adb.tap(*BACK_BTN, settle=1.6)   # 先回主界面
-        rc = subprocess.run([sys.executable, "tools/do_race.py", "--pick", "--go"],
-                            cwd=str(ROOT), check=False, timeout=900).returncode
+        rc, _ = tool_runner.run_tool(
+            [sys.executable, "tools/do_race.py", "--pick", "--go"],
+            cwd=ROOT,
+            timeout=900,
+        )
         if rc == 0:
             rec["executed"] = "race"
+            rec["race_reason"] = why
             return 0
         if rc != 2:
             print(f"[stop] 比赛流程没走通（rc={rc}），停手")
             rec["executed"] = "race_failed"
+            rec["race_reason"] = why
             return 3
         # rc == 2：今天没有符合规则的场次 → 回来做训练（取「无」行里分数最高的那一格）
         print("  今天没有符合规则的场次 → 改回训练")
         best_name, best_val = None, None
         for row in panel.rows:
-            if row["consult"] != "无":
+            if row.get("consult") != "无":
                 continue
-            for name, val in (row["stats"] or {}).items():
+            for name, val in (row.get("stats") or {}).items():
                 if val is not None and (best_val is None or val > best_val):
                     best_name, best_val = name, val
         if best_name not in ACTION_TO_TILE:
@@ -414,7 +411,110 @@ def _main(argv: list[str], rec: dict) -> int:
             print("[stop] 改训练时没回到训练界面，停手")
             return 3
         shot = p_tmp
-
+    if action == "外出":
+        # 外出**不是**「点一下 → 绿色 OK」那种（那是休息的形态）。外出的真实流程是：
+        # 主界面「外出」→ 选人面板（标题「外出」/友人名/「事件進度」五支箭头）→ 点友人那一行
+        # → 「外出确认」弹窗 → 绿色「確定」→ 事件/剧情 → 回主界面。
+        # 抄 MaaUma `core/larc_outing_reader.py`，流程在 tools/do_outing.py（自己会回主界面）。
+        used = int(state.get("lianghua_outgoingUsed") or 0)
+        if used >= 5:
+            # 2026-12-15 turn 42：友人 5 段外出事件全部看完后，选人面板没有可确认的事件，
+            # do_outing 会「点了选人没反应 → 停手」。这种回合直接改走最高训练格。
+            print(f"[outing] 友人事件进度 {used}/5 已全部看完 → 改走最高训练格")
+            best_name, best_val = None, None
+            for row in panel.rows:
+                if row.get("consult") != "无":
+                    continue
+                for name, val in (row.get("stats") or {}).items():
+                    if val is not None and (best_val is None or val > best_val):
+                        best_name, best_val = name, val
+            if best_name not in ACTION_TO_TILE:
+                print(f"[stop] 没有可训练的格子（{best_name}），停手")
+                return 3
+            action = best_name
+            pairs = []
+            print(f"  改练「{action}」（无 行最高分 {best_val}）")
+            adb.tap(*BACK_BTN, settle=1.6)
+            p_tmp = IMG / "exec_outing_fallback.png"
+            adb.screenshot(p_tmp)
+            for _ in range(3):
+                if uaf.at_home(p_tmp):
+                    break
+                adb.tap(*BACK_BTN, settle=1.6)
+                adb.screenshot(p_tmp)
+            adb.tap(360, 1002, settle=2.5)
+            ok_back = False
+            for _ in range(4):
+                adb.screenshot(p_tmp)
+                if (uaf.training_screen_evidence(p_tmp)["is_training"]
+                        or uaf.find_confirm(p_tmp) is not None):
+                    ok_back = True
+                    break
+                time.sleep(1.5)
+            if not ok_back:
+                print("[stop] 改训练时没回到训练界面，停手")
+                return 3
+            shot = p_tmp
+        else:
+            print("推荐「外出」→ 走友人外出流程（外出 → 选凉花 → 確定 → 事件）")
+            adb.tap(*BACK_BTN, settle=1.6)   # 先回主界面（外出按钮在主界面）
+            rc, _ = tool_runner.run_tool(
+                [sys.executable, "tools/do_outing.py", "--go"],
+                cwd=ROOT,
+            )
+            if rc != 0:
+                print(f"[stop] 外出流程没走通（rc={rc}），停手")
+                rec["executed"] = "outing_failed"
+                return 3
+            rec["executed"] = "outing"
+            return 0
+    if action == "休息":
+        # 弹窗是**延迟出现**的（之前点完立刻找按钮，结果找到了别的东西，休息根本没执行）。
+        # 现在：点按钮 → 轮询等「下半屏的绿色 OK」→ 点 OK → 再等「剩餘 N」真的变小。
+        name = "休息"
+        btn = REST_BTN
+        before = stats.remaining_turns(shot)
+        print(f"推荐「{name}」→ 退回主界面点{name}（当前剩餘 {before}）")
+        adb.tap(*BACK_BTN, settle=1.6)
+        adb.tap(*btn, settle=2.0)
+        ok_btn = None
+        for _ in range(6):
+            p2 = IMG / "confirm_dialog.png"
+            adb.screenshot(p2)
+            ok_btn = uaf.find_green_button(p2)
+            if ok_btn is not None:
+                break
+            time.sleep(1.0)
+        if ok_btn is None:
+            print(f"[fail] 点{name}后没等到确认弹窗（找不到绿色 OK），停手")
+            return 3
+        print(f"确认弹窗 OK 在 {ok_btn}")
+        adb.tap(*ok_btn, settle=3.0)
+        after = None
+        p3 = IMG / "confirm_after.png"
+        for _ in range(6):
+            adb.screenshot(p3)
+            after = stats.remaining_turns(p3)
+            if before is not None and after is not None and (after < before or (before == 1 and after > before)):
+                break
+            if uaf.race_day(p3) or uaf.festival_stage(p3) or inherit.is_scene(p3) or uaf.career_end_confirm(p3):
+                break
+            time.sleep(1.5)
+        print(f"{name}后剩餘 {before} → {after}")
+        rec["remaining_after"] = after
+        if before is not None and after is not None and (after < before or (before == 1 and after > before)):
+            print(f"[ok] {name}已执行并消耗回合")
+            rec["executed"] = "rest"
+            return 0
+        # 兜底：休息后会弹事件/剧情或进入比赛日/大会/因子继承，那一屏「剩餘」读不出来或已翻篇。
+        if (not uaf.at_home(p3) or uaf.race_day(p3) or uaf.festival_stage(p3)
+                or inherit.is_scene(p3) or uaf.career_end_confirm(p3)):
+            print(f"[ok] {name}后已离开普通主界面或进入下一阶段 → 按成功处理")
+            rec["executed"] = "rest"
+            return 0
+        print(f"[fail] {name}后回合没变，可能没生效")
+        rec["executed"] = "rest_failed"
+        return 3
     if action not in ACTION_TO_TILE:
         print(f"推荐是「{action}」，暂不支持（外出走 do_outing、比赛走 do_race）→ 停手")
         return 3

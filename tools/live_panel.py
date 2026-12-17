@@ -175,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"[glyph] 存了一张「剩餘」样本：{saved.name}")
                 v = stats.vital(shot)
                 if v["ok"]:
-                    mx = int(state.get("maxVital") or 100)
+                    mx = int(v.get("max") or state.get("maxVital") or 100)
                     state["maxVital"] = mx
                     state["vital"] = int(round(v["value"] * mx / 100))
                     print(f"[vital] 当前体力 {v['value']}% · 训练后 {v['after']}% "

@@ -30,7 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import aptitude, events, racing, racelist, races, stats, uaf, vision
+from app.core import aptitude, events, hidden_events, ocr, racing, racelist, races, stats, uaf, vision
 from app.core.adb import Adb, AdbConfig
 
 ROOT = Path(r"F:\UmaAuto")
@@ -52,6 +52,17 @@ SETTLE = 2.0
 # 正确判据：**左下角那对**（y≥1200 且 x≤480）才是 SKIP/縮短版。
 GREEN_MAX_Y = 1238          # 底栏 SKIP ▶▶ / 縮短版 的中心在 y≈1249；真「繼續」最低到 y≈1204~1227
 GREEN_BOTTOM_BAR_X = 480
+
+
+def is_race_recommend(page: Path) -> bool:
+    """是不是首次进入赛事列表时的「競賽推薦功能」提示（不是赛事列表本身）。"""
+    try:
+        lines = [ln.text for ln in ocr.ocr_region(page, (0, 0, 720, 140), 2)]
+    except Exception:  # noqa: BLE001
+        return False
+    text = "".join(lines).replace(" ", "")
+    return ("競賽推薦" in text or "竞赛推荐" in text
+            or "堅持自我" in text or "坚持自我" in text)
 
 
 def shot(adb: Adb, name: str) -> Path:
@@ -116,6 +127,14 @@ def main(argv: list[str] | None = None) -> int:
     adb.tap(*btn_home, settle=SETTLE)
     page, btn = wait_green(adb, "race_2_list.png")
     print(f"[2] 競賽一覽：绿按钮 {btn}")
+    if btn is not None and is_race_recommend(page):
+        print("[race] 首次「競賽推薦功能」提示 → 选「堅持自我的孤傲賽程」、"
+              "勾「不再顯示此視窗」、点「決定」")
+        adb.tap(360, 850, settle=1.2)     # 第三项：不使用竞赛推荐功能
+        adb.tap(250, 1025, settle=1.0)    # 不再显示此视窗
+        adb.tap(*btn, settle=SETTLE)      # 绿色的「決定」
+        page, btn = wait_green(adb, "race_2_list.png")
+        print(f"[2] 推荐提示处理后：绿按钮 {btn}")
     if btn is None:
         print("[stop] 没认出「參賽」按钮（可能不在赛事列表页）")
         return 1
@@ -139,8 +158,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[pick] 日期 {d} · 赛程表 {len(cands)} 场 · 资质合格 {len(ok_races)} 场：")
         for r in ok_races:
             print(f"    {_races.label(r)}")
+        # 已经在跑比赛的回合里，隐藏事件比赛优先（用户 2026-12-15）。
+        # 注意：只改「挑哪张卡」，不改「什么时候跑」。
+        hidden = hidden_events.priority_races_on(
+            st.get("umaId"), d["year_index"], d["month"], d["half"]) if d else []
+        hidden_ids = {r.get("race_id") for r in hidden}
+        hidden = [r for r in ok_races if r.get("race_id") in hidden_ids]
+        preferred_distances = {r["distance_m"] for r in hidden if r.get("distance_m")}
+        if hidden:
+            print("[pick] 隐藏事件比赛优先：")
+            for r in hidden:
+                print(f"    {_races.label(r)}")
         elig = {r["distance_m"] for r in ok_races}
-        card = racelist.pick(info["cards"], elig)
+        card = racelist.pick(info["cards"], elig, preferred_distances=preferred_distances or None)
         if card is None:
             print("[pick] 没有符合规则的场次（跳过 OP / 资质<C）→ 退出比赛列表，这回合去训练")
             adb.tap(85, 1225, settle=2.0)
@@ -205,6 +235,9 @@ def main(argv: list[str] | None = None) -> int:
     for i in range(tries):
         time.sleep(3.0)
         page = shot(adb, "race_6_running.png")
+        if uaf.career_end_confirm(page):
+            print("[ok] 已到「培育結束確認」页（整局比赛结束，停手保留技能Pt）")
+            return 0
         if not (uaf.at_home(page) or uaf.training_screen_evidence(page)["is_training"]):
             left_home = True
         # **赛后事件**（「競賽獲勝！」两选一）：它没有绿色按钮、也不是主界面 →
@@ -254,6 +287,9 @@ def main(argv: list[str] | None = None) -> int:
     # 6) 结果页收到主界面（大會舞台页也算收尾成功——主循环那边会接着走 do_uaf）
     for i in range(8):
         page = shot(adb, "race_7_after.png")
+        if uaf.career_end_confirm(page):
+            print("[ok] 已到「培育結束確認」页（整局比赛结束，停手保留技能Pt）")
+            return 0
         if uaf.consultable_popup(page):
             print("    可商量弹窗 → 点關閉")
             adb.tap(360, 835, settle=2.0)

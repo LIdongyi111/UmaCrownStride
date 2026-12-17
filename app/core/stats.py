@@ -16,6 +16,9 @@ from pathlib import Path
 import numpy as np
 
 BAR_ROI = (228, 158, 578, 166)  # 抄 MaaUma larc_vitality_preview._ROI：条子中间那一条带
+# 体力上限 100 时，体力条从 ROI 左沿到右端的像素长（2026-12-15 真机：上限 100→279px；
+# 事件「體力最大值+4」后上限 104→290px）。上限变大时条子会变长，所以 maxVital = 长度 / 2.79。
+VITAL_BAR_WIDTH_AT_100 = 279.0
 REMAIN_BOX = (30, 45, 130, 140)  # 左上「剩餘 N 回合」的大数字区
 
 # ---------------------------------------------------------------- 五维（速耐力根智）
@@ -28,21 +31,24 @@ REMAIN_BOX = (30, 45, 130, 140)  # 左上「剩餘 N 回合」的大数字区
 # `S` 被当成 `9`（速 1052→91052）、或者跨格粘连（力 812 读成 804119），
 # 而且还会掉尾位（意志力 1207→120）。改成逐格、且用 MaaUma 的框后就稳了。
 FIVE_STAT_ROIS = (
-    ("speed", (74, 854, 134, 884)),
-    ("stamina", (188, 854, 248, 884)),
-    ("power", (300, 854, 360, 884)),
-    ("guts", (413, 854, 473, 884)),
-    ("wisdom", (526, 854, 586, 884)),
+    ("speed", (74, 854, 142, 884)),
+    ("stamina", (188, 854, 256, 884)),
+    ("power", (300, 854, 368, 884)),
+    ("guts", (413, 854, 481, 884)),
+    ("wisdom", (526, 854, 594, 884)),
 )
 STAT_MAX = 1999      # MaaUma manifest 里每项 max
 
 
 def _read_small_number(shot: str | Path, box: tuple[int, int, int, int], maximum: int) -> int | None:
-    """在一格小数字里读数：**先字形库（warm 掩码，橙棕字）再 Windows OCR（4 倍、再 6 倍）**。
+    """在一格小数字里读数：**先字形库（warm 掩码，橙棕字）再 Windows OCR（3/4/5/6 倍多尺度投票）**。
 
     实测（回合 62 那帧，真值 1286/855/812/1207/854）：字形库只有 3 格能中（855/854 认不出），
-    所以必须两路都试；OCR 4 倍最稳（6 倍会把 855 看成 850、8 倍直接丢位）。
+    所以必须两路都试；单看 scale=4 在某些字体宽度下会掉尾位（2026-12-17 t064 883→88），
+    改用 3/4/5/6 倍投票（票数相同优先位数更多的值）后稳定。
     """
+    from collections import Counter
+
     from app.core import glyphs, ocr
 
     try:
@@ -51,14 +57,18 @@ def _read_small_number(shot: str | Path, box: tuple[int, int, int, int], maximum
             return int(got["value"])
     except Exception:  # noqa: BLE001 —— 字形库挂了还有 OCR
         pass
-    for scale in (4, 6):
+    votes: list[int] = []
+    for scale in (3, 4, 5, 6):
         try:
             nums = ocr.numbers_in(shot, box, scale=scale)
         except Exception:  # noqa: BLE001
             continue
         if len(nums) == 1 and 0 < nums[0] <= maximum:
-            return int(nums[0])
-    return None
+            votes.append(int(nums[0]))
+    if not votes:
+        return None
+    counts = Counter(votes)
+    return max(counts.items(), key=lambda kv: (kv[1], len(str(kv[0])), kv[0]))[0]
 
 
 def read_five_stats(shot: str | Path) -> dict:
@@ -92,6 +102,9 @@ def vital(shot: str | Path) -> dict:
       normal S>=150 & V>=205
       cost   S>=100 & 85<=V<=185
       recov  30<=S<150 & V>=225
+
+    `max` 是体力上限：**条子全长随上限变长**（上限 100 → 279px、104 → 290px，2026-12-15 真机），
+    所以用 width / 2.79 反推，不再一直写死 100。
     """
     import cv2
     import numpy as np
@@ -99,7 +112,7 @@ def vital(shot: str | Path) -> dict:
 
     rgb = np.asarray(Image.open(shot).convert("RGB"))
     if rgb.shape[:2] != (1280, 720):
-        return {"value": None, "after": None, "ok": False, "why": "not_720x1280"}
+        return {"value": None, "after": None, "max": None, "ok": False, "why": "not_720x1280"}
     bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
     x1, y1, x2, y2 = BAR_ROI
     crop = bgr[y1:y2, x1:x2]
@@ -114,7 +127,8 @@ def vital(shot: str | Path) -> dict:
 
     end = next((a for a, b, kind in _runs(labels) if kind == 0 and b - a >= 3), None)
     if end is None or not 265 <= end <= 340:
-        return {"value": None, "after": None, "ok": False, "why": f"bar_geometry_unrecognized(end={end})"}
+        return {"value": None, "after": None, "max": None, "ok": False,
+                "why": f"bar_geometry_unrecognized(end={end})"}
     body = labels[:end].copy()
     for a, b, kind in _runs(body):
         if kind == 0:
@@ -123,13 +137,16 @@ def vital(shot: str | Path) -> dict:
     cost = int(np.count_nonzero(body == 3))
     recovery = int(np.count_nonzero(body == 4))
     if normal + cost + recovery == 0:
-        return {"value": None, "after": None, "ok": False, "why": "no_segments"}
+        return {"value": None, "after": None, "max": None, "ok": False, "why": "no_segments"}
     # UAF 剧本：智力训练**也扣体力、不回复**（用户确认），所以淡色段（MaaUma 里的 recovery）
     # 在 UAF 一律按「要扣掉的量」算，并进 cost。
     cost += recovery
     now = round(100 * (normal + cost) / end, 1)
     after = round(100 * normal / end, 1)
-    return {"value": now, "after": after, "ok": True, "why": "",
+    max_vital = int(round(100.0 * end / VITAL_BAR_WIDTH_AT_100))
+    if not (50 <= max_vital <= 300):
+        max_vital = None
+    return {"value": now, "after": after, "max": max_vital, "ok": True, "why": "",
             "normal": normal, "cost": cost, "recovery": recovery, "width": int(end)}
 
 

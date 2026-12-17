@@ -430,10 +430,31 @@ def main(argv: list[str] | None = None) -> int:
     adb.screenshot(pt_shot)
     # ⚠️ 框子左边原来写 600：**4 位数的「1」正好被切掉**（2026-12-13 实测 1806 读成 806，
     # 白框实际从 x≈607 起、字宽 ~90px）。放宽到 590 之后 2/3/4 倍缩放都读对 1806。
-    pts = numbers_in(pt_shot, (590, 835, 710, 905), scale=2)
-    if pts:
-        skill_pt = pts[0]
-        print(f"→ skillPt = {skill_pt}")
+    # 2026-12-15 实测单用 2 倍会抖：151 读不出、160 读成 760；取 2/3/4 倍缩放的多数票。
+    pt_vals: list[int] = []
+    for sc in (2, 3, 4):
+        try:
+            pts = numbers_in(pt_shot, (590, 835, 710, 905), scale=sc)
+        except Exception:  # noqa: BLE001
+            pts = []
+        if pts:
+            pt_vals.append(int(pts[0]))
+    if pt_vals:
+        counts: dict[int, int] = {}
+        for val in pt_vals:
+            counts[val] = counts.get(val, 0) + 1
+        best = max(counts, key=lambda v: counts[v])
+        if counts[best] >= 2 or len(pt_vals) == 1:
+            skill_pt = best
+        else:
+            # 三票各不相同：技能点不花（只记录）→ 不该比旧值小；再取中位数
+            try:
+                prev_pt = int(json.loads(STATE_FILE.read_text(encoding="utf-8")).get("skillPt") or 0)
+            except Exception:  # noqa: BLE001
+                prev_pt = 0
+            cand = sorted(v for v in pt_vals if v >= prev_pt) or sorted(pt_vals)
+            skill_pt = cand[len(cand) // 2]
+        print(f"→ skillPt = {skill_pt}（缩放 2/3/4 读数 {pt_vals}）")
     else:
         print("[warn] 技能Pt 没读到，沿用旧值")
 

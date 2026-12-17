@@ -12,11 +12,12 @@ import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PIL import Image
-from winsdk.windows.graphics.imaging import BitmapDecoder
-from winsdk.windows.media.ocr import OcrEngine
-from winsdk.windows.storage import FileAccessMode, StorageFile
+
+if TYPE_CHECKING:
+    from winsdk.windows.media.ocr import OcrEngine
 
 DIGITS = re.compile(r"^\d{1,6}$")
 
@@ -44,6 +45,8 @@ _engine: OcrEngine | None = None
 def _get_engine() -> OcrEngine:
     global _engine
     if _engine is None:
+        from winsdk.windows.media.ocr import OcrEngine
+
         _engine = OcrEngine.try_create_from_user_profile_languages()
         if _engine is None:
             raise RuntimeError("没有可用的 Windows OCR 语言包")
@@ -51,6 +54,9 @@ def _get_engine() -> OcrEngine:
 
 
 async def _ocr_path(path: str) -> list[OcrLine]:
+    from winsdk.windows.graphics.imaging import BitmapDecoder
+    from winsdk.windows.storage import FileAccessMode, StorageFile
+
     file = await StorageFile.get_file_from_path_async(path)
     stream = await file.open_async(FileAccessMode.READ)
     decoder = await BitmapDecoder.create_async(stream)

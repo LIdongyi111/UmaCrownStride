@@ -73,8 +73,9 @@ def read_goal(shot: Path) -> dict:
                         if value is not None:
                             remaining = value
                             break
+    # 只有「累積 N 名粉絲」（target > 0）才是粉丝目标；比赛目标卡没有这个 target。
     return {"target": target, "remaining": remaining,
-            "ok": remaining is not None, "lines": lines}
+            "ok": remaining is not None, "is_fan": target is not None and target > 0, "lines": lines}
 
 
 def warning(shot: Path) -> dict:

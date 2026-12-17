@@ -1,0 +1,2249 @@
+{
+ "source": {
+  "portrait_index": "MaaUma-Base 0.4.25 backend/data/uma_portrait_index.npz (GNU GPL v3)",
+  "catalog": "MaaUma-Base knowledge-tools/data/knowledge/entities.json (wiki-derived names)",
+  "copied_at": "2026-12-14"
+ },
+ "characters": {
+  "100101": {
+   "character_id": "1001",
+   "name_zh_cn": "特别周",
+   "name_zh_tw": "特別週",
+   "name_ja": "スペシャルウィーク",
+   "name_en": "Special Week",
+   "title_zh_cn": "特别梦想家",
+   "title_zh_tw": "[特別夢想家]",
+   "title_ja": "[スペシャルドリーマー]"
+  },
+  "100102": {
+   "character_id": "1001",
+   "name_zh_cn": "特别周",
+   "name_zh_tw": "特別週",
+   "name_ja": "スペシャルウィーク",
+   "name_en": "Special Week",
+   "title_zh_cn": "雀跃♪维他命心拍",
+   "title_zh_tw": "[跳躍♪富含維他命的心]",
+   "title_ja": "[ほっぴん♪ビタミンハート]"
+  },
+  "100103": {
+   "character_id": "1001",
+   "name_zh_cn": "特别周",
+   "name_zh_tw": "特別週",
+   "name_ja": "スペシャルウィーク",
+   "name_en": "Special Week",
+   "title_zh_cn": "[全国第一总大将]",
+   "title_zh_tw": "[日之本第一總大將]",
+   "title_ja": "[日之本一の総大将]"
+  },
+  "100201": {
+   "character_id": "1002",
+   "name_zh_cn": "无声铃鹿",
+   "name_zh_tw": "無聲鈴鹿",
+   "name_ja": "サイレンススズカ",
+   "name_en": "Silence Suzuka",
+   "title_zh_cn": "无声无邪",
+   "title_zh_tw": "[無聲純真]",
+   "title_ja": "[サイレントイノセンス]"
+  },
+  "100202": {
+   "character_id": "1002",
+   "name_zh_cn": "无声铃鹿",
+   "name_zh_tw": "無聲鈴鹿",
+   "name_ja": "サイレンススズカ",
+   "name_en": "Silence Suzuka",
+   "title_zh_cn": "[浪间翠玉]",
+   "title_zh_tw": "[波浪間的綠寶石]",
+   "title_ja": "[波間のエメラルド]"
+  },
+  "100301": {
+   "character_id": "1003",
+   "name_zh_cn": "东海帝王",
+   "name_zh_tw": "東海帝皇",
+   "name_ja": "トウカイテイオー",
+   "name_en": "Tokai Teio",
+   "title_zh_cn": "无上喜悦",
+   "title_zh_tw": "[歡樂巔峰]",
+   "title_ja": "[トップ・オブ・ジョイフル]"
+  },
+  "100302": {
+   "character_id": "1003",
+   "name_zh_cn": "东海帝王",
+   "name_zh_tw": "東海帝皇",
+   "name_ja": "トウカイテイオー",
+   "name_en": "Tokai Teio",
+   "title_zh_cn": "超越地平线",
+   "title_zh_tw": "[超越地平線]",
+   "title_ja": "[ビヨンド・ザ・ホライズン]"
+  },
+  "100303": {
+   "character_id": "1003",
+   "name_zh_cn": "东海帝王",
+   "name_zh_tw": "東海帝皇",
+   "name_ja": "トウカイテイオー",
+   "name_en": "Tokai Teio",
+   "title_zh_cn": "[紫云中的寻梦蝶]",
+   "title_zh_tw": "[紫雲下的追夢蝶]",
+   "title_ja": "[紫雲の夢見取り]"
+  },
+  "100401": {
+   "character_id": "1004",
+   "name_zh_cn": "丸善斯基",
+   "name_zh_tw": "丸善斯基",
+   "name_ja": "マルゼンスキー",
+   "name_en": "Maruzensky",
+   "title_zh_cn": "绯红方程式",
+   "title_zh_tw": "[嫣紅方程式]",
+   "title_ja": "[フォーミュラオブルージュ]"
+  },
+  "100402": {
+   "character_id": "1004",
+   "name_zh_cn": "丸善斯基",
+   "name_zh_tw": "丸善斯基",
+   "name_ja": "マルゼンスキー",
+   "name_en": "Maruzensky",
+   "title_zh_cn": "[飞跃☆夏夜]",
+   "title_zh_tw": "[飛越☆盛夏騎士]",
+   "title_ja": "[ぶっとび☆さまーナイト]"
+  },
+  "100403": {
+   "character_id": "1004",
+   "name_zh_cn": "丸善斯基",
+   "name_zh_tw": "丸善斯基",
+   "name_ja": "マルゼンスキー",
+   "name_en": "Maruzensky",
+   "title_zh_cn": null,
+   "title_zh_tw": "[祈福祝賀的神速天女]",
+   "title_ja": "[祝ひ寿ぐ神速天女]"
+  },
+  "100501": {
+   "character_id": "1005",
+   "name_zh_cn": "富士奇石",
+   "name_zh_tw": "富士奇石",
+   "name_ja": "フジキセキ",
+   "name_en": "Fuji Kiseki",
+   "title_zh_cn": "流星之歌剧",
+   "title_zh_tw": "[流星歌舞劇]",
+   "title_ja": "[シューティンスタァ・ルヴュ]"
+  },
+  "100502": {
+   "character_id": "1005",
+   "name_zh_cn": "富士奇石",
+   "name_zh_tw": "富士奇石",
+   "name_ja": "フジキセキ",
+   "name_en": "Fuji Kiseki",
+   "title_zh_cn": "[胜利之星]",
+   "title_zh_tw": "[勝利明星]",
+   "title_ja": "[シュクセ・エトワーレ]"
+  },
+  "100601": {
+   "character_id": "1006",
+   "name_zh_cn": "小栗帽",
+   "name_zh_tw": "小栗帽",
+   "name_ja": "オグリキャップ",
+   "name_en": "Oguri Cap",
+   "title_zh_cn": "星光鼓动",
+   "title_zh_tw": "[星光躍動]",
+   "title_ja": "[スターライトビート]"
+  },
+  "100602": {
+   "character_id": "1006",
+   "name_zh_cn": "小栗帽",
+   "name_zh_tw": "小栗帽",
+   "name_ja": "オグリキャップ",
+   "name_en": "Oguri Cap",
+   "title_zh_cn": "[奇迹的胜利之星]",
+   "title_zh_tw": "[奇蹟白星]",
+   "title_ja": "[キセキの白星]"
+  },
+  "100701": {
+   "character_id": "1007",
+   "name_zh_cn": "黄金船",
+   "name_zh_tw": "黃金船",
+   "name_ja": "ゴールドシップ",
+   "name_en": "Gold Ship",
+   "title_zh_cn": "赤色纷争",
+   "title_zh_tw": "[火紅鬥爭]",
+   "title_ja": "[レッドストライフ]"
+  },
+  "100702": {
+   "character_id": "1007",
+   "name_zh_cn": "黄金船",
+   "name_zh_tw": "黃金船",
+   "name_ja": "ゴールドシップ",
+   "name_en": "Gold Ship",
+   "title_zh_cn": "La mode 564",
+   "title_zh_tw": "[RUN！亂！亂槍射手！！]",
+   "title_ja": "[RUN！乱！ランチャー！！]"
+  },
+  "100703": {
+   "character_id": "1007",
+   "name_zh_cn": "黄金船",
+   "name_zh_tw": "黃金船",
+   "name_ja": "ゴールドシップ",
+   "name_en": "Gold Ship",
+   "title_zh_cn": "[La mode 564]",
+   "title_zh_tw": "[La mode 564]",
+   "title_ja": "[La mode 564]"
+  },
+  "100801": {
+   "character_id": "1008",
+   "name_zh_cn": "伏特加",
+   "name_zh_tw": "伏特加",
+   "name_ja": "ウオッカ",
+   "name_en": "Vodka",
+   "title_zh_cn": "极速狂飙",
+   "title_zh_tw": "[狂野極速]",
+   "title_ja": "[ワイルドトップギア]"
+  },
+  "100802": {
+   "character_id": "1008",
+   "name_zh_cn": "伏特加",
+   "name_zh_tw": "伏特加",
+   "name_ja": "ウオッカ",
+   "name_en": "Vodka",
+   "title_zh_cn": "[不会结冰的生命之水]",
+   "title_zh_tw": "[不凍的生命之水]",
+   "title_ja": "[不凍のアクア・ウィタエ]"
+  },
+  "100901": {
+   "character_id": "1009",
+   "name_zh_cn": "大和赤骥",
+   "name_zh_tw": "大和赤驥",
+   "name_ja": "ダイワスカーレット",
+   "name_en": "Daiwa Scarlet",
+   "title_zh_cn": "蔚蓝顶点",
+   "title_zh_tw": "[蒼藍巔峰]",
+   "title_ja": "[トップ・オブ・ブルー]"
+  },
+  "100902": {
+   "character_id": "1009",
+   "name_zh_cn": "大和赤骥",
+   "name_zh_tw": "大和赤驥",
+   "name_ja": "ダイワスカーレット",
+   "name_en": "Daiwa Scarlet",
+   "title_zh_cn": "[绯红的星月之夜]",
+   "title_zh_tw": "[緋紅的星落之夜]",
+   "title_ja": "[緋色のニュイ・エトワレ]"
+  },
+  "101001": {
+   "character_id": "1010",
+   "name_zh_cn": "大树快车",
+   "name_zh_tw": "大樹快車",
+   "name_ja": "タイキシャトル",
+   "name_en": "Taiki Shuttle",
+   "title_zh_cn": "狂野边境",
+   "title_zh_tw": "[野性邊境]",
+   "title_ja": "[ワイルド・フロンティア]"
+  },
+  "101002": {
+   "character_id": "1010",
+   "name_zh_cn": "大树快车",
+   "name_zh_tw": "大樹快車",
+   "name_ja": "タイキシャトル",
+   "name_en": "Taiki Shuttle",
+   "title_zh_cn": "[Bubblegum☆Memories]",
+   "title_zh_tw": "[Bubblegum☆Memories]",
+   "title_ja": "[Bubblegum☆Memories]"
+  },
+  "101101": {
+   "character_id": "1011",
+   "name_zh_cn": "草上飞",
+   "name_zh_tw": "草上飛",
+   "name_ja": "グラスワンダー",
+   "name_en": "Grass Wonder",
+   "title_zh_cn": "穿岩绀蓝",
+   "title_zh_tw": "[穿岩之青]",
+   "title_ja": "[岩穿つ青]"
+  },
+  "101102": {
+   "character_id": "1011",
+   "name_zh_cn": "草上飞",
+   "name_zh_tw": "草上飛",
+   "name_ja": "グラスワンダー",
+   "name_en": "Grass Wonder",
+   "title_zh_cn": "[圣翠治愈师]",
+   "title_zh_tw": "[神聖翡翠治癒師]",
+   "title_ja": "[セイントジェード・ヒーラー]"
+  },
+  "101103": {
+   "character_id": "1011",
+   "name_zh_cn": "草上飞",
+   "name_zh_tw": "草上飛",
+   "name_ja": "グラスワンダー",
+   "name_en": "Grass Wonder",
+   "title_zh_cn": null,
+   "title_zh_tw": "[蒼炎之譽]",
+   "title_ja": "[蒼炎の誉]"
+  },
+  "101201": {
+   "character_id": "1012",
+   "name_zh_cn": "菱亚马逊",
+   "name_zh_tw": "菱亞馬遜",
+   "name_ja": "ヒシアマゾン",
+   "name_en": "Hishi Amazon",
+   "title_zh_cn": "亚马逊战士",
+   "title_zh_tw": "[亞馬遜青金石]",
+   "title_ja": "[アマゾネス・ラピス]"
+  },
+  "101202": {
+   "character_id": "1012",
+   "name_zh_cn": "菱亚马逊",
+   "name_zh_tw": "菱亞馬遜",
+   "name_ja": "ヒシアマゾン",
+   "name_en": "Hishi Amazon",
+   "title_zh_cn": "[Hungry Veil]",
+   "title_zh_tw": "[Hungry Veil]",
+   "title_ja": "[Hungry Veil]"
+  },
+  "101301": {
+   "character_id": "1013",
+   "name_zh_cn": "目白麦昆",
+   "name_zh_tw": "目白麥昆",
+   "name_ja": "メジロマックイーン",
+   "name_en": "Mejiro McQueen",
+   "title_zh_cn": "优雅前行",
+   "title_zh_tw": "[優雅線條]",
+   "title_ja": "[エレガンス・ライン]"
+  },
+  "101302": {
+   "character_id": "1013",
+   "name_zh_cn": "目白麦昆",
+   "name_zh_tw": "目白麥昆",
+   "name_ja": "メジロマックイーン",
+   "name_en": "Mejiro McQueen",
+   "title_zh_cn": "天空的尽头",
+   "title_zh_tw": "[空之盡頭]",
+   "title_ja": "[エンド・オブ・スカイ]"
+  },
+  "101303": {
+   "character_id": "1013",
+   "name_zh_cn": "目白麦昆",
+   "name_zh_tw": "目白麥昆",
+   "name_ja": "メジロマックイーン",
+   "name_en": "Mejiro McQueen",
+   "title_zh_cn": "[涟漪佳人]",
+   "title_zh_tw": "[漣漪窈窕淑女]",
+   "title_ja": "[さざ波フェアレディ]"
+  },
+  "101401": {
+   "character_id": "1014",
+   "name_zh_cn": "神鹰",
+   "name_zh_tw": "神鷹",
+   "name_ja": "エルコンドルパサー",
+   "name_en": "El Condor Pasa",
+   "title_zh_cn": "神鹰☆Number 1",
+   "title_zh_tw": "[神鷹☆Número 1]",
+   "title_ja": "[エル☆Número 1]"
+  },
+  "101402": {
+   "character_id": "1014",
+   "name_zh_cn": "神鹰",
+   "name_zh_tw": "神鷹",
+   "name_ja": "エルコンドルパサー",
+   "name_en": "El Condor Pasa",
+   "title_zh_cn": "[羽蛇武斗家]",
+   "title_zh_tw": "[羽蛇神武鬥家]",
+   "title_ja": "[ククルカン・モンク]"
+  },
+  "101501": {
+   "character_id": "1015",
+   "name_zh_cn": "好歌剧",
+   "name_zh_tw": "好歌劇",
+   "name_ja": "テイエムオペラオー",
+   "name_en": "TM Opera O",
+   "title_zh_cn": "你的太阳！",
+   "title_zh_tw": "[你的太陽！]",
+   "title_ja": "[オー・ソレ・スーオ！]"
+  },
+  "101502": {
+   "character_id": "1015",
+   "name_zh_cn": "好歌剧",
+   "name_zh_tw": "好歌劇",
+   "name_ja": "テイエムオペラオー",
+   "name_en": "TM Opera O",
+   "title_zh_cn": "[新春初晴·宝蓝绚烂]",
+   "title_zh_tw": "[初晴．湛藍絢爛]",
+   "title_ja": "[初晴・青き絢爛]"
+  },
+  "101601": {
+   "character_id": "1016",
+   "name_zh_cn": "成田白仁",
+   "name_zh_tw": "成田白仁",
+   "name_ja": "ナリタブライアン",
+   "name_en": "Narita Brian",
+   "title_zh_cn": "Maverick",
+   "title_zh_tw": "[Maverick]",
+   "title_ja": "[Maverick]"
+  },
+  "101602": {
+   "character_id": "1016",
+   "name_zh_cn": "成田白仁",
+   "name_zh_tw": "成田白仁",
+   "name_ja": "ナリタブライアン",
+   "name_en": "Narita Brian",
+   "title_zh_cn": "饿狼",
+   "title_zh_tw": "[餓狼]",
+   "title_ja": "[餓狼]"
+  },
+  "101701": {
+   "character_id": "1017",
+   "name_zh_cn": "鲁道夫象征",
+   "name_zh_tw": "魯道夫象徵",
+   "name_ja": "シンボリルドルフ",
+   "name_en": "Symboli Rudolf",
+   "title_zh_cn": "皇帝",
+   "title_zh_tw": "[皇帝之路]",
+   "title_ja": "[ロード・オブ・エンペラー]"
+  },
+  "101702": {
+   "character_id": "1017",
+   "name_zh_cn": "鲁道夫象征",
+   "name_zh_tw": "魯道夫象徵",
+   "name_ja": "シンボリルドルフ",
+   "name_en": "Symboli Rudolf",
+   "title_zh_cn": "[皓月下的神箭手]",
+   "title_zh_tw": "[皓月下的弓手]",
+   "title_ja": "[皓月の弓取り]"
+  },
+  "101801": {
+   "character_id": "1018",
+   "name_zh_cn": "气槽",
+   "name_zh_tw": "氣槽",
+   "name_ja": "エアグルーヴ",
+   "name_en": "Air Groove",
+   "title_zh_cn": "皇后大道",
+   "title_zh_tw": "[女帝之路]",
+   "title_ja": "[エンプレスロード]"
+  },
+  "101802": {
+   "character_id": "1018",
+   "name_zh_cn": "气槽",
+   "name_zh_tw": "氣槽",
+   "name_ja": "エアグルーヴ",
+   "name_en": "Air Groove",
+   "title_zh_cn": "[橡木王冠]",
+   "title_zh_tw": "[榮譽橡木冠]",
+   "title_ja": "[クエルクス・キウィーリス]"
+  },
+  "101901": {
+   "character_id": "1019",
+   "name_zh_cn": "爱丽数码",
+   "name_zh_tw": "愛麗數碼",
+   "name_ja": "アグネスデジタル",
+   "name_en": "Agnes Digital",
+   "title_zh_cn": "超特急！全色特殊PP",
+   "title_zh_tw": "[超特急！全彩特殊膜]",
+   "title_ja": "[超特急！フルカラー特殊PP]"
+  },
+  "101902": {
+   "character_id": "1019",
+   "name_zh_cn": "爱丽数码",
+   "name_zh_tw": "愛麗數碼",
+   "name_ja": "アグネスデジタル",
+   "name_en": "Agnes Digital",
+   "title_zh_cn": "[爱丽♡僵尸]",
+   "title_zh_tw": "[愛麗♡殭屍]",
+   "title_ja": "[愛麗♡キョンシー]"
+  },
+  "102001": {
+   "character_id": "1020",
+   "name_zh_cn": "青云天空",
+   "name_zh_tw": "青雲天空",
+   "name_ja": "セイウンスカイ",
+   "name_en": "Seiun Sky",
+   "title_zh_cn": "青云垂钓",
+   "title_zh_tw": "[青雲釣術]",
+   "title_ja": "[あおぐもサミング]"
+  },
+  "102002": {
+   "character_id": "1020",
+   "name_zh_cn": "青云天空",
+   "name_zh_tw": "青雲天空",
+   "name_ja": "セイウンスカイ",
+   "name_en": "Seiun Sky",
+   "title_zh_cn": "[星夜猫咪舞会]",
+   "title_zh_tw": "[小貓咪的晚宴]",
+   "title_ja": "[ソワレ・ド・シャトン]"
+  },
+  "102101": {
+   "character_id": "1021",
+   "name_zh_cn": "玉藻十字",
+   "name_zh_tw": "玉藻十字",
+   "name_ja": "タマモクロス",
+   "name_en": "Tamamo Cross",
+   "title_zh_cn": "疾风迅雷",
+   "title_zh_tw": "[疾風迅雷]",
+   "title_ja": "[疾風迅雷]"
+  },
+  "102102": {
+   "character_id": "1021",
+   "name_zh_cn": "玉藻十字",
+   "name_zh_tw": "玉藻十字",
+   "name_ja": "タマモクロス",
+   "name_en": "Tamamo Cross",
+   "title_zh_cn": "[轰鸣雷神]",
+   "title_zh_tw": "[荒暴雷神]",
+   "title_ja": "[猛ル鳴神]"
+  },
+  "102201": {
+   "character_id": "1022",
+   "name_zh_cn": "美妙姿势",
+   "name_zh_tw": "美妙姿勢",
+   "name_ja": "ファインモーション",
+   "name_en": "Fine Motion",
+   "title_zh_cn": "Noble Seamair",
+   "title_zh_tw": "[Noble Seamair]",
+   "title_ja": "[Noble Seamair]"
+  },
+  "102202": {
+   "character_id": "1022",
+   "name_zh_cn": "美妙姿势",
+   "name_zh_tw": "美妙姿勢",
+   "name_ja": "ファインモーション",
+   "name_en": "Fine Motion",
+   "title_zh_cn": "[Titania]",
+   "title_zh_tw": "[Titania]",
+   "title_ja": "[Titania]"
+  },
+  "102301": {
+   "character_id": "1023",
+   "name_zh_cn": "琵琶晨光",
+   "name_zh_tw": "琵琶晨光",
+   "name_ja": "ビワハヤヒデ",
+   "name_en": "Biwa Hayahide",
+   "title_zh_cn": "pf.胜利方程式...",
+   "title_zh_tw": "[pf.Victory formula...]",
+   "title_ja": "[pf.Victory formula...]"
+  },
+  "102302": {
+   "character_id": "1023",
+   "name_zh_cn": "琵琶晨光",
+   "name_zh_tw": "琵琶晨光",
+   "name_ja": "ビワハヤヒデ",
+   "name_en": "Biwa Hayahide",
+   "title_zh_cn": "[嫣红圣诞颂歌]",
+   "title_zh_tw": "[聖夜紅袍頌歌]",
+   "title_ja": "[ノエルージュ・キャロル]"
+  },
+  "102303": {
+   "character_id": "1023",
+   "name_zh_cn": "琵琶晨光",
+   "name_zh_tw": "琵琶晨光",
+   "name_ja": "ビワハヤヒデ",
+   "name_en": "Biwa Hayahide",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Engineered Victory]",
+   "title_ja": "[Engineered Victory]"
+  },
+  "102401": {
+   "character_id": "1024",
+   "name_zh_cn": "重炮",
+   "name_zh_tw": "重砲",
+   "name_ja": "マヤノトップガン",
+   "name_en": "Mayano Top Gun",
+   "title_zh_cn": "竞争☆领域",
+   "title_zh_tw": "[急飛☆區域]",
+   "title_ja": "[すくらんぶる☆ゾーン]"
+  },
+  "102402": {
+   "character_id": "1024",
+   "name_zh_cn": "重炮",
+   "name_zh_tw": "重砲",
+   "name_ja": "マヤノトップガン",
+   "name_en": "Mayano Top Gun",
+   "title_zh_cn": "[阳光花束]",
+   "title_zh_tw": "[陽光捧花]",
+   "title_ja": "[サンライト・ブーケ]"
+  },
+  "102403": {
+   "character_id": "1024",
+   "name_zh_cn": "重炮",
+   "name_zh_tw": "重砲",
+   "name_ja": "マヤノトップガン",
+   "name_en": "Mayano Top Gun",
+   "title_zh_cn": null,
+   "title_zh_tw": "[搖滾☆MewMeow]",
+   "title_ja": "[ろっきん☆MewMeow]"
+  },
+  "102501": {
+   "character_id": "1025",
+   "name_zh_cn": "曼城茶座",
+   "name_zh_tw": "曼哈頓咖啡",
+   "name_ja": "マンハッタンカフェ",
+   "name_en": "Manhattan Cafe",
+   "title_zh_cn": "Creeping Black",
+   "title_zh_tw": "[Creeping Black]",
+   "title_ja": "[Creeping Black]"
+  },
+  "102502": {
+   "character_id": "1025",
+   "name_zh_cn": "曼城茶座",
+   "name_zh_tw": "曼哈頓咖啡",
+   "name_ja": "マンハッタンカフェ",
+   "name_en": "Manhattan Cafe",
+   "title_zh_cn": "[柳绿小夜]",
+   "title_zh_tw": "[柳綠小夜]",
+   "title_ja": "[柳緑小夜]"
+  },
+  "102601": {
+   "character_id": "1026",
+   "name_zh_cn": "美浦波旁",
+   "name_zh_tw": "美浦波旁",
+   "name_ja": "ミホノブルボン",
+   "name_en": "Mihono Bourbon",
+   "title_zh_cn": "MB-19890425",
+   "title_zh_tw": "[MB-19890425]",
+   "title_ja": "[MB-19890425]"
+  },
+  "102602": {
+   "character_id": "1026",
+   "name_zh_cn": "美浦波旁",
+   "name_zh_tw": "美浦波旁",
+   "name_ja": "ミホノブルボン",
+   "name_en": "Mihono Bourbon",
+   "title_zh_cn": "[CODE：淋面装饰]",
+   "title_zh_tw": "[CODE：淋面裝飾]",
+   "title_ja": "[CODE：グラサージュ]"
+  },
+  "102701": {
+   "character_id": "1027",
+   "name_zh_cn": "目白赖恩",
+   "name_zh_tw": "目白雷恩",
+   "name_ja": "メジロライアン",
+   "name_en": "Mejiro Ryan",
+   "title_zh_cn": "一往无前",
+   "title_zh_tw": "[勇往直前]",
+   "title_ja": "[ストレート・ライン]"
+  },
+  "102702": {
+   "character_id": "1027",
+   "name_zh_cn": "目白赖恩",
+   "name_zh_tw": "目白雷恩",
+   "name_ja": "メジロライアン",
+   "name_en": "Mejiro Ryan",
+   "title_zh_cn": "[玛格丽特拿铁]",
+   "title_zh_tw": "[雛菊．拿鐵]",
+   "title_ja": "[マーガレット・ラッテ]"
+  },
+  "102801": {
+   "character_id": "1028",
+   "name_zh_cn": "菱曙",
+   "name_zh_tw": "菱曙",
+   "name_ja": "ヒシアケボノ",
+   "name_en": "Hishi Akebono",
+   "title_zh_cn": "Buono☆alla moda",
+   "title_zh_tw": "[Buono☆時尚]",
+   "title_ja": "[ボーノ☆アラモーダ]"
+  },
+  "102901": {
+   "character_id": "1029",
+   "name_zh_cn": "雪之美人",
+   "name_zh_tw": "雪之美人",
+   "name_ja": "ユキノビジン",
+   "name_en": "Yukino Bijin",
+   "title_zh_cn": "棉胶布",
+   "title_zh_tw": "[好口愛好口愛的銀粟]",
+   "title_ja": "[めんこいめんこいむつのはな]"
+  },
+  "102902": {
+   "character_id": "1029",
+   "name_zh_cn": "雪之美人",
+   "name_zh_tw": "雪之美人",
+   "name_ja": "ユキノビジン",
+   "name_en": "Yukino Bijin",
+   "title_zh_cn": "[茶点雪女]",
+   "title_zh_tw": "[小茶點小雪精]",
+   "title_ja": "[茶の子雪ん子]"
+  },
+  "103001": {
+   "character_id": "1030",
+   "name_zh_cn": "米浴",
+   "name_zh_tw": "米浴",
+   "name_ja": "ライスシャワー",
+   "name_en": "Rice Shower",
+   "title_zh_cn": "蔷薇之梦",
+   "title_zh_tw": "[薔薇之夢]",
+   "title_ja": "[ローゼスドリーム]"
+  },
+  "103002": {
+   "character_id": "1030",
+   "name_zh_cn": "米浴",
+   "name_zh_tw": "米浴",
+   "name_ja": "ライスシャワー",
+   "name_en": "Rice Shower",
+   "title_zh_cn": "[Make up Vampire！]",
+   "title_zh_tw": "[Make up Vampire!]",
+   "title_ja": "[Make up Vampire!]"
+  },
+  "103003": {
+   "character_id": "1030",
+   "name_zh_cn": "米浴",
+   "name_zh_tw": "米浴",
+   "name_ja": "ライスシャワー",
+   "name_en": "Rice Shower",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Yummy Dreamy Fairy]",
+   "title_ja": "[Yummy Dreamy Fairy]"
+  },
+  "103101": {
+   "character_id": "1031",
+   "name_zh_cn": "艾尼斯风神",
+   "name_zh_tw": "艾尼風神",
+   "name_ja": "アイネスフウジン",
+   "name_en": "Ines Fujin",
+   "title_zh_cn": "空前狂热",
+   "title_zh_tw": "[全天候狂熱]",
+   "title_ja": "[オールタイム・フィーバー]"
+  },
+  "103102": {
+   "character_id": "1031",
+   "name_zh_cn": "艾尼斯风神",
+   "name_zh_tw": "艾尼風神",
+   "name_ja": "アイネスフウジン",
+   "name_en": "Ines Fujin",
+   "title_zh_cn": "[MELTY GIFT]",
+   "title_zh_tw": "[MELTY GIFT]",
+   "title_ja": "[MELTY GIFT]"
+  },
+  "103103": {
+   "character_id": "1031",
+   "name_zh_cn": "艾尼斯风神",
+   "name_zh_tw": "艾尼風神",
+   "name_ja": "アイネスフウジン",
+   "name_en": "Ines Fujin",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Hello Hello Island]",
+   "title_ja": "[Hello Hello Island]"
+  },
+  "103201": {
+   "character_id": "1032",
+   "name_zh_cn": "爱丽速子",
+   "name_zh_tw": "愛麗速子",
+   "name_ja": "アグネスタキオン",
+   "name_en": "Agnes Tachyon",
+   "title_zh_cn": "tach-nology",
+   "title_zh_tw": "[tach-nology]",
+   "title_ja": "[tach-nology]"
+  },
+  "103202": {
+   "character_id": "1032",
+   "name_zh_cn": "爱丽速子",
+   "name_zh_tw": "愛麗速子",
+   "name_ja": "アグネスタキオン",
+   "name_en": "Agnes Tachyon",
+   "title_zh_cn": "[Lunatic Lab]",
+   "title_zh_tw": "[Lunatic Lab]",
+   "title_ja": "[Lunatic Lab]"
+  },
+  "103203": {
+   "character_id": "1032",
+   "name_zh_cn": "爱丽速子",
+   "name_zh_tw": "愛麗速子",
+   "name_ja": "アグネスタキオン",
+   "name_en": "Agnes Tachyon",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Σ Experiment]",
+   "title_ja": "[Σ Experiment]"
+  },
+  "103301": {
+   "character_id": "1033",
+   "name_zh_cn": "爱慕织姬",
+   "name_zh_tw": "愛慕織姬",
+   "name_ja": "アドマイヤベガ",
+   "name_en": "Admire Vega",
+   "title_zh_cn": "Starry Nocturne",
+   "title_zh_tw": "[Starry Nocturne]",
+   "title_ja": "[Starry Nocturne]"
+  },
+  "103302": {
+   "character_id": "1033",
+   "name_zh_cn": "爱慕织姬",
+   "name_zh_tw": "愛慕織姬",
+   "name_ja": "アドマイヤベガ",
+   "name_en": "Admire Vega",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Glacialis Vega]",
+   "title_ja": "[Glacialis Vega]"
+  },
+  "103401": {
+   "character_id": "1034",
+   "name_zh_cn": "稻荷一",
+   "name_zh_tw": "稻荷一",
+   "name_ja": "イナリワン",
+   "name_en": "Inari One",
+   "title_zh_cn": "稻荷所缘江户紫",
+   "title_zh_tw": "[稻荷因緣江戶紫]",
+   "title_ja": "[稲荷所縁江戸紫]"
+  },
+  "103402": {
+   "character_id": "1034",
+   "name_zh_cn": "稻荷一",
+   "name_zh_tw": "稻荷一",
+   "name_ja": "イナリワン",
+   "name_en": "Inari One",
+   "title_zh_cn": "[梦之金原]",
+   "title_zh_tw": "[夢想的金原]",
+   "title_ja": "[夢ノ金原]"
+  },
+  "103501": {
+   "character_id": "1035",
+   "name_zh_cn": "胜利奖券",
+   "name_zh_tw": "勝利獎券",
+   "name_ja": "ウイニングチケット",
+   "name_en": "Winning Ticket",
+   "title_zh_cn": "Go To Winning!",
+   "title_zh_tw": "[Go To Winning!]",
+   "title_ja": "[Go To Winning!]"
+  },
+  "103502": {
+   "character_id": "1035",
+   "name_zh_cn": "胜利奖券",
+   "name_zh_tw": "勝利獎券",
+   "name_ja": "ウイニングチケット",
+   "name_en": "Winning Ticket",
+   "title_zh_cn": "[梦想传递员]",
+   "title_zh_tw": "[Dream Deliverer]",
+   "title_ja": "[Dream Deliverer]"
+  },
+  "103503": {
+   "character_id": "1035",
+   "name_zh_cn": "胜利奖券",
+   "name_zh_tw": "勝利獎券",
+   "name_ja": "ウイニングチケット",
+   "name_en": "Winning Ticket",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Glorious Coat]",
+   "title_ja": "[Glorious Coat]"
+  },
+  "103601": {
+   "character_id": "1036",
+   "name_zh_cn": "空中神宫",
+   "name_zh_tw": "空中神宮",
+   "name_ja": "エアシャカール",
+   "name_en": "Air Shakur",
+   "title_zh_cn": "unsigned",
+   "title_zh_tw": "[unsigned]",
+   "title_ja": "[unsigned]"
+  },
+  "103602": {
+   "character_id": "1036",
+   "name_zh_cn": "空中神宫",
+   "name_zh_tw": "空中神宮",
+   "name_ja": "エアシャカール",
+   "name_en": "Air Shakur",
+   "title_zh_cn": "[Belphegor's Prime]",
+   "title_zh_tw": "[Belphegor's Prime]",
+   "title_ja": "[Belphegor's Prime]"
+  },
+  "103701": {
+   "character_id": "1037",
+   "name_zh_cn": "荣进闪耀",
+   "name_zh_tw": "榮進閃耀",
+   "name_ja": "エイシンフラッシュ",
+   "name_en": "Eishin Flash",
+   "title_zh_cn": "Meisterschaft",
+   "title_zh_tw": "[Meisterschaft]",
+   "title_ja": "[Meisterschaft]"
+  },
+  "103702": {
+   "character_id": "1037",
+   "name_zh_cn": "荣进闪耀",
+   "name_zh_tw": "榮進閃耀",
+   "name_ja": "エイシンフラッシュ",
+   "name_en": "Eishin Flash",
+   "title_zh_cn": "[精确无比·巧克力大师]",
+   "title_zh_tw": "[精確無比巧克力師]",
+   "title_ja": "[コレクト・ショコラティエ]"
+  },
+  "103703": {
+   "character_id": "1037",
+   "name_zh_cn": "荣进闪耀",
+   "name_zh_tw": "榮進閃耀",
+   "name_ja": "エイシンフラッシュ",
+   "name_en": "Eishin Flash",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Reines Plätschern]",
+   "title_ja": "[Reines Plätschern]"
+  },
+  "103801": {
+   "character_id": "1038",
+   "name_zh_cn": "真机伶",
+   "name_zh_tw": "真機伶",
+   "name_ja": "カレンチャン",
+   "name_en": "Curren Chan",
+   "title_zh_cn": "闪电少女",
+   "title_zh_tw": "[閃光少女]",
+   "title_ja": "[フィーユ・エクレール]"
+  },
+  "103802": {
+   "character_id": "1038",
+   "name_zh_cn": "真机伶",
+   "name_zh_tw": "真機伶",
+   "name_ja": "カレンチャン",
+   "name_en": "Curren Chan",
+   "title_zh_cn": "[朔月挚爱]",
+   "title_zh_tw": "[朔月甜心]",
+   "title_ja": "[朔月のマ・シェリ]"
+  },
+  "103901": {
+   "character_id": "1039",
+   "name_zh_cn": "川上公主",
+   "name_zh_tw": "川上公主",
+   "name_ja": "カワカミプリンセス",
+   "name_en": "Kawakami Princess",
+   "title_zh_cn": "粉红色的公主",
+   "title_zh_tw": "[Princess of pink]",
+   "title_ja": "[プリンセス・オブ・ピンク]"
+  },
+  "103902": {
+   "character_id": "1039",
+   "name_zh_cn": "川上公主",
+   "name_zh_tw": "川上公主",
+   "name_ja": "カワカミプリンセス",
+   "name_en": "Kawakami Princess",
+   "title_zh_cn": "[水干抚子]",
+   "title_zh_tw": "[水干撫子]",
+   "title_ja": "[水干撫子]"
+  },
+  "104001": {
+   "character_id": "1040",
+   "name_zh_cn": "黄金城",
+   "name_zh_tw": "黃金城市",
+   "name_ja": "ゴールドシチー",
+   "name_en": "Gold City",
+   "title_zh_cn": "真我/1928",
+   "title_zh_tw": "[純正/1928]",
+   "title_ja": "[オーセンティック/1928]"
+  },
+  "104002": {
+   "character_id": "1040",
+   "name_zh_cn": "黄金城",
+   "name_zh_tw": "黃金城市",
+   "name_ja": "ゴールドシチー",
+   "name_en": "Gold City",
+   "title_zh_cn": "[秋樱舞娘]",
+   "title_zh_tw": "[秋櫻舞者]",
+   "title_ja": "[秋桜ダンツァトリーチェ]"
+  },
+  "104003": {
+   "character_id": "1040",
+   "name_zh_cn": "黄金城",
+   "name_zh_tw": "黃金城市",
+   "name_ja": "ゴールドシチー",
+   "name_en": "Gold City",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Boho Flare]",
+   "title_ja": "[Boho Flare]"
+  },
+  "104101": {
+   "character_id": "1041",
+   "name_zh_cn": "樱花进王",
+   "name_zh_tw": "櫻花驀進王",
+   "name_ja": "サクラバクシンオー",
+   "name_en": "Sakura Bakushin O",
+   "title_zh_cn": "樱花、暴进！",
+   "title_zh_tw": "[前進吧！櫻花]",
+   "title_ja": "[サクラ、すすめ！]"
+  },
+  "104102": {
+   "character_id": "1041",
+   "name_zh_cn": "樱花进王",
+   "name_zh_tw": "櫻花驀進王",
+   "name_ja": "サクラバクシンオー",
+   "name_en": "Sakura Bakushin O",
+   "title_zh_cn": "[赤热☆队长]",
+   "title_zh_tw": "[赤熱☆隊長]",
+   "title_ja": "[レッドホット☆リーダー]"
+  },
+  "104201": {
+   "character_id": "1042",
+   "name_zh_cn": "采珠",
+   "name_zh_tw": "採珠",
+   "name_ja": "シーキングザパール",
+   "name_en": "Seeking the Pearl",
+   "title_zh_cn": "Rocket☆Star",
+   "title_zh_tw": "[Rocket☆Star]",
+   "title_ja": "[Rocket☆Star]"
+  },
+  "104202": {
+   "character_id": "1042",
+   "name_zh_cn": "采珠",
+   "name_zh_tw": "採珠",
+   "name_ja": "シーキングザパール",
+   "name_en": "Seeking the Pearl",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Be♪Witched]",
+   "title_ja": "[Be♪Witched]"
+  },
+  "104301": {
+   "character_id": "1043",
+   "name_zh_cn": "新光风",
+   "name_zh_tw": "新光風",
+   "name_ja": "シンコウウインディ",
+   "name_en": "Shinko Windy",
+   "title_zh_cn": "Wicked Punk",
+   "title_zh_tw": "[Wicked Punk]",
+   "title_ja": "[Wicked Punk]"
+  },
+  "104401": {
+   "character_id": "1044",
+   "name_zh_cn": "东商变革",
+   "name_zh_tw": "東商變革",
+   "name_ja": "スイープトウショウ",
+   "name_en": "Sweep Tosho",
+   "title_zh_cn": "普拉塔纳斯·威奇",
+   "title_zh_tw": "[懸鈴木魔女]",
+   "title_ja": "[プラタナス・ウィッチ]"
+  },
+  "104402": {
+   "character_id": "1044",
+   "name_zh_cn": "东商变革",
+   "name_zh_tw": "東商變革",
+   "name_ja": "スイープトウショウ",
+   "name_en": "Sweep Tosho",
+   "title_zh_cn": null,
+   "title_zh_tw": "[實現憧憬的符文]",
+   "title_ja": "[リアライズ・ルーン]"
+  },
+  "104501": {
+   "character_id": "1045",
+   "name_zh_cn": "超级溪流",
+   "name_zh_tw": "超級小溪",
+   "name_ja": "スーパークリーク",
+   "name_en": "Super Creek",
+   "title_zh_cn": "潺潺溪流",
+   "title_zh_tw": "[低語溪流]",
+   "title_ja": "[マーマリングストリーム]"
+  },
+  "104502": {
+   "character_id": "1045",
+   "name_zh_cn": "超级溪流",
+   "name_zh_tw": "超級小溪",
+   "name_ja": "スーパークリーク",
+   "name_en": "Super Creek",
+   "title_zh_cn": "[雪纺丝带木乃伊]",
+   "title_zh_tw": "[雪紡緞帶木乃伊]",
+   "title_ja": "[シフォンリボンマミー]"
+  },
+  "104503": {
+   "character_id": "1045",
+   "name_zh_cn": "超级溪流",
+   "name_zh_tw": "超級小溪",
+   "name_ja": "スーパークリーク",
+   "name_en": "Super Creek",
+   "title_zh_cn": null,
+   "title_zh_tw": "[慈雨華影]",
+   "title_ja": "[慈雨華影]"
+  },
+  "104601": {
+   "character_id": "1046",
+   "name_zh_cn": "醒目飞鹰",
+   "name_zh_tw": "醒目飛鷹",
+   "name_ja": "スマートファルコン",
+   "name_en": "Smart Falcon",
+   "title_zh_cn": "Absolute☆LOVE",
+   "title_zh_tw": "[絕對純粹☆LOVE]",
+   "title_ja": "[あぶそりゅーと☆LOVE]"
+  },
+  "104602": {
+   "character_id": "1046",
+   "name_zh_cn": "醒目飞鹰",
+   "name_zh_tw": "醒目飛鷹",
+   "name_ja": "スマートファルコン",
+   "name_en": "Smart Falcon",
+   "title_zh_cn": "黄昏三人组",
+   "title_zh_tw": "[黃昏凱旋]",
+   "title_ja": "[黄昏トライアンフ]"
+  },
+  "104603": {
+   "character_id": "1046",
+   "name_zh_cn": "醒目飞鹰",
+   "name_zh_tw": "醒目飛鷹",
+   "name_ja": "スマートファルコン",
+   "name_en": "Smart Falcon",
+   "title_zh_cn": null,
+   "title_zh_tw": "[光輝☆舞棒者]",
+   "title_ja": "[ルミナス☆トワラー]"
+  },
+  "104701": {
+   "character_id": "1047",
+   "name_zh_cn": "荒漠英雄",
+   "name_zh_tw": "荒漠英雄",
+   "name_ja": "ゼンノロブロイ",
+   "name_en": "Zenno Rob Roy",
+   "title_zh_cn": "Heroic Author",
+   "title_zh_tw": "[Heroic Author]",
+   "title_ja": "[Heroic Author]"
+  },
+  "104702": {
+   "character_id": "1047",
+   "name_zh_cn": "荒漠英雄",
+   "name_zh_tw": "荒漠英雄",
+   "name_ja": "ゼンノロブロイ",
+   "name_en": "Zenno Rob Roy",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Inlaid Stories]",
+   "title_ja": "[Inlaid Stories]"
+  },
+  "104801": {
+   "character_id": "1048",
+   "name_zh_cn": "岛川乔丹",
+   "name_zh_tw": "島川喬登",
+   "name_ja": "トーセンジョーダン",
+   "name_en": "Tosen Jordan",
+   "title_zh_cn": "流行乐☆Joker",
+   "title_zh_tw": "[POPS☆JOKER]",
+   "title_ja": "[ポップス☆ジョーカー]"
+  },
+  "104802": {
+   "character_id": "1048",
+   "name_zh_cn": "岛川乔丹",
+   "name_zh_tw": "島川喬登",
+   "name_ja": "トーセンジョーダン",
+   "name_en": "Tosen Jordan",
+   "title_zh_cn": "[Aurore☆Vacances]",
+   "title_zh_tw": "[Aurore☆Vacances]",
+   "title_ja": "[Aurore☆Vacances]"
+  },
+  "104901": {
+   "character_id": "1049",
+   "name_zh_cn": "中山庆典",
+   "name_zh_tw": "中山慶典",
+   "name_ja": "ナカヤマフェスタ",
+   "name_en": "Nakayama Festa",
+   "title_zh_cn": "死中求生",
+   "title_zh_tw": "[死中求活]",
+   "title_ja": "[死中求活]"
+  },
+  "105001": {
+   "character_id": "1050",
+   "name_zh_cn": "成田大进",
+   "name_zh_tw": "成田大進",
+   "name_ja": "ナリタタイシン",
+   "name_en": "Narita Taishin",
+   "title_zh_cn": "Nevertheless",
+   "title_zh_tw": "[Nevertheless]",
+   "title_ja": "[Nevertheless]"
+  },
+  "105002": {
+   "character_id": "1050",
+   "name_zh_cn": "成田大进",
+   "name_zh_tw": "成田大進",
+   "name_ja": "ナリタタイシン",
+   "name_en": "Narita Taishin",
+   "title_zh_cn": "[另类工程师]",
+   "title_zh_tw": "[與眾不同的技師]",
+   "title_ja": "[ディファレンス・エンジニア]"
+  },
+  "105003": {
+   "character_id": "1050",
+   "name_zh_cn": "成田大进",
+   "name_zh_tw": "成田大進",
+   "name_ja": "ナリタタイシン",
+   "name_en": "Narita Taishin",
+   "title_zh_cn": null,
+   "title_zh_tw": "[迷光追越]",
+   "title_ja": "[迷光オーヴァライド]"
+  },
+  "105101": {
+   "character_id": "1051",
+   "name_zh_cn": "西野花",
+   "name_zh_tw": "西野花",
+   "name_ja": "ニシノフラワー",
+   "name_en": "Nishino Flower",
+   "title_zh_cn": "层叠花瓣",
+   "title_zh_tw": "[重瓣花朵]",
+   "title_ja": "[ティアード・ペタル]"
+  },
+  "105102": {
+   "character_id": "1051",
+   "name_zh_cn": "西野花",
+   "name_zh_tw": "西野花",
+   "name_ja": "ニシノフラワー",
+   "name_en": "Nishino Flower",
+   "title_zh_cn": "[Sweet Juneberry]",
+   "title_zh_tw": "[Sweet Juneberry]",
+   "title_ja": "[Sweet Juneberry]"
+  },
+  "105201": {
+   "character_id": "1052",
+   "name_zh_cn": "乌拉拉",
+   "name_zh_tw": "春烏菈菈",
+   "name_ja": "ハルウララ",
+   "name_en": "Haru Urara",
+   "title_zh_cn": "乌拉拉一等奖♪",
+   "title_zh_tw": "[烏菈菈得第一♪]",
+   "title_ja": "[うららん一等賞♪]"
+  },
+  "105202": {
+   "character_id": "1052",
+   "name_zh_cn": "乌拉拉",
+   "name_zh_tw": "春烏菈菈",
+   "name_ja": "ハルウララ",
+   "name_en": "Haru Urara",
+   "title_zh_cn": "[明媚新春♪樱花绽放]",
+   "title_zh_tw": "[初烏菈菈♪櫻花綻放]",
+   "title_ja": "[初うらら♪さくさくら]"
+  },
+  "105301": {
+   "character_id": "1053",
+   "name_zh_cn": "青竹回忆",
+   "name_zh_tw": "青竹回憶",
+   "name_ja": "バンブーメモリー",
+   "name_en": "Bamboo Memory",
+   "title_zh_cn": "黑铁大志",
+   "title_zh_tw": "[黑鐵大志]",
+   "title_ja": "[黒鉄の大志]"
+  },
+  "105302": {
+   "character_id": "1053",
+   "name_zh_cn": "青竹回忆",
+   "name_zh_tw": "青竹回憶",
+   "name_ja": "バンブーメモリー",
+   "name_en": "Bamboo Memory",
+   "title_zh_cn": "[Ultra☆Marine]",
+   "title_zh_tw": "[Ultra☆Marine]",
+   "title_ja": "[Ultra☆Marine]"
+  },
+  "105401": {
+   "character_id": "1054",
+   "name_zh_cn": "微光飞驹",
+   "name_zh_tw": "微光飛駒",
+   "name_ja": "ビコーペガサス",
+   "name_en": "Biko Pegasus",
+   "title_zh_cn": "疾风飞驹·零式",
+   "title_zh_tw": "[疾風飛駒．零式]",
+   "title_ja": "[疾風ペガサス・零式]"
+  },
+  "105501": {
+   "character_id": "1055",
+   "name_zh_cn": "美丽周日",
+   "name_zh_tw": "美麗週日",
+   "name_ja": "マーベラスサンデー",
+   "name_en": "Marvelous Sunday",
+   "title_zh_cn": "☆基拉★多奇☆瓦克∞马贝∞",
+   "title_zh_tw": "[☆閃耀★怦然☆雀躍∞美麗∞]",
+   "title_ja": "[☆キラ★ドキ☆ワク∞マベ∞]"
+  },
+  "105601": {
+   "character_id": "1056",
+   "name_zh_cn": "待兼福来",
+   "name_zh_tw": "待兼福來",
+   "name_ja": "マチカネフクキタル",
+   "name_en": "Matikanefukukitaru",
+   "title_zh_cn": "运气高升☆祈福运来",
+   "title_zh_tw": "[運勢上升☆好運臨門]",
+   "title_ja": "[運気上昇☆幸福万来]"
+  },
+  "105602": {
+   "character_id": "1056",
+   "name_zh_cn": "待兼福来",
+   "name_zh_tw": "待兼福來",
+   "name_ja": "マチカネフクキタル",
+   "name_en": "Matikanefukukitaru",
+   "title_zh_cn": "[吉兆秋风]",
+   "title_zh_tw": "[吉兆初現]",
+   "title_ja": "[吉兆・初あらし]"
+  },
+  "105701": {
+   "character_id": "1057",
+   "name_zh_cn": "千明代表",
+   "name_zh_tw": "千明代表",
+   "name_ja": "ミスターシービー",
+   "name_en": "Mr. C.B.",
+   "title_zh_cn": "Clear Bliss",
+   "title_zh_tw": "[Clear Bliss]",
+   "title_ja": "[Clear Bliss]"
+  },
+  "105702": {
+   "character_id": "1057",
+   "name_zh_cn": "千明代表",
+   "name_zh_tw": "千明代表",
+   "name_ja": "ミスターシービー",
+   "name_en": "Mr. C.B.",
+   "title_zh_cn": null,
+   "title_zh_tw": "[絢爛花道歌舞之人]",
+   "title_ja": "[絢爛花道歌舞く君]"
+  },
+  "105801": {
+   "character_id": "1058",
+   "name_zh_cn": "名将怒涛",
+   "name_zh_tw": "名將怒濤",
+   "name_ja": "メイショウドトウ",
+   "name_en": "Meisho Doto",
+   "title_zh_cn": "蓝色/怒涛",
+   "title_zh_tw": "[湛藍/湧濤]",
+   "title_ja": "[ブルー/レイジング]"
+  },
+  "105802": {
+   "character_id": "1058",
+   "name_zh_cn": "名将怒涛",
+   "name_zh_tw": "名將怒濤",
+   "name_ja": "メイショウドトウ",
+   "name_en": "Meisho Doto",
+   "title_zh_cn": "[Dot-o'-Lantern]",
+   "title_zh_tw": "[Dot-o'-Lantern]",
+   "title_ja": "[Dot-o'-Lantern]"
+  },
+  "105901": {
+   "character_id": "1059",
+   "name_zh_cn": "目白多伯",
+   "name_zh_tw": "目白多伯",
+   "name_ja": "メジロドーベル",
+   "name_en": "Mejiro Dober",
+   "title_zh_cn": "乖僻血脉",
+   "title_zh_tw": "[Twisted Line]",
+   "title_ja": "[ツイステッド・ライン]"
+  },
+  "105902": {
+   "character_id": "1059",
+   "name_zh_cn": "目白多伯",
+   "name_zh_tw": "目白多伯",
+   "name_ja": "メジロドーベル",
+   "name_en": "Mejiro Dober",
+   "title_zh_cn": "[假日宝石蓝]",
+   "title_zh_tw": "[藍寶石假期]",
+   "title_ja": "[バカンス・サフィール]"
+  },
+  "106001": {
+   "character_id": "1060",
+   "name_zh_cn": "优秀素质",
+   "name_zh_tw": "優秀素質",
+   "name_ja": "ナイスネイチャ",
+   "name_en": "Nice Nature",
+   "title_zh_cn": "绯青缎带",
+   "title_zh_tw": "[聖誕紅緞帶]",
+   "title_ja": "[ポインセチア・リボン]"
+  },
+  "106002": {
+   "character_id": "1060",
+   "name_zh_cn": "优秀素质",
+   "name_zh_tw": "優秀素質",
+   "name_ja": "ナイスネイチャ",
+   "name_en": "Nice Nature",
+   "title_zh_cn": "[RUN＆WIN]",
+   "title_zh_tw": "[RUN＆WIN]",
+   "title_ja": "[RUN＆WIN]"
+  },
+  "106003": {
+   "character_id": "1060",
+   "name_zh_cn": "优秀素质",
+   "name_zh_tw": "優秀素質",
+   "name_ja": "ナイスネイチャ",
+   "name_en": "Nice Nature",
+   "title_zh_cn": "[重叠交织的心意]",
+   "title_zh_tw": "[萬千祈願]",
+   "title_ja": "[ネガイノカサネ]"
+  },
+  "106101": {
+   "character_id": "1061",
+   "name_zh_cn": "帝王光辉",
+   "name_zh_tw": "帝王光輝",
+   "name_ja": "キングヘイロー",
+   "name_en": "King Halo",
+   "title_zh_cn": "翠玉之王",
+   "title_zh_tw": "[綠寶石之王]",
+   "title_ja": "[キング・オブ・エメラルド]"
+  },
+  "106102": {
+   "character_id": "1061",
+   "name_zh_cn": "帝王光辉",
+   "name_zh_tw": "帝王光輝",
+   "name_ja": "キングヘイロー",
+   "name_en": "King Halo",
+   "title_zh_cn": "[洁白傲气的激励之服]",
+   "title_zh_tw": "[潔白高貴的激勵之服]",
+   "title_ja": "[白く気高き激励の装]"
+  },
+  "106103": {
+   "character_id": "1061",
+   "name_zh_cn": "帝王光辉",
+   "name_zh_tw": "帝王光輝",
+   "name_ja": "キングヘイロー",
+   "name_en": "King Halo",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Evergreen Identity]",
+   "title_ja": "[Evergreen Identity]"
+  },
+  "106201": {
+   "character_id": "1062",
+   "name_zh_cn": "待兼诗歌剧",
+   "name_zh_tw": "待兼唐懷瑟",
+   "name_ja": "マチカネタンホイザ",
+   "name_en": "Matikanetannhauser",
+   "title_zh_cn": "锵锵～斜装登场",
+   "title_zh_tw": "[鏘鏘～斜裝登場]",
+   "title_ja": "[ぱんぱかティルトット]"
+  },
+  "106202": {
+   "character_id": "1062",
+   "name_zh_cn": "待兼诗歌剧",
+   "name_zh_tw": "待兼唐懷瑟",
+   "name_ja": "マチカネタンホイザ",
+   "name_en": "Matikanetannhauser",
+   "title_zh_cn": "[碧蓝湍流]",
+   "title_zh_tw": "[藍色‧亂流]",
+   "title_ja": "[ブルー・タービュランス]"
+  },
+  "106301": {
+   "character_id": "1063",
+   "name_zh_cn": "生野狄杜斯",
+   "name_zh_tw": "生野狄杜斯",
+   "name_ja": "イクノディクタス",
+   "name_en": "Ikuno Dictus",
+   "title_zh_cn": "[Mantle of Steel]",
+   "title_zh_tw": "[Mantle of Steel]",
+   "title_ja": "[Mantle of Steel]"
+  },
+  "106401": {
+   "character_id": "1064",
+   "name_zh_cn": "目白善信",
+   "name_zh_tw": "目白善信",
+   "name_ja": "メジロパーマー",
+   "name_en": "Mejiro Palmer",
+   "title_zh_cn": "Line Breakthrough",
+   "title_zh_tw": "[Line Breakthrough]",
+   "title_ja": "[Line Breakthrough]"
+  },
+  "106402": {
+   "character_id": "1064",
+   "name_zh_cn": "目白善信",
+   "name_zh_tw": "目白善信",
+   "name_ja": "メジロパーマー",
+   "name_en": "Mejiro Palmer",
+   "title_zh_cn": "[赤诚的驯鹿小姐]",
+   "title_zh_tw": "[飽含真心的馴鹿]",
+   "title_ja": "[赤心のトナカイさん]"
+  },
+  "106501": {
+   "character_id": "1065",
+   "name_zh_cn": "大拓太阳神",
+   "name_zh_tw": "大德太陽",
+   "name_ja": "ダイタクヘリオス",
+   "name_en": "Daitaku Helios",
+   "title_zh_cn": "Fun☆Fun☆不坚持",
+   "title_zh_tw": "[Fun☆Fun☆派對夜]",
+   "title_ja": "[Fun☆Fun☆ぱりない]"
+  },
+  "106502": {
+   "character_id": "1065",
+   "name_zh_cn": "大拓太阳神",
+   "name_zh_tw": "大德太陽",
+   "name_ja": "ダイタクヘリオス",
+   "name_en": "Daitaku Helios",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Joyful Jamboree!]",
+   "title_ja": "[Joyful Jamboree!]"
+  },
+  "106601": {
+   "character_id": "1066",
+   "name_zh_cn": "双涡轮",
+   "name_zh_tw": "雙渦輪",
+   "name_ja": "ツインターボ",
+   "name_en": "Twin Turbo",
+   "title_zh_cn": "狂奔！涡轮引擎",
+   "title_zh_tw": "[暴衝！渦輪引擎]",
+   "title_ja": "[爆走！ターボエンジン]"
+  },
+  "106701": {
+   "character_id": "1067",
+   "name_zh_cn": "里见光钻",
+   "name_zh_tw": "里見光鑽",
+   "name_ja": "サトノダイヤモンド",
+   "name_en": "Satono Diamond",
+   "title_zh_cn": "Natural Brilliance",
+   "title_zh_tw": "[Natural Brilliance]",
+   "title_ja": "[Natural Brilliance]"
+  },
+  "106702": {
+   "character_id": "1067",
+   "name_zh_cn": "里见光钻",
+   "name_zh_tw": "里見光鑽",
+   "name_ja": "サトノダイヤモンド",
+   "name_en": "Satono Diamond",
+   "title_zh_cn": "施瓦利埃·布鲁",
+   "title_zh_tw": "[當家花旦・彌榮之翠]",
+   "title_ja": "[花形・弥栄之翠]"
+  },
+  "106703": {
+   "character_id": "1067",
+   "name_zh_cn": "里见光钻",
+   "name_zh_tw": "里見光鑽",
+   "name_ja": "サトノダイヤモンド",
+   "name_en": "Satono Diamond",
+   "title_zh_cn": "[苍蓝骑士]",
+   "title_zh_tw": "[蒼藍騎士]",
+   "title_ja": "[シュヴァリエ・ブル]"
+  },
+  "106801": {
+   "character_id": "1068",
+   "name_zh_cn": "北部玄驹",
+   "name_zh_tw": "北部玄駒",
+   "name_ja": "キタサンブラック",
+   "name_en": "Kitasan Black",
+   "title_zh_cn": "锦上添花",
+   "title_zh_tw": "[錦上．大判御輿]",
+   "title_ja": "[錦上・大判御輿]"
+  },
+  "106802": {
+   "character_id": "1068",
+   "name_zh_cn": "北部玄驹",
+   "name_zh_tw": "北部玄駒",
+   "name_ja": "キタサンブラック",
+   "name_en": "Kitasan Black",
+   "title_zh_cn": "偿愿谢幕之花",
+   "title_zh_tw": "[壓軸好戲・慶鶴之志]",
+   "title_ja": "[真打・慶鶴之志]"
+  },
+  "106803": {
+   "character_id": "1068",
+   "name_zh_cn": "北部玄驹",
+   "name_zh_tw": "北部玄駒",
+   "name_ja": "キタサンブラック",
+   "name_en": "Kitasan Black",
+   "title_zh_cn": "[满愿终舞花]",
+   "title_zh_tw": "[償願謝幕之花]",
+   "title_ja": "[結願のしまい華]"
+  },
+  "106901": {
+   "character_id": "1069",
+   "name_zh_cn": "樱花千代王",
+   "name_zh_tw": "櫻花千代王",
+   "name_ja": "サクラチヨノオー",
+   "name_en": "Sakura Chiyono O",
+   "title_zh_cn": "日下开山·樱花烂漫",
+   "title_zh_tw": "[天下第一花滿天]",
+   "title_ja": "[日下開山・花あかり]"
+  },
+  "106902": {
+   "character_id": "1069",
+   "name_zh_cn": "樱花千代王",
+   "name_zh_tw": "櫻花千代王",
+   "name_ja": "サクラチヨノオー",
+   "name_en": "Sakura Chiyono O",
+   "title_zh_cn": "[Fleur Enneigée]",
+   "title_zh_tw": "[Fleur Enneigée]",
+   "title_ja": "[Fleur Enneigée]"
+  },
+  "107001": {
+   "character_id": "1070",
+   "name_zh_cn": "天狼星象征",
+   "name_zh_tw": "天狼星象徵",
+   "name_ja": "シリウスシンボリ",
+   "name_en": "Sirius Symboli",
+   "title_zh_cn": "Féroce",
+   "title_zh_tw": "[Féroce]",
+   "title_ja": "[Féroce]"
+  },
+  "107002": {
+   "character_id": "1070",
+   "name_zh_cn": "天狼星象征",
+   "name_zh_tw": "天狼星象徵",
+   "name_ja": "シリウスシンボリ",
+   "name_en": "Sirius Symboli",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Louve stellaire]",
+   "title_ja": "[Louve stellaire]"
+  },
+  "107101": {
+   "character_id": "1071",
+   "name_zh_cn": "目白雅丹",
+   "name_zh_tw": "目白阿爾丹",
+   "name_ja": "メジロアルダン",
+   "name_en": "Mejiro Ardan",
+   "title_zh_cn": "斜绿泥石血脉",
+   "title_zh_tw": "[Clinochlore Line]",
+   "title_ja": "[クリノクロア・ライン]"
+  },
+  "107102": {
+   "character_id": "1071",
+   "name_zh_cn": "目白雅丹",
+   "name_zh_tw": "目白阿爾丹",
+   "name_ja": "メジロアルダン",
+   "name_en": "Mejiro Ardan",
+   "title_zh_cn": "[Neige Émeraude]",
+   "title_zh_tw": "[Neige Émeraude]",
+   "title_ja": "[Neige Émeraude]"
+  },
+  "107201": {
+   "character_id": "1072",
+   "name_zh_cn": "八重无敌",
+   "name_zh_tw": "八重無敵",
+   "name_ja": "ヤエノムテキ",
+   "name_en": "Yaeno Muteki",
+   "title_zh_cn": "四白流星之袭",
+   "title_zh_tw": "[四白流星襲擊]",
+   "title_ja": "[四白流星の襲]"
+  },
+  "107202": {
+   "character_id": "1072",
+   "name_zh_cn": "八重无敌",
+   "name_zh_tw": "八重無敵",
+   "name_ja": "ヤエノムテキ",
+   "name_en": "Yaeno Muteki",
+   "title_zh_cn": null,
+   "title_zh_tw": "[黑將Zen]",
+   "title_ja": "[黒将Zen]"
+  },
+  "107301": {
+   "character_id": "1073",
+   "name_zh_cn": "鹤丸强志",
+   "name_zh_tw": "鶴丸強志",
+   "name_ja": "ツルマルツヨシ",
+   "name_en": "Tsurumaru Tsuyoshi",
+   "title_zh_cn": null,
+   "title_zh_tw": "[志向、遠大、堅強！]",
+   "title_ja": "[志、高し、強し！]"
+  },
+  "107401": {
+   "character_id": "1074",
+   "name_zh_cn": "目白光明",
+   "name_zh_tw": "目白光明",
+   "name_ja": "メジロブライト",
+   "name_en": "Mejiro Bright",
+   "title_zh_cn": "光辉血脉",
+   "title_zh_tw": "[Vernissage Line]",
+   "title_ja": "[ブリュニサージュ・ライン]"
+  },
+  "107402": {
+   "character_id": "1074",
+   "name_zh_cn": "目白光明",
+   "name_zh_tw": "目白光明",
+   "name_ja": "メジロブライト",
+   "name_en": "Mejiro Bright",
+   "title_zh_cn": "[澄澈星空下的白雪洛丽塔]",
+   "title_zh_tw": "[絢麗星夜的細雪蘿莉塔]",
+   "title_ja": "[清らに星澄むスノーロリィタ]"
+  },
+  "107601": {
+   "character_id": "1076",
+   "name_zh_cn": "樱花桂冠",
+   "name_zh_tw": "櫻花桂冠",
+   "name_ja": "サクラローレル",
+   "name_en": "Sakura Laurel",
+   "title_zh_cn": "Saisir le rêve",
+   "title_zh_tw": "[Saisir le rêve]",
+   "title_ja": "[Saisir le rêve]"
+  },
+  "107701": {
+   "character_id": "1077",
+   "name_zh_cn": "成田路",
+   "name_zh_tw": "成田路",
+   "name_ja": "ナリタトップロード",
+   "name_en": "Narita Top Road",
+   "title_zh_cn": "The Proud Road",
+   "title_zh_tw": "[The Proud Road]",
+   "title_ja": "[The Proud Road]"
+  },
+  "107702": {
+   "character_id": "1077",
+   "name_zh_cn": "成田路",
+   "name_zh_tw": "成田路",
+   "name_ja": "ナリタトップロード",
+   "name_en": "Narita Top Road",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Celestial Road]",
+   "title_ja": "[Celestial Road]"
+  },
+  "107801": {
+   "character_id": "1078",
+   "name_zh_cn": "山人西风",
+   "name_zh_tw": "山人西風",
+   "name_ja": "ヤマニンゼファー",
+   "name_en": "Yamanin Zephyr",
+   "title_zh_cn": "Fluttertail Spirit",
+   "title_zh_tw": "[Fluttertail Spirit]",
+   "title_ja": "[Fluttertail Spirit]"
+  },
+  "107802": {
+   "character_id": "1078",
+   "name_zh_cn": "山人西风",
+   "name_zh_tw": "山人西風",
+   "name_ja": "ヤマニンゼファー",
+   "name_en": "Yamanin Zephyr",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Sugary Wind]",
+   "title_ja": "[Sugary Wind]"
+  },
+  "107901": {
+   "character_id": "1079",
+   "name_zh_cn": null,
+   "name_zh_tw": "狂熱激昂",
+   "name_ja": "フリオーソ",
+   "name_en": "Furioso",
+   "title_zh_cn": null,
+   "title_zh_tw": "[衣錦還鄉的瑞星]",
+   "title_ja": "[衣錦還郷の瑞星]"
+  },
+  "108001": {
+   "character_id": "1080",
+   "name_zh_cn": null,
+   "name_zh_tw": "創升",
+   "name_ja": "トランセンド",
+   "name_en": "Transcend",
+   "title_zh_cn": null,
+   "title_zh_tw": "[興奮不已GIZMO]",
+   "title_ja": "[ZOKU-ZOKU GIZMO]"
+  },
+  "108101": {
+   "character_id": "1081",
+   "name_zh_cn": null,
+   "name_zh_tw": "希望城市",
+   "name_ja": "エスポワールシチー",
+   "name_en": "Espoir City",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Red Devil Gear]",
+   "title_ja": "[Red Devil Gear]"
+  },
+  "108201": {
+   "character_id": "1082",
+   "name_zh_cn": "北方飞翔",
+   "name_zh_tw": "北方飛翔",
+   "name_ja": "ノースフライト",
+   "name_en": "North Flight",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Looking Fly!]",
+   "title_ja": "[Looking Fly!]"
+  },
+  "108301": {
+   "character_id": "1083",
+   "name_zh_cn": "克里斯象征",
+   "name_zh_tw": "克莉斯耶絲象徵",
+   "name_ja": "シンボリクリスエス",
+   "name_en": "Symboli Kris S",
+   "title_zh_cn": "Onyx Soldier",
+   "title_zh_tw": "[Onyx Soldier]",
+   "title_ja": "[Onyx Soldier]"
+  },
+  "108302": {
+   "character_id": "1083",
+   "name_zh_cn": "克里斯象征",
+   "name_zh_tw": "克莉斯耶絲象徵",
+   "name_ja": "シンボリクリスエス",
+   "name_en": "Symboli Kris S",
+   "title_zh_cn": "[Jetblack Automaton]",
+   "title_zh_tw": "[Jetblack Automaton]",
+   "title_ja": "[Jetblack Automaton]"
+  },
+  "108401": {
+   "character_id": "1084",
+   "name_zh_cn": "谷水琴蕾",
+   "name_zh_tw": "谷水琴蕾",
+   "name_ja": "タニノギムレット",
+   "name_en": "Tanino Gimlet",
+   "title_zh_cn": "雷霆加身",
+   "title_zh_tw": "[雷光纏身]",
+   "title_ja": "[身に纏うケラヴノス]"
+  },
+  "108402": {
+   "character_id": "1084",
+   "name_zh_cn": "谷水琴蕾",
+   "name_zh_tw": "谷水琴蕾",
+   "name_ja": "タニノギムレット",
+   "name_en": "Tanino Gimlet",
+   "title_zh_cn": null,
+   "title_zh_tw": "[With a Twist]",
+   "title_ja": "[With a Twist]"
+  },
+  "108501": {
+   "character_id": "1085",
+   "name_zh_cn": "第一红宝",
+   "name_zh_tw": "第一紅寶",
+   "name_ja": "ダイイチルビー",
+   "name_en": "Daiichi Ruby",
+   "title_zh_cn": "华丽的红玉",
+   "title_zh_tw": "[華麗紅玉]",
+   "title_ja": "[華麗なる紅玉]"
+  },
+  "108502": {
+   "character_id": "1085",
+   "name_zh_cn": "第一红宝",
+   "name_zh_tw": "第一紅寶",
+   "name_ja": "ダイイチルビー",
+   "name_en": "Daiichi Ruby",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Flowing Blue]",
+   "title_ja": "[Flowing Blue]"
+  },
+  "108601": {
+   "character_id": "1086",
+   "name_zh_cn": "目白拉莫娜",
+   "name_zh_tw": "目白拉茉奴",
+   "name_ja": "メジロラモーヌ",
+   "name_en": "Mejiro Ramonu",
+   "title_zh_cn": "洋葱线",
+   "title_zh_tw": "[Onyx Line]",
+   "title_ja": "[オニキス・ライン]"
+  },
+  "108602": {
+   "character_id": "1086",
+   "name_zh_cn": "目白拉莫娜",
+   "name_zh_tw": "目白拉茉奴",
+   "name_ja": "メジロラモーヌ",
+   "name_en": "Mejiro Ramonu",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Untouchable Eden]",
+   "title_ja": "[Untouchable Eden]"
+  },
+  "108701": {
+   "character_id": "1087",
+   "name_zh_cn": "阿斯顿真弓",
+   "name_zh_tw": "奧斯頓真弓",
+   "name_ja": "アストンマーチャン",
+   "name_en": "Aston Machan",
+   "title_zh_cn": "Flare",
+   "title_zh_tw": "[Flare]",
+   "title_ja": "[Flare]"
+  },
+  "108702": {
+   "character_id": "1087",
+   "name_zh_cn": "阿斯顿真弓",
+   "name_zh_tw": "奧斯頓真弓",
+   "name_ja": "アストンマーチャン",
+   "name_en": "Aston Machan",
+   "title_zh_cn": null,
+   "title_zh_tw": "[不融的砂糖點心]",
+   "title_ja": "[溶けない砂糖菓子]"
+  },
+  "108801": {
+   "character_id": "1088",
+   "name_zh_cn": "里见皇冠",
+   "name_zh_tw": "里見皇冠",
+   "name_ja": "サトノクラウン",
+   "name_en": "Satono Crown",
+   "title_zh_cn": "黑翠千里行",
+   "title_zh_tw": "[黑翠千里行]",
+   "title_ja": "[黒翠千里行]"
+  },
+  "108802": {
+   "character_id": "1088",
+   "name_zh_cn": "里见皇冠",
+   "name_zh_tw": "里見皇冠",
+   "name_ja": "サトノクラウン",
+   "name_en": "Satono Crown",
+   "title_zh_cn": null,
+   "title_zh_tw": "[晴島花麗]",
+   "title_ja": "[晴島花麗]"
+  },
+  "108901": {
+   "character_id": "1089",
+   "name_zh_cn": "高尚骏逸",
+   "name_zh_tw": "高尚駿逸",
+   "name_ja": "シュヴァルグラン",
+   "name_en": "Cheval Grand",
+   "title_zh_cn": "Grand itinéraire",
+   "title_zh_tw": "[Grand itinéraire]",
+   "title_ja": "[Grand itinéraire]"
+  },
+  "108902": {
+   "character_id": "1089",
+   "name_zh_cn": "高尚骏逸",
+   "name_zh_tw": "高尚駿逸",
+   "name_ja": "シュヴァルグラン",
+   "name_en": "Cheval Grand",
+   "title_zh_cn": null,
+   "title_zh_tw": "[夏日靜謐的深藍水滴]",
+   "title_ja": "[夏凪ネイビードロップ]"
+  },
+  "109001": {
+   "character_id": "1090",
+   "name_zh_cn": "极峰",
+   "name_zh_tw": "極峰",
+   "name_ja": "ヴィルシーナ",
+   "name_en": "Verxina",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Le beau sommet]",
+   "title_ja": "[Le beau sommet]"
+  },
+  "109101": {
+   "character_id": "1091",
+   "name_zh_cn": "比布鲁斯",
+   "name_zh_tw": "比布魯斯",
+   "name_ja": "ヴィブロス",
+   "name_en": "Vivlos",
+   "title_zh_cn": "Voyage étincelant",
+   "title_zh_tw": "[Voyage étincelant]",
+   "title_ja": "[Voyage étincelant]"
+  },
+  "109102": {
+   "character_id": "1091",
+   "name_zh_cn": "比布鲁斯",
+   "name_zh_tw": "比布魯斯",
+   "name_ja": "ヴィブロス",
+   "name_en": "Vivlos",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Éclat d'été]",
+   "title_ja": "[Éclat d'été]"
+  },
+  "109301": {
+   "character_id": "1093",
+   "name_zh_cn": "喜嘉奇迹",
+   "name_zh_tw": "喜嘉奇蹟",
+   "name_ja": "ケイエスミラクル",
+   "name_en": "K.S.Miracle",
+   "title_zh_cn": "Prism",
+   "title_zh_tw": "[Prism]",
+   "title_ja": "[Prism]"
+  },
+  "109302": {
+   "character_id": "1093",
+   "name_zh_cn": "喜嘉奇迹",
+   "name_zh_tw": "喜嘉奇蹟",
+   "name_ja": "ケイエスミラクル",
+   "name_en": "K.S.Miracle",
+   "title_zh_cn": null,
+   "title_zh_tw": "[秋日暖調行板節奏]",
+   "title_ja": "[秋日色アンダンテ]"
+  },
+  "109401": {
+   "character_id": "1094",
+   "name_zh_cn": "森林宝袋",
+   "name_zh_tw": "叢林口袋",
+   "name_ja": "ジャングルポケット",
+   "name_en": "Jungle Pocket",
+   "title_zh_cn": null,
+   "title_zh_tw": "[王者的吶喊]",
+   "title_ja": "[王者の喊声]"
+  },
+  "109601": {
+   "character_id": "1096",
+   "name_zh_cn": null,
+   "name_zh_tw": "無需理由",
+   "name_ja": "ノーリーズン",
+   "name_en": "No Reason",
+   "title_zh_cn": null,
+   "title_zh_tw": "[赤紅漆疾馳甲冑]",
+   "title_ja": "[紅色塗早駆具足]"
+  },
+  "109701": {
+   "character_id": "1097",
+   "name_zh_cn": null,
+   "name_zh_tw": "愛如往昔",
+   "name_ja": "スティルインラブ",
+   "name_en": "Still in Love",
+   "title_zh_cn": null,
+   "title_zh_tw": "[緋念誓衣]",
+   "title_ja": "[緋想の誓衣]"
+  },
+  "109801": {
+   "character_id": "1098",
+   "name_zh_cn": "小林历奇",
+   "name_zh_tw": "小林歷奇",
+   "name_ja": "コパノリッキー",
+   "name_en": "Copano Rickey",
+   "title_zh_cn": "阴阳八卦☆开运衣",
+   "title_zh_tw": "[陰陽八卦☆開運衣]",
+   "title_ja": "[陰陽八卦☆開運衣]"
+  },
+  "109802": {
+   "character_id": "1098",
+   "name_zh_cn": "小林历奇",
+   "name_zh_tw": "小林歷奇",
+   "name_ja": "コパノリッキー",
+   "name_en": "Copano Rickey",
+   "title_zh_cn": null,
+   "title_zh_tw": "[光彩奪目☆招福衣]",
+   "title_ja": "[光彩陸離☆招福衣]"
+  },
+  "109901": {
+   "character_id": "1099",
+   "name_zh_cn": "北幸樽前",
+   "name_zh_tw": "北幸樽前",
+   "name_ja": "ホッコータルマエ",
+   "name_en": "Hokko Tarumae",
+   "title_zh_cn": "星辉之航",
+   "title_zh_tw": "[繁星．光華．船隻]",
+   "title_ja": "[スター・ライト・シップ]"
+  },
+  "109902": {
+   "character_id": "1099",
+   "name_zh_cn": "北幸樽前",
+   "name_zh_tw": "北幸樽前",
+   "name_ja": "ホッコータルマエ",
+   "name_en": "Hokko Tarumae",
+   "title_zh_cn": null,
+   "title_zh_tw": "[粉藍海洋．地方偶像]",
+   "title_ja": "[パステルマリン・ロコドル]"
+  },
+  "110001": {
+   "character_id": "1100",
+   "name_zh_cn": "奇锐骏",
+   "name_zh_tw": "奇銳駿",
+   "name_ja": "ワンダーアキュート",
+   "name_en": "Wonder Acute",
+   "title_zh_cn": "Butterfly Sting",
+   "title_zh_tw": "[Butterfly Sting]",
+   "title_ja": "[Butterfly Sting]"
+  },
+  "110201": {
+   "character_id": "1102",
+   "name_zh_cn": "万籁争鸣",
+   "name_zh_tw": "萬籟爭鳴",
+   "name_ja": "サウンズオブアース",
+   "name_en": "Sounds of Earth",
+   "title_zh_cn": null,
+   "title_zh_tw": "[地球的節奏]",
+   "title_ja": "[リトモ・デッラ・テッラ]"
+  },
+  "110401": {
+   "character_id": "1104",
+   "name_zh_cn": "葛城荣主",
+   "name_zh_tw": "葛城榮主",
+   "name_ja": "カツラギエース",
+   "name_en": "Katsuragi Ace",
+   "title_zh_cn": "登龙之顶",
+   "title_zh_tw": "[登龍之頂]",
+   "title_ja": "[登竜之頂]"
+  },
+  "110402": {
+   "character_id": "1104",
+   "name_zh_cn": "葛城荣主",
+   "name_zh_tw": "葛城榮主",
+   "name_ja": "カツラギエース",
+   "name_en": "Katsuragi Ace",
+   "title_zh_cn": null,
+   "title_zh_tw": "[雅號．墨龍]",
+   "title_ja": "[雅号・墨龍]"
+  },
+  "110501": {
+   "character_id": "1105",
+   "name_zh_cn": "新宇宙",
+   "name_zh_tw": "新宇宙",
+   "name_ja": "ネオユニヴァース",
+   "name_en": "Neo Universe",
+   "title_zh_cn": "Universe-Naut",
+   "title_zh_tw": "[Universe-Naut]",
+   "title_ja": "[Universe-Naut]"
+  },
+  "110502": {
+   "character_id": "1105",
+   "name_zh_cn": "新宇宙",
+   "name_zh_tw": "新宇宙",
+   "name_ja": "ネオユニヴァース",
+   "name_en": "Neo Universe",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Like “ZEER”]",
+   "title_ja": "[Like “ZEER”]"
+  },
+  "110601": {
+   "character_id": "1106",
+   "name_zh_cn": "菱奇宝",
+   "name_zh_tw": "菱奇蹟",
+   "name_ja": "ヒシミラクル",
+   "name_en": "Hishi Miracle",
+   "title_zh_cn": "奇迹装点！",
+   "title_zh_tw": "[點綴奇蹟！]",
+   "title_ja": "[みらくるめーくあっぷ！]"
+  },
+  "110602": {
+   "character_id": "1106",
+   "name_zh_cn": "菱奇宝",
+   "name_zh_tw": "菱奇蹟",
+   "name_ja": "ヒシミラクル",
+   "name_en": "Hishi Miracle",
+   "title_zh_cn": null,
+   "title_zh_tw": "[快樂小音符]",
+   "title_ja": "[ハッピー・リトル・ノーツ]"
+  },
+  "110701": {
+   "character_id": "1107",
+   "name_zh_cn": "踢踏城市",
+   "name_zh_tw": "踢踏城市",
+   "name_ja": "タップダンスシチー",
+   "name_en": "Tap Dance City",
+   "title_zh_cn": "GLITTER！",
+   "title_zh_tw": "[GLITTER!]",
+   "title_ja": "[GLITTER!]"
+  },
+  "110702": {
+   "character_id": "1107",
+   "name_zh_cn": "踢踏城市",
+   "name_zh_tw": "踢踏城市",
+   "name_ja": "タップダンスシチー",
+   "name_en": "Tap Dance City",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Tap! Tap! Tap!]",
+   "title_ja": "[Tap! Tap! Tap!]"
+  },
+  "110801": {
+   "character_id": "1108",
+   "name_zh_cn": "鸣声雷动",
+   "name_zh_tw": "大鳴大放",
+   "name_ja": "ドゥラメンテ",
+   "name_en": "Duramente",
+   "title_zh_cn": "[Red in Black]",
+   "title_zh_tw": "[Red in Black]",
+   "title_ja": "[Red in Black]"
+  },
+  "110901": {
+   "character_id": "1109",
+   "name_zh_cn": "莱茵力量",
+   "name_zh_tw": "萊茵實力",
+   "name_ja": "ラインクラフト",
+   "name_en": "Rhein Kraft",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Dream Successor]",
+   "title_ja": "[Dream Successor]"
+  },
+  "110902": {
+   "character_id": "1109",
+   "name_zh_cn": "莱茵力量",
+   "name_zh_tw": "萊茵實力",
+   "name_ja": "ラインクラフト",
+   "name_en": "Rhein Kraft",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Eternal Fairytale]",
+   "title_ja": "[Eternal Fairytale]"
+  },
+  "111001": {
+   "character_id": "1110",
+   "name_zh_cn": "西萨里奥",
+   "name_zh_tw": "西薩里奧",
+   "name_ja": "シーザリオ",
+   "name_en": "Cesario",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Future Weaver]",
+   "title_ja": "[Future Weaver]"
+  },
+  "111002": {
+   "character_id": "1110",
+   "name_zh_cn": "西萨里奥",
+   "name_zh_tw": "西薩里奧",
+   "name_ja": "シーザリオ",
+   "name_en": "Cesario",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Twinbell Queen]",
+   "title_ja": "[Twinbell Queen]"
+  },
+  "111101": {
+   "character_id": "1111",
+   "name_zh_cn": "空中弥赛亚",
+   "name_zh_tw": "空中彌賽亞",
+   "name_ja": "エアメサイア",
+   "name_en": "Air Messiah",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Inherited Hope]",
+   "title_ja": "[Inherited Hope]"
+  },
+  "111301": {
+   "character_id": "1113",
+   "name_zh_cn": null,
+   "name_zh_tw": "房一潘朵拉",
+   "name_ja": "フサイチパンドラ",
+   "name_en": "Fusaichi Pandora",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Assorted Cuteness♡]",
+   "title_ja": "[Assorted Cuteness♡]"
+  },
+  "111501": {
+   "character_id": "1115",
+   "name_zh_cn": "黄金巨匠",
+   "name_zh_tw": "黃金巨匠",
+   "name_ja": "オルフェーヴル",
+   "name_en": "Orfevre",
+   "title_zh_cn": null,
+   "title_zh_tw": "[總攬]",
+   "title_ja": "[総攬]"
+  },
+  "111601": {
+   "character_id": "1116",
+   "name_zh_cn": "贵妇人",
+   "name_zh_tw": "貴婦人",
+   "name_ja": "ジェンティルドンナ",
+   "name_en": "Gentildonna",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Regina dei fiori]",
+   "title_ja": "[Regina dei fiori]"
+  },
+  "111701": {
+   "character_id": "1117",
+   "name_zh_cn": "凯旋芭蕾",
+   "name_zh_tw": "凱旋芭蕾",
+   "name_ja": "ウインバリアシオン",
+   "name_en": "Win Variation",
+   "title_zh_cn": null,
+   "title_zh_tw": "[戲夢芭蕾裙]",
+   "title_ja": "[ドラマティック・チュチュ]"
+  },
+  "111901": {
+   "character_id": "1119",
+   "name_zh_cn": null,
+   "name_zh_tw": "夢之旅",
+   "name_ja": "ドリームジャーニー",
+   "name_en": "Dream Journey",
+   "title_zh_cn": null,
+   "title_zh_tw": "[夢之所歸]",
+   "title_ja": "[夢路のよすが]"
+  },
+  "112001": {
+   "character_id": "1120",
+   "name_zh_cn": null,
+   "name_zh_tw": "浮岩光王",
+   "name_ja": "カルストンライトオ",
+   "name_en": "Calstone Light O",
+   "title_zh_cn": null,
+   "title_zh_tw": "[一心求真]",
+   "title_ja": "[真実一路]"
+  },
+  "112101": {
+   "character_id": "1121",
+   "name_zh_cn": null,
+   "name_zh_tw": "杜蘭達爾",
+   "name_ja": "デュランダル",
+   "name_en": "Durandal",
+   "title_zh_cn": null,
+   "title_zh_tw": "[Chevalier fidèle]",
+   "title_ja": "[Chevalier fidèle]"
+  },
+  "112401": {
+   "character_id": "1124",
+   "name_zh_cn": null,
+   "name_zh_tw": "泡泡糖小子",
+   "name_ja": "バブルガムフェロー",
+   "name_en": "Bubble Gum Fellow",
+   "title_zh_cn": null,
+   "title_zh_tw": "[POPPING!]",
+   "title_ja": "[POPPING!]"
+  },
+  "112701": {
+   "character_id": "1127",
+   "name_zh_cn": null,
+   "name_zh_tw": "超常駿驥",
+   "name_ja": "フェノーメノ",
+   "name_en": "Fenomeno",
+   "title_zh_cn": null,
+   "title_zh_tw": "[義心黑焰]",
+   "title_ja": "[義心の黒焔]"
+  },
+  "113101": {
+   "character_id": "1131",
+   "name_zh_cn": null,
+   "name_zh_tw": "放聲歡呼",
+   "name_ja": "グランアレグリア",
+   "name_en": "Gran Alegria",
+   "title_zh_cn": null,
+   "title_zh_tw": "[微笑哩有我的路！]",
+   "title_ja": "[すまいる・まい・うぇい！]"
+  },
+  "113201": {
+   "character_id": "1132",
+   "name_zh_cn": null,
+   "name_zh_tw": "唯獨愛你",
+   "name_ja": "ラヴズオンリーユー",
+   "name_en": "Loves Only You",
+   "title_zh_cn": null,
+   "title_zh_tw": "[9927 Wishes]",
+   "title_ja": "[9927 Wishes]"
+  },
+  "113301": {
+   "character_id": "1133",
+   "name_zh_cn": null,
+   "name_zh_tw": "時代創世",
+   "name_ja": "クロノジェネシス",
+   "name_en": "Chrono Genesis",
+   "title_zh_cn": null,
+   "title_zh_tw": "[璀璨的編篡者]",
+   "title_ja": "[陸離の編纂者]"
+  }
+ }
+}

@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import events, fan_goal, friend, outing, stats, uaf
+from app.core import events, fan_goal, friend, inherit, outing, stats, uaf
 from app.core.adb import Adb, AdbConfig
 
 ROOT = Path(r"F:\UmaAuto")
@@ -60,9 +60,10 @@ def settle(adb: Adb, before: int | None, name: str = "outing_9_after.png") -> tu
         time.sleep(2.0)
         adb.screenshot(path)
         rem = stats.remaining_turns(path)
-        if before is not None and rem is not None and rem < before:
+        if before is not None and rem is not None and (rem < before or (before == 1 and rem > before)):
             return True, rem
-        if uaf.at_home(path):
+        if (uaf.at_home(path) or uaf.race_day(path) or uaf.festival_stage(path)
+                or uaf.career_end_confirm(path) or uaf.consultable_popup(path) or inherit.is_scene(path)):
             return True, rem
         if fan_goal.warning(path)["present"]:
             fan_goal.dismiss(adb, path)

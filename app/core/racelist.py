@@ -11,8 +11,8 @@
   +1,700 人      ★草地 ★一哩
 ```
 
-* 等级徽章：x 265~360 的彩色小条，**按色相分**：OP 橙(H≈10~32)、G3 绿(H≈55~80)、
-  G2 红/粉(H≈165~180 或 0~6)、G1 蓝(H≈200~235)。认不出色相就记 "?"（调用方应当跳过）。
+* 等级徽章：x 265~360 的彩色小条，**按色相分**（OpenCV HSV 0~179 标度）：OP 橙(H≈8~34)、
+  G3 绿(H≈50~85)、G2 红/粉(H≈160~180 或 0~6)、G1 蓝(H≈95~125)。认不出色相就记 "?"（调用方应当跳过）。
 * 元信息行在徽章同一水平带的右侧：距离用 OCR（`ocr.numbers_in` 只认数字，稳），
   场地用「草地」模板匹配（匹配不上就当沙地 → 沙地资质 F，本来也不跑）。
 * 卡片点选：点名字框 (145, 徽章y+95) 可以选中该卡（不消耗回合）。
@@ -40,7 +40,7 @@ def _hue_class(mean_h: float) -> str:
         return "G3"
     if 160 <= mean_h <= 180 or 0 <= mean_h <= 6:
         return "G2"
-    if 195 <= mean_h <= 240:
+    if 95 <= mean_h <= 125:
         return "G1"
     return "?"
 
@@ -104,8 +104,14 @@ def read(shot: str | Path) -> dict:
     return {"ok": bool(cards), "cards": cards}
 
 
-def pick(cards: list[dict], eligible_distances: set[int], allow_op: bool = False) -> dict | None:
-    """在卡片里挑一张：非 OP、距离落在「资质合格的距离集合」里，优先靠上（等级高的）。"""
+def pick(cards: list[dict], eligible_distances: set[int], allow_op: bool = False,
+         preferred_distances: set[int] | None = None) -> dict | None:
+    """在卡片里挑一张：非 OP、距离落在「资质合格的距离集合」里，默认优先靠上（等级高的）。
+
+    `preferred_distances`：已经决定要跑比赛时，隐藏事件比赛优先（用户 2026-12-15）。
+    只在资质合格的卡片里先试这些距离；没有匹配再退回原来的靠上优先。
+    """
+    eligible = []
     for c in cards:
         if c["distance_m"] is None:
             continue
@@ -114,5 +120,9 @@ def pick(cards: list[dict], eligible_distances: set[int], allow_op: bool = False
         if c["surface"] != "草地":      # 沙地资质 F，不跑；认不出也不跑
             continue
         if c["distance_m"] in eligible_distances:
-            return c
-    return None
+            eligible.append(c)
+    if preferred_distances:
+        for c in eligible:
+            if c["distance_m"] in preferred_distances:
+                return c
+    return eligible[0] if eligible else None

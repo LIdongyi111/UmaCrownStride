@@ -1,0 +1,339 @@
+<!-- 隐藏事件一览/分页内容1 -->
+{{面包屑}}
+{{提示|蓝色|<center><big>'''{{颜色|蓝|此页面内容与当前日服版本同步，因角色隐藏事件是随版本更新陆续实装，可能存在简中服及繁中服还未实装的内容，具体时间可查看顶部更新日志~}}'''</big></center>||宽度=100%}}
+
+{{:隐藏事件一览/维护信息}}
+
+{| class="wikitable" style="text-align:left;width:100%;margin:auto"
+|-
+! 赛马娘
+! 初始星级
+! colspan="2" | 事件名称
+! 触发条件
+! 事件效果
+|-
+| {{卡池角色头像|分类=赛马娘|ID::100101}}
+| style="text-align:center;width:80px;"| [[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="width:25%;text-align:center;" | 戦友よ
+| 在所有有其他“黄金世代”马娘参与的比赛中夺冠<br>{{简单比赛|日文名=皐月賞}}、{{简单比赛|日文名=東京優駿（日本ダービー）}}、{{简单比赛|日文名=菊花賞}}、{{简单比赛|日文名=ジャパンカップ}}（第二年）、{{简单比赛|日文名=天皇賞（春）}}、{{简单比赛|日文名=宝塚記念}}（第三年）、{{简单比赛|日文名=天皇賞（秋）}}（第三年）
+| 速度+30，力量+30，<br>{{简单技能|日文名=スタミナキープ}}的技能hint等级+2，<br>{{简单技能|日文名=差し切り体勢}}的技能hint等级+2
+|-
+| {{卡池角色头像|分类=赛马娘|ID::100201}}
+| style="text-align:center;width:80px;"| [[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="width:25%;text-align:center;" | 連覇の先へ
+| 重赏6连胜以上状态下第三年{{简单比赛|日文名=天皇賞（秋）}}夺冠
+| 全属性+7，<br>{{简单技能|日文名=大逃げ}}hint lv+1
+|-
+| {{卡池角色头像|分类=赛马娘|ID::100301}}
+| style="text-align:center;width:80px;"| [[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="width:25%;text-align:center;" | 春のお祝いに……
+| 达成春シニア三冠<br>{{简单比赛|日文名=大阪杯}}、{{简单比赛|日文名=天皇賞（春）}}、{{简单比赛|日文名=宝塚記念}}(第三年)
+| style="width:20%;" |速+25， 力+25
+|-
+| {{卡池角色头像|分类=赛马娘|ID::101301}}
+| style="text-align:center;"|[[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;"| 秋のお祝いに……
+| 达成秋シニア三冠<br>{{简单比赛|日文名=天皇賞（秋）}}、{{简单比赛|日文名=ジャパンカップ}}、{{简单比赛|日文名=有馬記念}}(第三年)
+| 速+15， 耐+15，<br> 根+15， 技能点+15
+|-
+| {{卡池角色头像|分类=赛马娘|ID::102601}}
+| style="text-align:center;"|[[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;" | 菊花賞の後に·三冠ウマ娘
+| 达成クラシック三冠<br>{{简单比赛|日文名=皐月賞}}、{{简单比赛|日文名=東京優駿（日本ダービー）}}、{{简单比赛|日文名=菊花賞}}
+| 全属性+3， 技能点+45
+|-
+| {{卡池角色头像|分类=赛马娘|ID::101001}}
+| style="text-align:center;"|[[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;" | マイルの先にあるもの
+| 第二年{{简单比赛|日文名=マイルチャンピオンシップ}}（育成目标5）、第三年{{简单比赛|日文名=金鯱賞}}、{{简单比赛|日文名=宝塚記念}}、{{简单比赛|日文名=毎日王冠}}、{{简单比赛|日文名=天皇賞（秋）}}夺冠<br>第三年11月后判定
+| 速度+25，力量+25，毅力+25，<br>技能点+30，<br>{{简单技能|日文名=ありったけ}}hint lv+2，<br>{{简单技能|日文名=真っ向勝負}}hint lv+2
+|-
+| rowspan="2" | {{卡池角色头像|分类=赛马娘|ID::100601}}
+| rowspan="2" style="text-align:center;"|[[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;" | 天皇賞(春)にて
+| 参加{{简单比赛|日文名=天皇賞（春）}}
+| 体力-15~20， 干劲提升，<br> 单属性+4~10， 技能点+25~45<br>(依照春季天皇赏名次， 数值变化)
+|-
+| colspan="2" style="text-align:center;" | これからも、みんなと
+| 在所有有超级小海湾、玉藻十字或稻荷一参与的比赛中夺冠<br>育成目标外比赛：{{简单比赛|日文名=菊花賞}}、{{简单比赛|日文名=有馬記念}}（第二年与第三年均胜）、{{简单比赛|日文名=大阪杯}}（第三年）、{{简单比赛|日文名=天皇賞（春）}}（第三年）
+| 速度+10，耐力+10，<br>技能点+30，<br>{{简单技能|日文名=栄養補給}}的技能hint等级+1
+|-
+| {{卡池角色头像|分类=赛马娘|ID::101501}}
+| style="text-align:center;"|[[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;" | 秋シニア三冠達成！
+| 同一年内达成秋三冠<br>{{简单比赛|日文名=天皇賞（秋）}}、{{简单比赛|日文名=ジャパンカップ}}、{{简单比赛|日文名=有馬記念}}<br>第二年和第三年可重复触发
+| 干劲提升， 全属性+10，<br> 技能点+20
+|-
+| {{卡池角色头像|分类=赛马娘|ID::100401}}
+| style="text-align:center;"|[[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;" | 夏の福島にて
+| {{简单比赛|日文名=ラジオNIKKEI賞}}夺冠 (第二年7月前)
+| 体力-15， 干劲提升，<br> 全属性+10， 技能点+60，<br>  获得「注目株」
+|-
+| rowspan="3" | {{卡池角色头像|分类=赛马娘|ID::101701}}
+| rowspan="3" style="text-align:center;"| [[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| rowspan="2" style="width:10%;" | 互斥<br>第三年12月后判定
+| style="text-align:center;"|七冠達成
+| 总计赢得7场G1级比赛(包含育成目标)
+| 干劲提升， 单属性+10~15
+|-
+| style="text-align:center;"|飛竜乗雲
+| 总计赢得8场G1级比赛(包含育成目标)
+| 体力+30， 干劲提升，<br> 单属性+15
+|-
+| colspan="2" style="text-align:center;" | 菊花賞の後に·三冠達成
+| 达成クラシック三冠<br>{{简单比赛|日文名=皐月賞}}、{{简单比赛|日文名=東京優駿（日本ダービー）}}、{{简单比赛|日文名=菊花賞}}
+| 全属性+3， 技能点+50，<br> 剧本npc羁绊+4
+|-
+| rowspan="2" | {{卡池角色头像|分类=赛马娘|ID::103001}}
+| rowspan="2" style="text-align:center;" | [[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| rowspan="2" style="text-align:center;" | 第三年12月后判定
+| rowspan="2" style="text-align:center;" | 心に芽吹く、君という物語
+| 在京都赛马场取得3~5次胜利
+| 速度+10，耐力+10，<br>{{简单技能|日文名=京都レース場○}}hint lv+2
+|-
+| 在京都赛马场取得6次及以上胜利
+| 速度+10，耐力+10，毅力+10，<br>{{简单技能|日文名=京都レース場○}}hint lv+2，<br>{{简单技能|日文名=良バ場○}}hint lv+2
+|-
+| {{卡池角色头像|分类=赛马娘|ID::103801}}
+| style="text-align:center;"|[[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;" | サマースプリントシリーズ制覇！
+| {{简单比赛|日文名=函館スプリントステークス}}夺冠（第三年6月后）<br>{{简单比赛|日文名=キーンランドカップ}}夺冠（第三年8月后）<br> {{简单比赛|日文名=セントウルステークス}}夺冠 （第三年9月前）
+| 体力+25， 干劲提升，<br> 速+15， 力+15，<br> {{简单技能|日文名=スプリントギア}}hint lv+1~3
+|-
+| rowspan="2" | {{卡池角色头像|分类=赛马娘|ID::105001}}
+| rowspan="2" style="text-align:center;"| [[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| rowspan="2" style="text-align:center;" | {{简单比赛|日文名=日経賞}}夺冠后进行判定
+| rowspan="2" style="text-align:center;" | 日経賞の後に・ここがいい
+| 拥有“練習ベタ”状态
+| 干劲上升，<br>全属性+15，<br>技能点+70，<br>消除“練習ベタ”状态
+|-
+| 没有“練習ベタ”状态
+| 干劲上升4阶段，<br>全属性+20，<br>技能点+70，<br>获得“練習上手◎”状态，
+|-
+| rowspan="3" | {{卡池角色头像|分类=赛马娘|ID::104601}}
+| rowspan="3" style="text-align:center;"| [[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;" | みんなの心のセンターは☆
+| 粉丝数达到12万人<br>第三年12月后判定
+| 干劲提升， 根+20，<br> {{简单技能|日文名=レコメンド}}hint lv+3
+|-
+| colspan="2" style="text-align:center;" | Connect Live☆～それから～
+| 发生约定事件【ファンとの約束：〇〇】后，<br> 在对应赛马场获得胜利;<br> 该约定事件触发时间为第一年7~9月，<br> 触发后会附加特殊状态
+| 两项属性+10， 技能点+10，<br> 对应赛场适应性技能hint lv+5 (详见<a href="#pos1">附表1</a>)
+|-
+| colspan="2" style="text-align:center;" | 川崎記念の後に·ぎゅるるん！
+| {{简单比赛|日文名=川崎記念}}夺冠
+| 单属性+10，力量+20，<br>技能点+45，<br> {{简单技能|日文名=川崎レース場○}}hint lv+2，<br>{{简单技能|日文名=明るい兆し}}hint lv+2
+|-
+| rowspan="2" | {{卡池角色头像|分类=赛马娘|ID::102301}}
+| rowspan="2" style="text-align:center;"| [[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;" | 私たちのメソッド
+| 赢下经典三冠{{简单比赛|日文名=皐月賞}}、{{简单比赛|日文名=東京優駿（日本ダービー）}}、{{简单比赛|日文名=菊花賞}}<br>第三年12月前半必定发生，赢下经典三冠事件效果提升
+| 速度+10， 毅力+10，技能点+10<br> {{简单技能|日文名=直線加速}}hint lv+1
+|-
+| colspan="2" style="text-align:center;" | ねじれた方程式
+| 发生事件【暴れ龍との攻防】后，<br> 赢得一场比赛胜利
+| 体力+20， {{简单技能|日文名=阪神レース場○}}hint lv+2 
+|-
+| rowspan="4" | {{卡池角色头像|分类=赛马娘|ID::101601}}
+| rowspan="4" style="text-align:center;"| [[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| rowspan="2" colspan="2" style="text-align:center;" | 岐
+| rowspan="2" | 第三年1月前之前达成:<br>クラシック三冠<br>或赢得5场GI比赛
+| 上选项: 目标8、9、10、11难度上升， 但每场比赛获胜后全属性+5， 技能点+50，<br> 剧本npc羁绊+4， 技能hint (见<a href="#pos1">附表2</a>)
+|-
+| 下选项: 无变化
+|-
+| rowspan="2"  style="text-align:center;" | 互斥
+|  style="text-align:center;" | 宝塚記念の後に·才
+| 赢得{{简单比赛|日文名=宝塚記念}}(第二年6月后)
+| 体力-15， 单属性+13，<br> 技能点+45~60
+|-
+|  style="text-align:center;" | 宝塚記念の後に·裕
+| 参加 {{简单比赛|日文名=宝塚記念}}(第二年6月后)，未获胜
+| 体力-15， 单属性+8，<br> 技能点+45~60
+|-
+| {{卡池角色头像|分类=赛马娘|ID::102001}}
+| style="text-align:center;"|[[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;" | 三冠、釣り上げ!
+| 达成クラシック三冠<br>{{简单比赛|日文名=皐月賞}}、{{简单比赛|日文名=東京優駿（日本ダービー）}}、{{简单比赛|日文名=菊花賞}}
+| 干劲提升， 速+5， 力+5，({{简单技能|日文名=急ぎ足}}hint lv+2)
+|-
+| {{卡池角色头像|分类=赛马娘|ID::101201}}
+| style="text-align:center;"|[[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;" | 秋華賞の後に·トリプルティアラ達成
+| 达成トリプルティアラ<br>{{简单比赛|日文名=桜花賞}}、{{简单比赛|日文名=オークス}}、{{简单比赛|日文名=秋華賞}}夺冠
+| 干劲提升， 全属性+5，<br> 技能点+70， 剧本npc羁绊+4，<br>{{简单技能|日文名=食い下がり}}hint lv+2
+|-
+| rowspan="3" | {{卡池角色头像|分类=赛马娘|ID::100501}}
+| rowspan="3" style="text-align:center;"| [[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;" |言葉は取るに足らないもの
+| 选择三冠路线后，<br> 达成クラシック三冠<br>{{简单比赛|日文名=皐月賞}}、{{简单比赛|日文名=東京優駿（日本ダービー）}}、{{简单比赛|日文名=菊花賞}}
+| 速+10， 耐+10， 力+10，<br> {{简单技能|日文名=抜け出し準備}}hint lv+1
+|-
+| colspan="2" style="text-align:center;" |だってビートは止められない
+| <div>包含 {{简单比赛|日文名=高松宮記念}} 在内，</div>五场GI级、短距离或英里赛夺冠
+| 干劲提升， 力+10， 智+10，<br> {{简单技能|日文名=負けん気}}hint lv+1
+|-
+| colspan="2" style="text-align:center;" |私の幸運の星
+| 包含 秋シニア三冠 在内，<br><div>{{简单比赛|日文名=天皇賞（秋）}}{{简单比赛|日文名=ジャパンカップ}}{{简单比赛|日文名=有馬記念}}</div>八场第二年、GI级、中长距比赛夺冠
+| 干劲提升， 速+10， 耐+10， 根+10，<br> {{简单技能|日文名=好位追走}}hint lv+1
+|-
+| {{卡池角色头像|分类=赛马娘|ID::105801}}
+| style="text-align:center;"|[[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;" | 偉業！私が覇王！？
+| 以下比赛夺冠: <div>{{简单比赛|日文名=皐月賞}}、{{简单比赛|日文名=天皇賞（春）}}、{{简单比赛|日文名=宝塚記念}}(目标6)、{{简单比赛|日文名=天皇賞（秋）}}(目标7)、{{简单比赛|日文名= ジャパンカップ}}(目标8)、{{简单比赛|日文名=有馬記念}}(目标9)</div>
+| 全属性+10，技能点+20，<br>{{简单技能|日文名=抜け出し準備}}hint lv+1<br>{{简单技能|日文名=テンポアップ}}hint lv+1
+|-
+| rowspan="4" |{{卡池角色头像|分类=赛马娘|ID::103701}}
+| rowspan="4" style="text-align:center;"|[[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;" | 菊花賞の後に·Vorwarts gerichtet
+| {{简单比赛|日文名=菊花賞}}获胜
+| 体力-15, 根+5~15, 技能点+36~45
+|-
+| rowspan="3" style="text-align:center;"| {{简单比赛|日文名=有馬記念}}(目标10)胜利后
+| style="text-align:center;" | Erinnerung an Tokyo
+| 东京赛场的GI级比赛[[比赛|(此页查询)]]<br>总计2胜
+| 速+10， <br>{{简单技能|日文名=東京レース場○}}hint lv+2
+|-
+| style="text-align:center;" | Erinnerung an den Sieg
+| 东京赛场的GI级比赛[[比赛|(此页查询)]]<br>总计3~4胜
+| 速+10， 力+10<br>{{简单技能|日文名=東京レース場○}}hint lv+2
+|-
+| style="text-align:center;" | Der Rekord
+| 东京赛场的GI级比赛[[比赛|(此页查询)]]<br>总计5胜以上
+| 速+10， 耐+10， 力+10<br>{{简单技能|日文名=東京レース場○}}hint lv+2<br>{{简单技能|日文名=根幹距離○}}hint lv+2
+|-
+| rowspan="3" |{{卡池角色头像|分类=赛马娘|ID::101901}}
+| rowspan="3" style="text-align:center;"|[[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;" |万能を超えて
+| 以下特定英里赛中取得7胜：<br>{{简单比赛|日文名=朝日杯フューチュリティステークス}}或{{简单比赛|日文名=阪神ジュベナイルフィリーズ}}、{{简单比赛|日文名=桜花賞}}、{{简单比赛|日文名=NHKマイルカップ}}、{{简单比赛|日文名=マイルチャンピオンシップ}}(第二年)、{{简单比赛|日文名=フェブラリーステークス}}、{{简单比赛|日文名=ヴィクトリアマイル}}、{{简单比赛|日文名=安田記念}}(第二年或第三年)
+| 速度+20，力量+20，技能点+30<br>{{简单技能|日文名=上昇気流}}hint lv+1<br>{{简单技能|日文名=負けん気}}hint lv+1
+|-
+| colspan="2" style="text-align:center;" |宝塚記念の後に·見知らぬ灼熱
+| {{简单比赛|日文名=宝塚記念}}（第二年）入赏或取胜
+| 体力-15，随机属性+13，<br>技能点+50
+|-
+| colspan="2" style="text-align:center;" |マイルCS南部杯の後に·ここが天国
+| {{简单比赛|日文名=マイルチャンピオンシップ南部杯}}（第二年或第三年）夺冠
+| 体力-15，速度+5，耐力+5，<br>力量+10，单属性+10，<br>技能点+45，<br>{{简单技能|日文名=急浮上}}hint lv+1，<br>{{简单技能|日文名=盛岡レース場○}}hint lv+1
+|-
+| {{卡池角色头像|分类=赛马娘|ID::103901}}
+| style="text-align:center;"|[[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;" |全てのティアラを得たウマ娘へ
+| {{简单比赛|日文名=阪神ジュベナイルフィリーズ}}、{{简单比赛|日文名=桜花賞}}、{{简单比赛|日文名=オークス}}、{{简单比赛|日文名=秋華賞}}、{{简单比赛|日文名=ヴィクトリアマイル}}夺冠，{{简单比赛|日文名=エリザベス女王杯}}两连冠
+| 速+20，力+20，技能点+35<br>{{简单技能|日文名=外差し準備}}hint  lv+2
+|-
+|rowspan="3"| {{卡池角色头像|分类=赛马娘|ID::102501}}
+|rowspan="3" style="text-align:center;"|[[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+|rowspan="3" style="text-align:center;" |第三年12月后半判定
+|rowspan="3" style="text-align:center;" |疲れ知らずの怪
+| 长距离比赛胜场2~3
+| 耐+10，<br>{{简单技能|日文名=長距離直線○}}hint lv+1
+|-
+| 长距离比赛胜场 4~5
+| 耐+10，根+10，<br>{{简单技能|日文名=長距離直線○}}hint lv+2
+|-
+| 长距离比赛胜场 6以上
+| 耐+10，根+10，技能点+10<br>{{简单技能|日文名=長距離直線○}}hint lv+2<br>{{简单技能|日文名=長距離コーナー○}}hint lv+2
+|-
+| rowspan="2" | {{卡池角色头像|分类=赛马娘|ID::104801}}
+| rowspan="2" style="text-align:center;"|[[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;" |アルゼンチン共和国杯の後に·いける
+| 消除{{简单技能|日文名=凸凹ネイル}}后，夺得{{简单比赛|日文名=アルゼンチン共和国杯}}（育成目标4）前三
+| 干劲提升，全属性+3，<br>技能点+120，剧本npc羁绊+4
+|-
+| colspan="2" style="text-align:center;" |天皇賞（秋）の後に・さいこーっしょ
+| 消除{{简单技能|日文名=凸凹ネイル}}后，速度达到1171以上，{{简单比赛|日文名=天皇賞（秋）}}（育成目标9）夺冠
+| 速度+3，耐力+13，力量+13，<br>毅力+13，智力+3，<br>技能点+60，<br>{{简单技能|日文名=差し直線○}}hint lv+1，<br>剧本NPC的羁绊+4
+|-
+| rowspan="3" | {{卡池角色头像|分类=赛马娘|ID::105901}}
+| rowspan="3" style="text-align:center;"| [[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;" |勇気、ひとひら
+| 育成目标2（{{简单比赛|日文名=阪神ジュベナイルフィリーズ}}）夺冠<br>(事件发生时间为第二年1月)
+| 智+12
+|-
+| colspan="2" style="text-align:center;" |歩み、確かに
+| 育成目标3、4、5（{{简单比赛|日文名=桜花賞}}、{{简单比赛|日文名=オークス}}、{{简单比赛|日文名=秋華賞}}）夺冠<br>(事件发生时间为第三年1月)
+| 干劲提升， 速+6， 耐+6，<br> {{简单技能|日文名=負けん気}}hint lv+2
+|-
+| colspan="2" style="text-align:center;" |憧れ、続いて
+| 第三年育成目标中G1比赛全夺冠（7、8、10：{{简单比赛|日文名=大阪杯}}、{{简单比赛|日文名=宝塚記念}}、{{简单比赛|日文名=エリザベス女王杯}}）；<br>此外再获得两个第三年的G1比赛胜利<br>(事件发生时间为第三年12月)
+| 速+25，力+25，<br> {{简单技能|日文名=ありったけ}}hint lv+2
+|-
+| rowspan="3" | {{卡池角色头像|分类=赛马娘|ID::102201}}
+| rowspan="3" style="text-align:center;"| [[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| rowspan="3" |奖励不同
+| style="text-align:center;" |有馬記念の後に·Still with You
+| 目标10选择其他比赛, 即{{简单比赛|日文名=有馬記念}}作为非育成目标时夺冠
+| 随机属性+10, 技能点+45, <br>{{简单技能|日文名=好位追走}}hint lv+2
+|-
+| rowspan="2" style="text-align:center;" |札幌記念の後に·Home Straight
+| 使用作战策略 "追马", {{简单比赛|日文名=札幌記念}}(目标9)夺冠
+| 全属性+3~8，技能点+35,<br> {{简单技能|日文名=後方待機}}hint lv+1
+|-
+| 使用其他作战策略, {{简单比赛|日文名=札幌記念}}(目标9)夺冠
+| 随机四属性+3，技能点+35
+|-
+| rowspan="3" | {{卡池角色头像|分类=赛马娘|ID::102101}}
+| rowspan="3" style="text-align:center;"| [[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| rowspan="2" |同一时间, 互斥
+| style="text-align:center;" |京都金杯の後に·幸先ええで！
+| {{简单比赛|日文名=京都金杯}}夺冠
+| 体力-15, 随机属性+8，<br>技能点+35, 粉丝数+500,<br> {{简单技能|日文名=京都レース場○}}hint lv+1, <br> {{简单技能|日文名=上昇気流}}hint lv+1
+|-
+| style="text-align:center;" |中山金杯の後に・幸先ええで！
+| {{简单比赛|日文名=中山金杯}}夺冠
+| 体力-15, 随机属性+8，<br>技能点+35, 粉丝数+500,<br> {{简单技能|日文名=中山レース場○}}hint lv+1, <br> {{简单技能|日文名=テンポアップ}}hint lv+1
+|-
+| colspan="2" style="text-align:center;" |とびきりのお土産
+| 第三年的三个目标夺冠（6、7、8）：{{简单比赛|日文名=宝塚記念}}、{{简单比赛|日文名=天皇賞（秋）}}和{{简单比赛|日文名=有馬記念}}；<br>且{{简单比赛|日文名=ジャパンカップ}}（第三年）获胜
+| 速+15, 根+10, <br>{{简单技能|日文名=尻尾上がり}}hint lv+2
+|-
+| rowspan="3" | {{卡池角色头像|分类=赛马娘|ID::106901}}
+| rowspan="3" style="text-align:center;" | [[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| colspan="2" style="text-align:center;" | ジャパンCの後に・運命を越えて
+| {{简单比赛|日文名=ジャパンカップ}}（目标8）获胜
+| 全属性+3，技能点+75，<br>{{简单技能|日文名=真っ向勝負}}hint lv+3，<br>剧本npc羁绊+4
+|-
+| colspan="2" style="text-align:center;" | 有馬記念の後に·白星
+| {{简单比赛|日文名=有馬記念}}（第三年）获胜 <s>(很难)</s>
+| 体力-15，随机属性+10，技能点+75，<br>{{简单技能|日文名=影打}}hint lv+1
+|-
+| colspan="2" style="text-align:center;" | それは羨望か、執着か
+| {{简单比赛|日文名= 東京スポーツ杯ジュニアステークス}}（第一年11月后）+{{简单比赛|日文名=朝日杯フューチュリティステークス}}（目标2）+ {{简单比赛|日文名=ラジオNIKKEI賞}}（第二年7月前）均以一马身（待验证）以上差距获胜
+| 随机两项属性+21，技能点+42，<br>{{简单技能|日文名=ギアシフト}}hint lv+2<br>{{简单技能|日文名=アクセラレーション}}hint lv+2
+|-
+| rowspan="3" | {{卡池角色头像|分类=赛马娘|ID::103101}}
+| rowspan="3" style="text-align:center;" | [[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| rowspan="3" colspan="2" style="text-align:center;" | キミが風
+| rowspan="3" | 第三年12月后半判定<br>根据跑法为逃的G1的胜场数有三种情况
+| G1胜场≤7：<br>速度+10
+|-
+| 8≤G1胜场数≤9：<br>速度+10<br>毅力+10<br>{{简单技能|日文名=逃げ直線○}}hint lv+1
+|-
+| G1胜场数≥10，且采用逃的跑法取得G1比赛7连胜：<br>速度+15<br>毅力+15<br>技能点+20<br>{{简单技能|日文名=先駆け}}hint lv+2<br>{{简单技能|日文名=逃げ直線○}}hint lv+2
+|-
+| rowspan="3" | {{卡池角色头像|分类=赛马娘|ID::103301}}
+| rowspan="3" style="text-align:center;" | [[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| rowspan="3" colspan="2" style="text-align:center;" | 九九の名を持つ星々たち
+| rowspan="3" | 第三年12月后半判定<br>目标比赛+{{简单比赛|日文名=天皇賞（春）}}（第三年）+{{简单比赛|日文名=有馬記念}}（第三年）的胜利数<br>或可能是有好歌剧、成田路、名将怒涛参赛的GI赛的胜利数
+| 胜利数情况1：<br>速、力+20，技能点+20<br>{{简单技能|日文名=追込直線○}}hint lv+2<br>{{简单技能|日文名=追込コーナー○}}hint lv+2
+|-
+| 胜利数情况2：<br>速、力+12<br>{{简单技能|日文名=追込コーナー○}}hint lv+2
+|-
+| 胜利数情况3：<br>力+11<br>{{简单技能|日文名=追込コーナー○}}hint lv+1
+|-
+| rowspan="3" | {{卡池角色头像|分类=赛马娘|ID::106801}}
+| rowspan="3" style="text-align:center;"| [[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]][[File:稀有度星.png|20px|link=]]
+| rowspan="2" style="text-align:center;" | 连锁事件
+| style="text-align:center;" | 菊花賞の後に・喝采！三冠祭り
+| 达成クラシック三冠<br>{{简单比赛|日文名=皐月賞}}、{{简单比赛|日文名=東京優駿（日本ダービー）}}、{{简单比赛|日文名=菊花賞}}
+| 全属性+10，技能点+45，干劲提升，<br>{{简单技能|日文名=リードキープ}}hint lv+2，<br>剧本npc羁绊+4
+|-
+| style="text-align:center;" | 有馬記念の後に・憧れを超えて
+| 达成クラシック三冠后，赢得第三年{{简单比赛|日文名=有馬記念}}
+| 全属性+3，技能点+45，<br>{{简单技能|日文名=ポジションセンス}}hint lv+2，<br>剧本npc羁绊+3
+|-
+| colspan="2" style="text-align:center;" | Step with you！
+| 达成春シニア三冠<br>{{简单比赛|日文名=大阪杯}}、{{简单比赛|日文名=天皇賞（春）}}、{{简单比赛|日文名=宝塚記念}}(第三年)
+| {{简单技能|日文名=春ウマ娘○}}hint lv+2，<br>{{简单技能|日文名=軽やかステップ}}hint lv+2

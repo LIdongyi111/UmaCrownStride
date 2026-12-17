@@ -105,13 +105,20 @@ def main(argv: list[str] | None = None) -> int:
         person["isHint"] = False
     print(f"state.persons 更新了 {len(cards_in_persons)} 张卡的 cardID（羁绊清零，等站位步骤回填）")
 
+    # 开新局重置上局残留的回合/五维/大会/外出账本，避免 turn 0 被五维单调性保护误拒
+    state["turn"] = 0
+    state["fiveStatus"] = [0, 0, 0, 0, 0]
+    state["uaf_phase"] = None
+    state["uaf_winCounts"] = []
+    state["uaf_winHistory"] = [False] * 75
+    state["lianghua_outgoingUsed"] = 0
+    print("state 已重置新局字段（turn=0 / fiveStatus 清零 / uaf_phase / uaf_winHistory / lianghua_outgoingUsed）")
+
     # 友人卡阶段：有凉花(30188) → 2（Before first click），没有 → 1（No friend card）
     stage = friend.sync(any(int(c) == friend.FRIEND_CARD_ID for c in ids if c))
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"[friend] 友人卡阶段 → {stage}（{('有凉花' if any(int(c) == friend.FRIEND_CARD_ID for c in ids if c) else '没有凉花')}）")
     friend.apply_to_state()
-
-    STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0
 
 

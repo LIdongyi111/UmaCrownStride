@@ -1,3 +1,4 @@
-PySide6
-opencv-python-headless
-winsdk
+numpy>=2.0,<3
+pillow>=10.0
+opencv-python>=4.8,<5
+winsdk==1.0.0b10
