@@ -56,6 +56,62 @@ _RE_LV = re.compile(r"Lv\s*(\d{1,3})", re.IGNORECASE)
 # ---------------------------------------------------------------- 竞技类别面板
 
 
+_LEVEL_SLOT_X = (300, 385, 465, 545, 630)
+
+
+def _read_level_slot_glyph(shot: str | Path, cx: int, y: int) -> int | None:
+    """单格等级字形库兜底（专补整行 Windows OCR 漏掉的橙色细字如 Lv11）。"""
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    from app.core import glyphs as _g
+
+    img = np.asarray(Image.open(shot).convert("RGB")).astype(int)
+    y0, y1 = max(0, y - 16), min(img.shape[0], y + 20)
+    x0, x1 = max(0, cx - 32), min(img.shape[1], cx + 34)
+    box = img[y0:y1, x0:x1]
+    if box.size == 0:
+        return None
+    r, g, b = box[:, :, 0], box[:, :, 1], box[:, :, 2]
+    gray = (r + g + b) / 3.0
+    masks = (
+        ((r > 140) & (r - b > 60) & (g > 50) & (g < 200)).astype(np.uint8),
+        (gray < 150).astype(np.uint8),
+    )
+    bank = _g.bank()
+    best: tuple[float, int | None] = (0.0, None)
+    for mask in masks:
+        n, lab, st, _ = cv2.connectedComponentsWithStats(mask, 8)
+        chars = []
+        for i in range(1, n):
+            x, yy, w, h, area = [int(v) for v in st[i]]
+            if area >= 12 and 3 <= w <= 16 and 9 <= h <= 18:
+                chars.append((x, yy, w, h, i))
+        if len(chars) < 3:
+            continue
+        chars.sort(key=lambda c: c[0])
+        take = chars[2:]
+        digits, score = "", 0.0
+        for x, yy, w, h, i in take:
+            sub = (lab == i).astype(np.uint8)[yy : yy + h, x : x + w]
+            q = cv2.resize((sub * 255), (24, 32), interpolation=cv2.INTER_AREA)
+            qm = (q > 110).astype(np.uint8)
+            bd: tuple[float, str | None] = (0.0, None)
+            for k, t in enumerate(bank["masks"]):
+                sc = int((qm & t).sum()) / max(int((qm | t).sum()), 1)
+                if sc > bd[0]:
+                    bd = (sc, bank["labels"][k])
+            if bd[1] is not None and bd[0] >= 0.45:
+                digits += bd[1]
+                score += bd[0]
+        if digits:
+            val = int(digits)
+            if 1 <= val <= 100 and score > best[0]:
+                best = (score, val)
+    return best[1]
+
+
 def read_levels(shot: str | Path, scale: int = 3) -> dict:
     """读「競技類別詳情」面板：三色各自的合计 Lv 与 5 个设施 Lv。
 
@@ -64,17 +120,37 @@ def read_levels(shot: str | Path, scale: int = 3) -> dict:
     out: dict = {}
     for name in COLORS:
         y = LEVEL_ROW_Y[name]
+        best_found: list[tuple[int, int]] = []
         levels: list[int] = []
         for sc in (scale, 4):
             found: list[tuple[int, int]] = []
             box = (LEVEL_BOX_X[0], y - 14, LEVEL_BOX_X[1], y + 22)
             for ln in ocr_region(shot, box, scale=sc):
-                if m := _RE_LV.search(ln.text):
-                    found.append((ln.x, int(m.group(1))))
+                matches = list(_RE_LV.finditer(ln.text))
+                n_txt = max(len(ln.text), 1)
+                for m in matches:
+                    val = int(m.group(1))
+                    if 1 <= val <= 100:
+                        mx = ln.x + int(ln.w * m.start() / n_txt)
+                        found.append((mx, val))
             found.sort(key=lambda p: p[0])
+            if len(found) > len(best_found):
+                best_found = found
             levels = [v for _, v in found][:5]
             if len(levels) == 5:
                 break
+        if len(levels) < 5 and best_found:
+            slots: list[int | None] = [None] * 5
+            for fx, val in best_found:
+                # LvN 的左边界比槽位中心偏左约 20px，故用 fx+20 对齐槽位中心
+                idx = min(range(5), key=lambda i: abs(_LEVEL_SLOT_X[i] - (fx + 20)))
+                if slots[idx] is None:
+                    slots[idx] = val
+            for i, v in enumerate(slots):
+                if v is None:
+                    slots[i] = _read_level_slot_glyph(shot, _LEVEL_SLOT_X[i], y)
+            if all(v is not None for v in slots):
+                levels = [int(v) for v in slots if v is not None]
         out[name] = {"levels": levels, "ok": len(levels) == 5}
     return out
 
@@ -886,3 +962,27 @@ def read_levels_detail(shot: str | Path) -> dict | None:
             vals.append(int(best_digit[1]))
         out[color] = vals if len(vals) == 5 else None
     return out if any(out.values()) else None
+
+
+def find_race_skip_button(shot_path: str | Path, threshold: float = 0.78) -> tuple[int, int] | None:
+    """比赛/演出右下角双箭头跳过按钮（▶▶|，720×1280 约在 (560, 1221)）。
+
+    只在右下角区域 (490..690, 1160..1280) 匹配静态白底棕标模板，避免误触其他页面。
+    """
+    import cv2
+
+    from app.core import vision
+
+    shot = vision.load(shot_path)
+    if shot.bgr.shape[0] < 1280 or shot.bgr.shape[1] < 720:
+        return None
+    tpl = vision.template("race_skip_btn")
+    x0, y0, x1, y1 = 490, 1160, 690, 1280
+    roi = shot.bgr[y0:y1, x0:x1]
+    if roi.shape[0] < tpl.shape[0] or roi.shape[1] < tpl.shape[1]:
+        return None
+    res = cv2.matchTemplate(roi, tpl, cv2.TM_CCOEFF_NORMED)
+    _, score, _, loc = cv2.minMaxLoc(res)
+    if float(score) < threshold:
+        return None
+    return (x0 + int(loc[0]) + tpl.shape[1] // 2, y0 + int(loc[1]) + tpl.shape[0] // 2)

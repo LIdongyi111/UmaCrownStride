@@ -175,6 +175,28 @@ class TestVisionReaders(unittest.TestCase):
                 b = uaf.read_buffs(FIXTURES / fn)
                 self.assertEqual((b["yellow"]["active"], b["yellow"]["num"]), (True, 2))
 
+    def test_five_stats_wisdom_binary_ocr_regressions(self) -> None:
+        r61 = stats.read_five_stats(FIXTURES / "nc4_t061_exec_before.png")
+        self.assertTrue(r61["ok"])
+        self.assertEqual(r61["values"], [1316, 873, 1058, 1203, 861])
+
+        r68 = stats.read_five_stats(FIXTURES / "nc4_t068_exec_before.png")
+        self.assertTrue(r68["ok"])
+        self.assertEqual(r68["values"], [1420, 951, 1139, 1363, 968])
+
+    def test_read_levels_merged_lv100_and_orange_glyph_fallback(self) -> None:
+        lv7 = uaf.read_levels(FIXTURES / "nc4_t007_uaf_levels.png")
+        self.assertTrue(all(lv7[c]["ok"] for c in uaf.COLORS))
+        self.assertEqual(lv7["blue"]["levels"], [9, 11, 10, 9, 9])
+        self.assertEqual(lv7["red"]["levels"], [5, 20, 7, 4, 15])
+        self.assertEqual(lv7["yellow"]["levels"], [4, 6, 1, 7, 1])
+
+        lv76 = uaf.read_levels(FIXTURES / "nc4_t076_uaf_levels.png")
+        self.assertTrue(all(lv76[c]["ok"] for c in uaf.COLORS))
+        self.assertEqual(lv76["blue"]["levels"], [100, 87, 74, 98, 83])
+        self.assertEqual(lv76["red"]["levels"], [66, 62, 49, 85, 67])
+        self.assertEqual(lv76["yellow"]["levels"], [100, 93, 93, 100, 100])
+
 
 if __name__ == "__main__":
     unittest.main()

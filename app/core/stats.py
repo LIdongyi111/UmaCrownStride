@@ -40,14 +40,78 @@ FIVE_STAT_ROIS = (
 STAT_MAX = 1999      # MaaUma manifest 里每项 max
 
 
+def _ocr_warm_binary(shot: str | Path, box: tuple[int, int, int, int], maximum: int) -> tuple[list[int], list[int]]:
+    """用 warm 暖色掩码把五维橙棕数字抠成白底黑字再送 Windows OCR。
+
+    解决浅米底+橙棕字在原图对比度不足时 Windows OCR 返回空（如 t068 wisdom=968）
+    或放大后在数字右侧产生中文噪点（如 t061 wisdom=861 被读成 '86．了'）的问题。
+    仅保留有效字符连通域（排除边缘细边框），返回 (clean_votes, noisy_votes)。
+    """
+    import re
+    import tempfile
+
+    import cv2
+    from PIL import Image
+
+    from app.core import ocr
+
+    rgb = np.asarray(Image.open(shot).convert("RGB"))
+    x0, y0, x1, y1 = box
+    crop = rgb[y0:y1, x0:x1]
+    if crop.size == 0:
+        return [], []
+    hsv = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
+    h, s, v = hsv[:, :, 0].astype(int), hsv[:, :, 1].astype(int), hsv[:, :, 2].astype(int)
+    mask = ((s > 120) & (v > 120) & ((h < 30) | (h > 170))).astype(np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
+    # 只保留有效数字连通域，去掉右沿边框线/细碎噪点
+    n, lab, st, _ = cv2.connectedComponentsWithStats(mask, 8)
+    clean_mask = np.zeros_like(mask)
+    box_h = y1 - y0
+    for i in range(1, n):
+        cx, cy, cw, ch, area = [int(v) for v in st[i]]
+        if area >= 25 and 8 <= ch <= box_h * 0.95 and cw <= 28:
+            clean_mask[lab == i] = 1
+    if int(clean_mask.sum()) < 20:
+        return [], []
+    # 白底黑字 + 四周留白，方便 Windows OCR 切词
+    pad = 12
+    canvas = np.full((clean_mask.shape[0] + pad * 2, clean_mask.shape[1] + pad * 2), 255, dtype=np.uint8)
+    canvas[pad : pad + clean_mask.shape[0], pad : pad + clean_mask.shape[1]] = np.where(clean_mask > 0, 0, 255)
+    im = Image.fromarray(canvas, mode="L").convert("RGB")
+    tmp = Path(tempfile.gettempdir()) / "umaauto_ocr_bin.png"
+    clean_out: list[int] = []
+    noisy_out: list[int] = []
+    for scale in (2, 3, 4):
+        im.resize((im.width * scale, im.height * scale), Image.LANCZOS).save(tmp)
+        try:
+            lines = ocr.ocr_image(tmp)
+        except Exception:  # noqa: BLE001
+            continue
+        toks = [t for ln in lines for t in re.findall(r"\d{1,6}", ln.text)]
+        if len(toks) != 1:
+            continue
+        val = int(toks[0])
+        if not (0 < val <= maximum):
+            continue
+        joined = "".join(ln.text.strip() for ln in lines)
+        if re.fullmatch(r"[\d\s]+", joined):
+            clean_out.append(val)
+        else:
+            noisy_out.append(val)
+    return clean_out, noisy_out
+
+
 def _read_small_number(shot: str | Path, box: tuple[int, int, int, int], maximum: int) -> int | None:
-    """在一格小数字里读数：**先字形库（warm 掩码，橙棕字）再 Windows OCR（3/4/5/6 倍多尺度投票）**。
+    """在一格小数字里读数：**先字形库（warm 掩码，橙棕字），再多尺度原图 + 二值化白底黑字 OCR 投票**。
 
     实测（回合 62 那帧，真值 1286/855/812/1207/854）：字形库只有 3 格能中（855/854 认不出），
     所以必须两路都试；单看 scale=4 在某些字体宽度下会掉尾位（2026-12-17 t064 883→88），
-    改用 3/4/5/6 倍投票（票数相同优先位数更多的值）后稳定。
+    而原图 scale=3/5/6 偶发中文噪点（2026-12-18 t061 861→'86．了'）或对比度不足全空（t068 964→[]）。
+    优先采信不含杂字的纯数字 OCR（含 warm 掩码白底黑字二值图），无纯数字票时才退回含杂字候选。
     """
     from collections import Counter
+    import re
 
     from app.core import glyphs, ocr
 
@@ -57,14 +121,31 @@ def _read_small_number(shot: str | Path, box: tuple[int, int, int, int], maximum
             return int(got["value"])
     except Exception:  # noqa: BLE001 —— 字形库挂了还有 OCR
         pass
-    votes: list[int] = []
-    for scale in (3, 4, 5, 6):
+    clean_votes: list[int] = []
+    noisy_votes: list[int] = []
+    for scale in (2, 3, 4, 5, 6):
         try:
-            nums = ocr.numbers_in(shot, box, scale=scale)
+            lines = ocr.ocr_region(shot, box, scale=scale)
         except Exception:  # noqa: BLE001
             continue
-        if len(nums) == 1 and 0 < nums[0] <= maximum:
-            votes.append(int(nums[0]))
+        toks = [t for ln in lines for t in re.findall(r"\d{1,6}", ln.text)]
+        if len(toks) != 1:
+            continue
+        val = int(toks[0])
+        if not (0 < val <= maximum):
+            continue
+        joined = "".join(ln.text.strip() for ln in lines)
+        if re.fullmatch(r"[\d\s]+", joined):
+            clean_votes.append(val)
+        else:
+            noisy_votes.append(val)
+    try:
+        bin_clean, bin_noisy = _ocr_warm_binary(shot, box, maximum)
+        clean_votes.extend(bin_clean)
+        noisy_votes.extend(bin_noisy)
+    except Exception:  # noqa: BLE001
+        pass
+    votes = clean_votes if clean_votes else noisy_votes
     if not votes:
         return None
     counts = Counter(votes)
