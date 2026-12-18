@@ -375,70 +375,12 @@ def motivation(shot: str | Path) -> dict:
             "hue": round(hue, 1), "sat": round(sat, 1)}
 
 
-# ---------------------------------------------------------------- U.A.F. 舉辦剩餘（左边橙色块里那个数）
-
-def uaf_remaining(shot: str | Path) -> int | None:
-    """左上橙色块「U.A.F.舉辦剩餘 N 回合」的 N。
-
-    和「剩餘 N 回合」一起读：**上面那个是距离目标赛事、这个是距离下次 U.A.F.**，
-    两个都读才能互校（出道战后「剩餘 N」含义会变，UAF 这个还稳）。
-    实测数字在 (43..78, 155..180)：白字带橙描边、约 16×25 一个，和 剩餘 那套共用字形库。
-    """
-    import cv2
-    import numpy as np
-    from PIL import Image
-
-    from app.core import glyphs
-
-    img = np.asarray(Image.open(shot).convert("RGB")).astype(int)
-    box = (22, 148, 100, 190)
-    if img.shape[0] < box[3] or img.shape[1] < box[2]:
-        return None
-    crop = img[box[1] : box[3], box[0] : box[2]]
-    r, g, b = crop[:, :, 0], crop[:, :, 1], crop[:, :, 2]
-    white = ((r > 220) & (g > 215) & (b > 200)).astype(np.uint8)
-    white = cv2.morphologyEx(white, cv2.MORPH_OPEN, np.ones((2, 2), np.uint8))
-    n, labels, st, _ = cv2.connectedComponentsWithStats(white, 8)
-    comps = []
-    for i in range(1, n):
-        x, y, w, h, area = [int(v) for v in st[i]]
-        # 2026-12-12 修：原来只有 `area >= 50`，把「11」的第二个 1 滤掉了
-        # （实测左 1 面积 55、右 1 面积 42 → 只剩一个，11 读成 1，回合数因此会漂）。
-        # 同时盒子里 x≈65 混进了「回合」两个字的笔画（2×13、面积 26），一放宽就会被当成数字，
-        # 所以按 x 把标签区切掉：数字都在 x≤43，x>52 一律不要。
-        if x > 52 or area < 25:
-            continue
-        if 12 <= h <= 30 and 2 <= w <= 20:
-            comps.append((x, y, w, h, area, i, labels))
-    if not comps:
-        return None
-    comps.sort(key=lambda c: c[0])
-    from app.core import glyphs as _g2
-
-    return _match_digits(crop, comps, _g2.bank(), cv2, min_score=0.50, digit_w=24.0)
+# ---------------------------------------------------------------- 向后兼容（UAF 倒计时已迁至 app/scenarios/uaf/turn.py）
 
 
-# ---------------------------------------------------------------- 回合数：用 U.A.F. 倒计时反推（用户给的规则）
+def __getattr__(name: str):
+    if name in ("UAF_TARGET_TURNS", "uaf_remaining", "turn_from_uaf"):
+        from app.scenarios.uaf import turn as _uaf_turn
 
-# 用户确认：一年 24 回合、一个月 2 回合；**第一次 U.A.F. 在第一年结束时（第 24 回合之后）**，
-# 之后每半年（12 回合）一次。UmaAi 的 turn 是 0 基的「现在是第几回合」，界面上不直接显示。
-# 所以「第 24 回合」对应 turn=23，第一次 U.A.F. 发生在 turn 23 结算之后。
-# 反推：turn = 目标回合 - UAF倒计时。
-UAF_TARGET_TURNS = tuple(23 + 12 * k for k in range(0, 7))  # 23, 35, 47, 59, 71, 83, 95
-
-
-def turn_from_uaf(uaf: int | None, hint: int | None = None) -> int | None:
-    """UAF 倒计时 → 当前回合（0 基）。
-
-    同一个倒计时可能有多个候选（每 12 回合一次 U.A.F.），所以**必须给一个先验**
-    （一般用「剩餘 N 回合」反推的 turn），取离先验最近的那个候选。
-    """
-    if uaf is None:
-        return None
-    cands = [tgt - uaf for tgt in UAF_TARGET_TURNS]
-    cands = [c for c in cands if 0 <= c <= 77]
-    if not cands:
-        return None
-    if hint is None:
-        return cands[0]
-    return min(cands, key=lambda c: abs(c - hint))
+        return getattr(_uaf_turn, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

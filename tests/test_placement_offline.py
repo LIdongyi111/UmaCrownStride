@@ -197,13 +197,13 @@ class TestPlacementOffline(unittest.TestCase):
             adb = _FakeAdb(screen=4, frames=self.frames)
             mod.Adb = lambda _cfg: adb
             mod.AdbConfig = lambda: None
-            real_find, real_sel = mod.uaf.find_confirm, mod.uaf.selected_tile
+            real_find, real_sel = mod.screen.find_confirm, mod.screen.selected_tile
             try:
-                mod.uaf.find_confirm = lambda *_a, **_k: None
-                mod.uaf.selected_tile = lambda *_a, **_k: None
+                mod.screen.find_confirm = lambda *_a, **_k: None
+                mod.screen.selected_tile = lambda *_a, **_k: None
                 code, out = _run_main(mod, ["--dry"])
             finally:
-                mod.uaf.find_confirm, mod.uaf.selected_tile = real_find, real_sel
+                mod.screen.find_confirm, mod.screen.selected_tile = real_find, real_sel
             self.assertEqual(code, 1)
             self.assertEqual(adb.taps, [])
             self.assertIn("认不出「確定」缎带", out)
@@ -225,12 +225,12 @@ class TestPlacementOffline(unittest.TestCase):
             adb = _FakeAdb(screen=4, frames=self.frames)
             mod.Adb = lambda _cfg: adb
             mod.AdbConfig = lambda: None
-            real_sel = mod.uaf.selected_tile
+            real_sel = mod.screen.selected_tile
             try:
-                mod.uaf.selected_tile = lambda *_a, **_k: 0
+                mod.screen.selected_tile = lambda *_a, **_k: 0
                 code, out = _run_main(mod, ["--dry"])
             finally:
-                mod.uaf.selected_tile = real_sel
+                mod.screen.selected_tile = real_sel
             self.assertEqual(code, 1)
             self.assertEqual(adb.taps, [])
             self.assertIn("两种方法判出的选中格不一致", out)

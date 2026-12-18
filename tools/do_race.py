@@ -30,8 +30,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import aptitude, events, hidden_events, ocr, racing, racelist, races, stats, uaf, vision
+from app.core import aptitude, events, hidden_events, ocr, racing, racelist, races, screen, stats, vision
 from app.core.adb import Adb, AdbConfig
+from app.scenarios import DEFAULT_SCENARIO, get_scenario
 
 ROOT = Path(r"F:\UmaAuto")
 IMG = ROOT / "runtime" / "img"
@@ -76,7 +77,7 @@ def green(path: Path) -> tuple[int, int] | None:
 
     ⚠️ 别用「y<1200」一刀切：赛后奖励页的「繼續」在 (512,1227)，那样会被漏掉（2026-12-13 踩到）。
     """
-    point = uaf.find_green_button(path)
+    point = screen.find_green_button(path)
     if point is None:
         return None
     if point[1] >= GREEN_MAX_Y and point[0] <= GREEN_BOTTOM_BAR_X:
@@ -101,29 +102,29 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--go", action="store_true", help="真的点（否则只打印计划）")
     ap.add_argument("--pick", action="store_true",
                     help="按赛程表+资质挑一场（跳过 OP、场地/距离都要≥C）；挑不到就返回 2")
+    ap.add_argument("--scenario", type=str, default=DEFAULT_SCENARIO, help="剧本名（默认 uaf）")
     args = ap.parse_args(argv)
+    scenario = get_scenario(args.scenario)
 
     adb = Adb(AdbConfig())
-    # 比赛日的「競賽」按钮有呼吸光效：抓早一帧时 home_race_btn 只匹配到 0.73（<0.85）→ 误判「不在主界面」。
-    # 所以重试几帧再判（2026-12-14 回合 41 踩到）。
     home = shot(adb, "race_1_home.png")
     for _ in range(4):
-        if uaf.at_home(home):
+        if screen.at_home(home):
             break
         time.sleep(1.2)
         home = shot(adb, "race_1_home.png")
     before = stats.remaining_turns(home)
-    if not uaf.at_home(home):
-        print(f"[stop] 现在不在主界面（home={uaf.at_home(home)}），不点")
+    if not screen.at_home(home):
+        print(f"[stop] 现在不在主界面（home={screen.at_home(home)}），不点")
         return 1
-    print(f"[1] 主界面：剩餘 {before} · U.A.F. {stats.uaf_remaining(home)}")
+    print(f"[1] 主界面：剩餘 {before} · 剧本倒计时 {scenario.read_countdown(home)}")
     if not args.go:
         print("    （--go 才真的点：競賽 → 參賽 → 參賽 → 前往競賽 → OK → 結果）")
         return 0
 
     # 2) 進競賽一覽（按主界面形态选按钮位置）
-    btn_home = RACE_BTN if uaf.race_day(home) else RACE_BTN_NORMAL
-    print(f"[2] 点「競賽」{btn_home}（race_day={uaf.race_day(home)}）")
+    btn_home = RACE_BTN if screen.race_day(home) else RACE_BTN_NORMAL
+    print(f"[2] 点「競賽」{btn_home}（race_day={screen.race_day(home)}）")
     adb.tap(*btn_home, settle=SETTLE)
     page, btn = wait_green(adb, "race_2_list.png")
     print(f"[2] 競賽一覽：绿按钮 {btn}")
@@ -235,50 +236,48 @@ def main(argv: list[str] | None = None) -> int:
     for i in range(tries):
         time.sleep(3.0)
         page = shot(adb, "race_6_running.png")
-        if uaf.career_end_confirm(page):
+        if screen.career_end_confirm(page):
             print("[ok] 已到「培育結束確認」页（整局比赛结束，停手保留技能Pt）")
             return 0
-        if not (uaf.at_home(page) or uaf.training_screen_evidence(page)["is_training"]):
+        is_tr = screen.training_screen_evidence(
+            page,
+            extra_evidence=scenario.training_tile_evidence,
+            extra_non_training=scenario.is_non_training_page,
+        )["is_training"]
+        if not (screen.at_home(page) or is_tr):
             left_home = True
-        # **赛后事件**（「競賽獲勝！」两选一）：它没有绿色按钮、也不是主界面 →
-        # 老的「TAP 版结果页」判断会一直点屏幕直到超时（2026-12-14 实测）。先认事件、点第一个选项。
         ev = events.parse_event(page)
         if ev.get("is_event") and ev.get("options"):
             x, y = ev["options"][0]["center"]
             print(f"    …赛后事件「{ev.get('title')}」→ 选第一个 @({x},{y})")
             adb.tap(x, y, settle=2.2)
             continue
-        # 「可商量！」弹窗会盖在主界面上：它没有绿色按钮、at_home 也只有 0.84 → 老逻辑会一直点 TAP
-        # 直到超时（2026-12-14 出道战实测）。这里显式认它、点關閉。
-        if uaf.consultable_popup(page):
-            print("    …可商量弹窗 → 点關閉(360,835)")
-            adb.tap(360, 835, settle=2.0)
+        popup_tap = scenario.opening_popup_tap(page)
+        if popup_tap is not None:
+            print(f"    …剧本弹窗 → 点 {popup_tap}")
+            adb.tap(*popup_tap, settle=2.0)
             continue
         rem = stats.remaining_turns(page)
         if before is not None and rem is not None and rem < before:
             print(f"[ok] 比赛结束：剩餘 {before} → {rem}")
             ok = True
             break
-        if uaf.festival_stage(page):
-            print("[ok] 比赛结束（接着就办大会）→ 已到 U.A.F. 舞台页")
+        if scenario.is_post_race_stage(page):
+            print(f"[ok] 比赛结束（接着进入剧本舞台页：{scenario.display_name}）")
             ok = True
             break
-        if left_home and uaf.at_home(page):
+        if left_home and screen.at_home(page):
             print("[ok] 比赛结束，已回主界面")
             ok = True
             break
-        # ⚠️ **只接受 y < 1200 的绿按钮**：底栏那排「SKIP ▶▶ / 縮短版」也是绿色的
-        # （y≈1249），会认成「繼續」点开「事件縮短設定」弹窗（2026-12-13 实测踩到）。
         point = green(page)
-        if point is not None:   # green() 已经滤掉左下角 SKIP/縮短版，别再按 y 一刀切
+        if point is not None:
             print(f"    …结果页/播放中，点一下绿色按钮 {point}")
             adb.tap(*point, settle=2.0)
-        elif (skip_pt := uaf.find_race_skip_button(page)) is not None:
+        elif (skip_pt := screen.find_race_skip_button(page)) is not None:
             print(f"    …演出中发现右下角双箭头跳过 {skip_pt} → 点它跳过")
             adb.tap(*skip_pt, settle=2.0)
         elif left_home and i >= 2:
-            # ⚠️ 2026-12-13 实测：比赛结果页（「第1」那种）**没有绿色按钮**，是「TAP」——
-            # 点屏幕任意处才继续。原来这里只等绿按钮 → 一直等到超时。
             print("    …结果页（TAP 版），点一下屏幕继续")
             adb.tap(*TAP_ANYWHERE, settle=2.0)
         else:
@@ -287,15 +286,16 @@ def main(argv: list[str] | None = None) -> int:
         print("[stop] 等到超时还没结束，停手（可能卡在播放确认/结果页）")
         return 1
 
-    # 6) 结果页收到主界面（大會舞台页也算收尾成功——主循环那边会接着走 do_uaf）
+    # 6) 结果页收到主界面（剧本舞台页也算收尾成功）
     for i in range(8):
         page = shot(adb, "race_7_after.png")
-        if uaf.career_end_confirm(page):
+        if screen.career_end_confirm(page):
             print("[ok] 已到「培育結束確認」页（整局比赛结束，停手保留技能Pt）")
             return 0
-        if uaf.consultable_popup(page):
-            print("    可商量弹窗 → 点關閉")
-            adb.tap(360, 835, settle=2.0)
+        popup_tap = scenario.opening_popup_tap(page)
+        if popup_tap is not None:
+            print(f"    剧本弹窗 → 点 {popup_tap}")
+            adb.tap(*popup_tap, settle=2.0)
             continue
         ev2 = events.parse_event(page)
         if ev2.get("is_event") and ev2.get("options"):
@@ -303,10 +303,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"    赛后事件「{ev2.get('title')}」→ 选第一个")
             adb.tap(x, y, settle=2.2)
             continue
-        if uaf.festival_stage(page):
-            print("[ok] 已到 U.A.F. 舞台页（大会由 do_uaf 接手）")
+        if scenario.is_post_race_stage(page):
+            print(f"[ok] 已到剧本舞台页（{scenario.display_name}）")
             return 0
-        if uaf.at_home(page):
+        if screen.at_home(page):
             print(f"[ok] 已回主界面（剩餘 {stats.remaining_turns(page)}）")
             return 0
         point = green(page)

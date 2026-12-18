@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core import cards, friend, vision
 from app.core.adb import Adb, AdbConfig
+from app.scenarios import DEFAULT_SCENARIO, get_scenario
 
 ROOT = Path(r"F:\UmaAuto")
 IMG = ROOT / "runtime" / "img"
@@ -56,7 +57,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--image", type=Path, help="只认这张现成截图，不碰设备")
     ap.add_argument("--index", action="store_true", help="只重建卡面索引")
     ap.add_argument("--no-state", action="store_true", help="不写 runtime/state.json")
+    ap.add_argument("--scenario", type=str, default=DEFAULT_SCENARIO, help="剧本名（默认 uaf）")
     args = ap.parse_args(argv)
+    scenario = get_scenario(args.scenario)
 
     if args.index:
         cards.build_index(force=True)
@@ -105,19 +108,18 @@ def main(argv: list[str] | None = None) -> int:
         person["isHint"] = False
     print(f"state.persons 更新了 {len(cards_in_persons)} 张卡的 cardID（羁绊清零，等站位步骤回填）")
 
-    # 开新局重置上局残留的回合/五维/大会/外出账本，避免 turn 0 被五维单调性保护误拒
+    # 开新局重置上局残留的回合/五维与剧本专属历史字段
     state["turn"] = 0
     state["fiveStatus"] = [0, 0, 0, 0, 0]
-    state["uaf_phase"] = None
-    state["uaf_winCounts"] = []
-    state["uaf_winHistory"] = [False] * 75
-    state["lianghua_outgoingUsed"] = 0
-    print("state 已重置新局字段（turn=0 / fiveStatus 清零 / uaf_phase / uaf_winHistory / lianghua_outgoingUsed）")
+    scenario.reset_new_career_state(state)
+    print(f"state 已重置新局字段（turn=0 / fiveStatus 清零 / scenario={scenario.name}）")
 
-    # 友人卡阶段：有凉花(30188) → 2（Before first click），没有 → 1（No friend card）
-    stage = friend.sync(any(int(c) == friend.FRIEND_CARD_ID for c in ids if c))
+    # 友人卡阶段：按剧本配置检查友人卡 ID
+    f_cid = scenario.friend.card_id or friend.FRIEND_CARD_ID
+    has_friend = any(int(c) == f_cid for c in ids if c)
+    stage = friend.sync(has_friend)
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"[friend] 友人卡阶段 → {stage}（{('有凉花' if any(int(c) == friend.FRIEND_CARD_ID for c in ids if c) else '没有凉花')}）")
+    print(f"[friend] 友人卡阶段 → {stage}（{'有友人卡' if has_friend else '没有友人卡'}）")
     friend.apply_to_state()
     return 0
 

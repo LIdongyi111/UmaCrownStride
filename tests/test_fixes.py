@@ -11,7 +11,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app.core import consult, events, inherit, racing, stats, tool_runner, uaf, umaai
+from app.core import consult, events, inherit, racing, screen, stats, tool_runner, uaf, umaai
+from app.scenarios.uaf import consult as uaf_consult, turn as uaf_turn, vision as uaf_vision
 from tests import FIXTURES, ROOT
 
 
@@ -120,7 +121,7 @@ class TestFixesAndPersistence(unittest.TestCase):
 
             with (
                 patch.object(tool_runner, "run_tool", side_effect=fake_run_tool),
-                patch.object(consult, "remaining", side_effect=lambda lg=None: max(0, 3 - ledger["used"])),
+                patch.object(uaf_consult, "remaining", side_effect=lambda lg=None: max(0, 3 - ledger["used"])),
             ):
                 ok = self.et.run_consult_pairs(pairs, cn)
             return ok, len(calls)
@@ -169,11 +170,11 @@ class TestFixesAndPersistence(unittest.TestCase):
                         with (
                             patch.object(self.outing.time, "sleep", return_value=None),
                             patch.object(stats, "remaining_turns", return_value=rem_val),
-                            patch.object(uaf, "at_home", return_value=False),
-                            patch.object(uaf, "race_day", return_value=flags.get("race", False)),
-                            patch.object(uaf, "festival_stage", return_value=flags.get("stage", False)),
-                            patch.object(uaf, "career_end_confirm", return_value=False),
-                            patch.object(uaf, "consultable_popup", return_value=False),
+                            patch.object(screen, "at_home", return_value=False),
+                            patch.object(screen, "race_day", return_value=flags.get("race", False)),
+                            patch.object(uaf_vision, "festival_stage", return_value=flags.get("stage", False)),
+                            patch.object(screen, "career_end_confirm", return_value=False),
+                            patch.object(uaf_vision, "consultable_popup", return_value=False),
                             patch.object(inherit, "is_scene", return_value=flags.get("inherit", False)),
                         ):
                             ok, rem = self.outing.settle(adb, before=before)
@@ -241,19 +242,20 @@ class TestFixesAndPersistence(unittest.TestCase):
                         patch.object(self.et, "UmaAi", return_value=fake_ai),
                         patch.object(self.et.time, "sleep", return_value=None),
                         patch.object(self.et, "persist_readbacks", return_value=None),
-                        patch.object(uaf, "training_screen_evidence", return_value={"is_training": True}),
-                        patch.object(uaf, "read_buffs", return_value={
+                        patch.object(screen, "training_screen_evidence", return_value={"is_training": True}),
+                        patch.object(uaf_vision, "read_buffs", return_value={
                             "blue": {"active": False, "num": 0},
                             "red": {"active": False, "num": 0},
                             "yellow": {"active": False, "num": 0},
                         }),
-                        patch.object(uaf, "outing_available", return_value=False),
-                        patch.object(uaf, "read_consult_times", return_value={"ok": False}),
-                        patch.object(uaf, "find_green_button", return_value=(514, 839)),
-                        patch.object(uaf, "at_home", return_value=True),
-                        patch.object(uaf, "race_day", return_value=is_race),
-                        patch.object(uaf, "festival_stage", return_value=False),
-                        patch.object(uaf, "career_end_confirm", return_value=False),
+                        patch.object(screen, "outing_available", return_value=False),
+                        patch.object(uaf_vision, "read_consult_times", return_value={"ok": False}),
+                        patch.object(screen, "find_green_button", return_value=(514, 839)),
+                        patch.object(screen, "at_home", return_value=True),
+                        patch.object(screen, "race_day", return_value=is_race),
+                        patch.object(uaf_vision, "festival_stage", return_value=False),
+                        patch.object(uaf_vision, "consultable_popup", return_value=False),
+                        patch.object(screen, "career_end_confirm", return_value=False),
                         patch.object(inherit, "is_scene", return_value=False),
                         patch.object(stats, "read_five_stats", return_value={"ok": False, "values": [], "fields": {}}),
                         patch.object(stats, "vital", return_value={"ok": False}),
@@ -363,20 +365,20 @@ class TestFixesAndPersistence(unittest.TestCase):
                 patch.object(self.race_tool, "green", side_effect=fake_green),
                 patch.object(self.race_tool, "is_race_recommend", return_value=False),
                 patch.object(self.race_tool.time, "sleep", return_value=None),
-                patch.object(uaf, "at_home", side_effect=fake_at_home),
-                patch.object(uaf, "race_day", return_value=True),
-                patch.object(uaf, "career_end_confirm", return_value=False),
-                patch.object(uaf, "consultable_popup", return_value=False),
-                patch.object(uaf, "festival_stage", return_value=False),
-                patch.object(uaf, "training_screen_evidence", return_value={"is_training": False}),
+                patch.object(screen, "at_home", side_effect=fake_at_home),
+                patch.object(screen, "race_day", return_value=True),
+                patch.object(screen, "career_end_confirm", return_value=False),
+                patch.object(uaf_vision, "consultable_popup", return_value=False),
+                patch.object(uaf_vision, "festival_stage", return_value=False),
+                patch.object(screen, "training_screen_evidence", return_value={"is_training": False}),
                 patch.object(
-                    uaf,
+                    screen,
                     "find_race_skip_button",
                     side_effect=lambda p: (560, 1221) if run_calls["n"] <= 3 else None,
                 ),
                 patch.object(events, "parse_event", return_value={"is_event": False}),
                 patch.object(stats, "remaining_turns", return_value=None),
-                patch.object(stats, "uaf_remaining", return_value=5),
+                patch.object(uaf_turn, "uaf_remaining", return_value=5),
                 patch.object(
                     racing,
                     "preview_actions",

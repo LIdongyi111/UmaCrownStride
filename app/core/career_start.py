@@ -24,7 +24,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from app.core import ocr, uaf, vision
+from app.core import ocr, screen, vision
 
 TPL_DIR = Path(r"F:\UmaAuto\data\templates")
 LOBBY_CAREER_TPL = TPL_DIR / "lobby_career_btn.png"
@@ -101,7 +101,7 @@ def _detect_tp_popup(shot: str | Path) -> dict | None:
     full_txt = _ocr_text(shot, (40, 350, 680, 960), scale=2)
     if use_btn is None and not any(bad in full_txt for bad in _FORBIDDEN_TP_WORDS):
         if any(k in full_txt for k in ("精力", "能量", "恢復", "回復")) and _green_ratio(shot, (380, 760, 650, 960)) >= 0.25:
-            gb = uaf.find_green_button(shot)
+            gb = screen.find_green_button(shot)
             if gb and 760 <= gb[1] <= 980 and gb[0] >= 380:
                 confirm_btn = gb
     return {
@@ -113,9 +113,14 @@ def _detect_tp_popup(shot: str | Path) -> dict | None:
     }
 
 
-def classify_start_page(shot: str | Path) -> dict:
-    """对当前截图做开局链路页面分类。"""
-    if uaf.at_home(shot):
+def classify_start_page(shot: str | Path, scenario=None) -> dict:
+    """对当前截图做开局链路页面分类（剧本判定通过 `scenario` 插件解耦）。"""
+    if scenario is None:
+        from app.scenarios import get_scenario
+
+        scenario = get_scenario()
+
+    if screen.at_home(shot):
         return {"page": "career_home"}
 
     # 1. 优先识别 TP 恢复弹窗（防止遮挡背景被误判成卡组页）
@@ -129,14 +134,15 @@ def classify_start_page(shot: str | Path) -> dict:
     continue_green = _green_ratio(shot, (220, 1045, 500, 1118)) >= 0.30
 
     if "選擇劇本" in top_txt or "选择剧本" in top_txt:
-        uaf_score = _tpl_score(shot, UAF_BANNER_TPL, (100, 780, 620, 970))
-        is_uaf = (uaf_score >= 0.75) or ("靈魂共鳴" in bot_txt) or ("U.A.F" in bot_txt.upper())
-        return {
+        matched, extra = scenario.match_scenario_select(shot, bot_txt)
+        res = {
             "page": "scenario_select",
-            "is_uaf": is_uaf,
-            "uaf_score": round(uaf_score, 3),
+            "matched": matched,
+            "scenario": scenario.name,
             "can_continue": continue_green,
         }
+        res.update(extra)
+        return res
 
     if "選擇培育" in top_txt or "选择培育" in top_txt:
         return {"page": "uma_select", "can_continue": continue_green}
@@ -162,7 +168,7 @@ def classify_start_page(shot: str | Path) -> dict:
     modal_txt = _ocr_text(shot, (60, 260, 660, 980), scale=2)
     if any(k in modal_txt for k in ("開始培育", "开始培育", "培育開始確認", "消費TP", "消耗TP")):
         if not any(bad in modal_txt for bad in _FORBIDDEN_TP_WORDS):
-            gb = uaf.find_green_button(shot)
+            gb = screen.find_green_button(shot)
             if gb and 760 <= gb[1] <= 1160:
                 return {"page": "start_confirm", "confirm_btn": gb}
 
@@ -171,13 +177,14 @@ def classify_start_page(shot: str | Path) -> dict:
     if lobby_score >= 0.78:
         return {"page": "lobby_home", "lobby_score": round(lobby_score, 3)}
 
-    # 5. 开场动画/跳过/确认页/开场剧情对话/开局「可商量！」弹窗
-    if uaf.consultable_popup(shot):
-        return {"page": "opening_scene", "tap": (360, 835)}
-    skip = uaf.find_race_skip_button(shot)
+    # 5. 开场动画/跳过/确认页/开场剧情对话/剧本开局特有弹窗
+    popup_tap = scenario.opening_popup_tap(shot)
+    if popup_tap is not None:
+        return {"page": "opening_scene", "tap": popup_tap}
+    skip = screen.find_race_skip_button(shot)
     if skip is not None:
         return {"page": "opening_scene", "tap": skip}
-    gb = uaf.find_green_button(shot)
+    gb = screen.find_green_button(shot)
     if gb is not None and 760 <= gb[1] < 1200:
         return {"page": "opening_scene", "tap": gb}
     if any(k in bot_txt for k in ("繼承完畢", "靈感Lv", "測試大會", "收穫", "開始")) or ("舉辦剩餘" in top_txt):
@@ -193,8 +200,15 @@ def run_start_career(
     dry: bool = False,
     max_steps: int = 35,
     shot_dir: Path | None = None,
+    scenario=None,
 ) -> dict:
-    """从大厅自动进入 U.A.F. 培育，直到到达育成主界面 (`uaf.at_home == True`)。"""
+    """从大厅自动进入目标剧本培育，直到到达育成主界面 (`screen.at_home == True`)。"""
+    explicit_scenario = scenario is not None
+    if scenario is None:
+        from app.scenarios import get_scenario
+
+        scenario = get_scenario()
+
     save_dir = shot_dir or Path(r"F:\UmaAuto\runtime\img")
     save_dir.mkdir(parents=True, exist_ok=True)
 
@@ -205,7 +219,7 @@ def run_start_career(
     for step in range(1, max_steps + 1):
         shot = save_dir / f"career_start_{step:02d}.png"
         adb.screenshot(shot)
-        info = classify_start_page(shot)
+        info = classify_start_page(shot, scenario=scenario) if explicit_scenario else classify_start_page(shot)
         page = info["page"]
         print(f"[start {step:02d}] page={page} info={info}")
 
@@ -229,9 +243,9 @@ def run_start_career(
             adb.tap(*LOBBY_CAREER_BTN, settle=2.0)
         elif page == "scenario_select":
             unknown_count = 0
-            if info.get("is_uaf"):
+            if info.get("matched", info.get("is_uaf")):
                 if not info.get("can_continue"):
-                    return {"ok": False, "reason": "U.A.F. 剧本页「繼續」按钮不可用"}
+                    return {"ok": False, "reason": f"{scenario.display_name} 剧本页「繼續」按钮不可用"}
                 adb.tap(*CONTINUE_BTN, settle=2.0)
             else:
                 adb.tap(*SCENARIO_NEXT_ARROW, settle=1.0)

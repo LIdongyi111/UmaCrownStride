@@ -18,18 +18,21 @@ if str(ROOT) not in sys.path:
 
 from app.core.adb import Adb
 from app.core.career_start import run_start_career
+from app.scenarios import DEFAULT_SCENARIO, get_scenario
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="从大厅自动进入 U.A.F. 培育")
+    ap = argparse.ArgumentParser(description="从大厅自动进入目标剧本培育")
     ap.add_argument("--go", action="store_true", help="真机执行点击（默认仅 --dry 探测）")
     ap.add_argument("--dry", action="store_true", help="只识别当前页不点击")
     ap.add_argument("--deck", type=int, default=1, help="支援卡组编号（默认 1）")
+    ap.add_argument("--scenario", type=str, default=DEFAULT_SCENARIO, help="剧本名（默认 uaf）")
     ap.add_argument("--max-steps", type=int, default=35, help="最大状态机步数（默认 35）")
     args = ap.parse_args()
 
     dry = args.dry or (not args.go)
-    res = run_start_career(Adb(), deck_index=args.deck, dry=dry, max_steps=args.max_steps)
+    scenario = get_scenario(args.scenario)
+    res = run_start_career(Adb(), deck_index=args.deck, dry=dry, max_steps=args.max_steps, scenario=scenario)
     if not res.get("ok"):
         print(f"[stop] 自动开局失败：{res.get('reason')}")
         return 1

@@ -12,7 +12,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-TEMPLATE_DIR = Path(r"F:\UmaAuto\data\templates")
+ROOT = Path(__file__).resolve().parents[2]
+TEMPLATE_DIR = ROOT / "data" / "templates"
+SCENARIO_DATA_DIR = ROOT / "data" / "scenarios"
 
 
 @dataclass
@@ -43,22 +45,32 @@ def load(path: str | Path) -> Shot:
     return Shot(path=p, width=w, height=h, bgr=arr)
 
 
-_cache: dict[str, np.ndarray] = {}
+_cache: dict[tuple[str | None, str], np.ndarray] = {}
 
 
-def template(name: str) -> np.ndarray:
-    if name not in _cache:
-        p = TEMPLATE_DIR / f"{name}.png"
+def template_path(name: str, scenario: str | None = None) -> Path:
+    """按「剧本目录优先、通用模板目录兜底」解析模板路径。"""
+    if scenario:
+        cand = SCENARIO_DATA_DIR / scenario / f"{name}.png"
+        if cand.exists():
+            return cand
+    return TEMPLATE_DIR / f"{name}.png"
+
+
+def template(name: str, scenario: str | None = None) -> np.ndarray:
+    key = (scenario, name)
+    if key not in _cache:
+        p = template_path(name, scenario=scenario)
         tpl = _imread_unicode(p)
         if tpl is None:
             raise RuntimeError(f"缺模板: {p}")
-        _cache[name] = tpl
-    return _cache[name]
+        _cache[key] = tpl
+    return _cache[key]
 
 
-def match_score(shot: Shot, name: str) -> float:
+def match_score(shot: Shot, name: str, scenario: str | None = None) -> float:
     """返回整图里该模板的最高匹配分（0~1）。"""
-    tpl = template(name)
+    tpl = template(name, scenario=scenario)
     res = cv2.matchTemplate(shot.bgr, tpl, cv2.TM_CCOEFF_NORMED)
     return float(res.max())
 
