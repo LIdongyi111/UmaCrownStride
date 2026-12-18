@@ -926,6 +926,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.turn is not None:
         state["turn"] = args.turn
 
+    from app.core import umaai as _umaai
+    _umaai_rt = _umaai.resolve_runtime()
     meta = {
         "python": sys.version.split()[0],
         "git": git_rev(),
@@ -933,7 +935,8 @@ def main(argv: list[str] | None = None) -> int:
         "start_turn": state.get("turn"),
         "deck": json.loads((ROOT / "runtime" / "deck.json").read_text(encoding="utf-8"))
         if (ROOT / "runtime" / "deck.json").exists() else None,
-        "umaai_dir": str(UMA_DIR) if (UMA_DIR := Path(r"F:\UmaAiUAF")).exists() else None,
+        "umaai_profile": _umaai_rt["name"],
+        "umaai_dir": str(_umaai_rt["uma_dir"]) if _umaai_rt["uma_dir"].exists() else None,
     }
     runlog = RunLog(meta, stamp=args.run_name)
     print(f"[log] 整局日志 → {runlog.dir}")

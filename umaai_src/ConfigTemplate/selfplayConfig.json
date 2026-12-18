@@ -1,0 +1,19 @@
+{
+  // 自博弈并发线程数与总文件数（每个线程写 ceil(maxFileNum / threadNum) 个 .npz 文件）
+  "threadNum": 4,
+  "threadNumInner": 1,
+  "maxFileNum": 4,
+  "sampleNumEachFile": 128,
+  // ONNX 模型路径（空字符串表示纯手写逻辑）
+  "modelPath": "./db/model.onnx",
+  "batchsize": 256,
+  // 输出 .npz 目录
+  "exportDataDir": "./selfplay/0/",
+  // 搜索参数
+  "searchN": 1024,
+  "searchGroupSize": 1024,
+  "searchCpuct": 1.0,
+  "policyDelta": 100.0,
+  "maxDepth_fullProb": 1.0,
+  "cardRandType": 2
+}

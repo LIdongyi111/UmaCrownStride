@@ -1,0 +1,196 @@
+﻿{
+    "cardId": 30163,
+    "charaId": 1049,
+    "cardName": "[智]中山庆典",
+    "fullName": "[傲放于赌场的堇色兰]中山庆典",
+    "larc_isLink": true,
+    "larc_linkSpecialEffect": 12,
+    "rarity": 3,
+    "cardSkill": [
+      200462,
+      200512,
+      201641,
+      202442,
+      202652,
+      202732
+    ],
+    "cardType": 4,
+    "cardValue": [
+      {
+        "filled": true,
+        "bonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        "initialBonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "hintBonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          5
+        ],
+        "youQing": 20,
+        "ganJing": 40,
+        "initialJiBan": 15,
+        "deYiLv": 50,
+        "wizVitalBonus": 3
+      },
+      {
+        "filled": true,
+        "bonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        "initialBonus": [
+          0,
+          0,
+          0,
+          0,
+          10,
+          0
+        ],
+        "hintBonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          5
+        ],
+        "youQing": 21,
+        "ganJing": 45,
+        "initialJiBan": 16,
+        "deYiLv": 57,
+        "wizVitalBonus": 3
+      },
+      {
+        "filled": true,
+        "bonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        "initialBonus": [
+          0,
+          0,
+          0,
+          0,
+          25,
+          0
+        ],
+        "hintBonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          5
+        ],
+        "youQing": 23,
+        "ganJing": 50,
+        "initialJiBan": 18,
+        "deYiLv": 65,
+        "wizVitalBonus": 4
+      },
+      {
+        "filled": true,
+        "bonus": [
+          0,
+          0,
+          0,
+          0,
+          1,
+          1
+        ],
+        "initialBonus": [
+          0,
+          0,
+          0,
+          0,
+          25,
+          0
+        ],
+        "hintBonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          5
+        ],
+        "youQing": 25,
+        "ganJing": 55,
+        "initialJiBan": 20,
+        "deYiLv": 72,
+        "wizVitalBonus": 4
+      },
+      {
+        "filled": true,
+        "bonus": [
+          0,
+          0,
+          0,
+          0,
+          2,
+          1
+        ],
+        "initialBonus": [
+          0,
+          0,
+          0,
+          0,
+          25,
+          0
+        ],
+        "hintBonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          5
+        ],
+        "youQing": 25,
+        "ganJing": 60,
+        "initialJiBan": 20,
+        "deYiLv": 80,
+        "wizVitalBonus": 5
+      }
+    ],
+    "uniqueEffect": {
+      "summary": "羁绊>=80时xunLian(10)",
+      "effect": {
+        "TrainingEffectUp": 10
+      },
+      "unlockLevel": 30,
+      "type": 101,
+      "uniqueParams": [
+        101,
+        80,
+        8,
+        10,
+        0,
+        0
+      ]
+    }
+  }

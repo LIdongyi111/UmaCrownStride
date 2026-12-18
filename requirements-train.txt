@@ -1,0 +1,9 @@
+# Isolated training environment for UmaAi (UAF) on NVIDIA RTX 5060 (Blackwell sm_120)
+# Install with:
+#   F:\UmaAuto\.venv-train\Scripts\pip.exe install --index-url https://download.pytorch.org/whl/cu128 torch
+#   F:\UmaAuto\.venv-train\Scripts\pip.exe install -r F:\UmaAuto\requirements-train.txt
+numpy>=2.0,<3
+onnx>=1.16
+onnxscript>=0.1
+onnxruntime>=1.17
+tensorboard>=2.16

@@ -12,8 +12,10 @@
 from __future__ import annotations
 
 import json
+import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -21,10 +23,111 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-UMA_DIR = Path(r"F:\UmaAiUAF")
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_UMA_DIR = Path(r"F:\UmaAiUAF")
+CUSTOM_UMA_DIR = ROOT / "runtime" / "umaai_bin"
+PROFILE_FILE = ROOT / "runtime" / "umaai_profile.json"
 UMA_EXE = "UmaAi.exe"
-STATE = UMA_DIR / "thisTurn.json"
-LOG = Path(r"F:\UmaAuto\runtime\umaai.log")
+LOG = ROOT / "runtime" / "umaai.log"
+
+
+def load_profile(profile_file: Path | None = None) -> dict:
+    """读取 runtime/umaai_profile.json（不存在或损坏时返回空字典）。"""
+    pf = PROFILE_FILE if profile_file is None else Path(profile_file)
+    if not pf.exists():
+        return {}
+    try:
+        data = json.loads(pf.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_profile(profile: dict, profile_file: Path | None = None) -> Path:
+    """保存引擎 profile 配置到 runtime/umaai_profile.json。"""
+    pf = PROFILE_FILE if profile_file is None else Path(profile_file)
+    pf.parent.mkdir(parents=True, exist_ok=True)
+    tmp = pf.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(profile, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(pf)
+    return pf
+
+
+def resolve_runtime(
+    profile_file: Path | None = None,
+    uma_dir: str | Path | None = None,
+    exe_name: str | None = None,
+) -> dict:
+    """解析生效的 UmaAi 运行时配置。
+
+    优先级：显式参数 > 环境变量 `UMAAI_DIR` > `runtime/umaai_profile.json` > 默认 `F:\\UmaAiUAF`。
+    """
+    prof = load_profile(profile_file)
+    env_dir = (os.environ.get("UMAAI_DIR") or "").strip()
+    env_exe = (os.environ.get("UMAAI_EXE") or "").strip()
+
+    if uma_dir is not None:
+        resolved_dir = Path(uma_dir)
+        source = "arg"
+        name = prof.get("name") or "explicit"
+    elif env_dir:
+        resolved_dir = Path(env_dir)
+        source = "env"
+        name = "env"
+    elif prof.get("uma_dir"):
+        resolved_dir = Path(str(prof["uma_dir"]))
+        source = "profile"
+        name = str(prof.get("name") or "profile")
+    else:
+        resolved_dir = DEFAULT_UMA_DIR
+        source = "default"
+        name = "official"
+
+    resolved_exe = exe_name or env_exe or str(prof.get("exe_name") or UMA_EXE)
+    model_path = prof.get("model_path")
+    return {
+        "name": name,
+        "source": source,
+        "uma_dir": resolved_dir,
+        "exe_name": resolved_exe,
+        "exe_path": resolved_dir / resolved_exe,
+        "state_path": resolved_dir / "thisTurn.json",
+        "ai_config_path": resolved_dir / "aiConfig.json",
+        "weight_config_path": resolved_dir / "weightConfig.json",
+        "model_path": Path(str(model_path)) if model_path else (resolved_dir / "db" / "model.onnx"),
+        "profile": prof,
+    }
+
+
+def get_uma_dir(profile_file: Path | None = None) -> Path:
+    return resolve_runtime(profile_file=profile_file)["uma_dir"]
+
+
+def get_state_path(profile_file: Path | None = None) -> Path:
+    return resolve_runtime(profile_file=profile_file)["state_path"]
+
+
+def sync_model_if_configured(rt: dict) -> Path | None:
+    """若 profile 指定了外部 model_path 且与目标 db/model.onnx 不同，自动同步。"""
+    prof = rt.get("profile") or {}
+    raw_model = prof.get("model_path")
+    if not raw_model:
+        return None
+    src = Path(str(raw_model))
+    dst = Path(rt["uma_dir"]) / "db" / "model.onnx"
+    if not src.exists():
+        raise FileNotFoundError(f"profile 指定的 model_path 不存在：{src}")
+    if src.resolve() == dst.resolve():
+        return dst
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if (not dst.exists()) or dst.stat().st_size != src.stat().st_size or dst.stat().st_mtime < src.stat().st_mtime:
+        shutil.copy2(src, dst)
+    return dst
+
+
+UMA_DIR = get_uma_dir()
+_INITIAL_STATE = UMA_DIR / "thisTurn.json"
+STATE = _INITIAL_STATE
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -186,7 +289,7 @@ def parse(lines: list[str]) -> Panel:
 _write_seq = 0
 
 
-def write_state(state: dict) -> Path:
+def write_state(state: dict, state_path: Path | None = None) -> Path:
     """原子替换 thisTurn.json（先写临时文件再换名，避免 UmaAi 读到半截 JSON）。
 
     UmaAi 是**按文件内容**判断变没变的（实测：原样再写一次它一声不吭，加个尾随换行就重算），
@@ -194,28 +297,50 @@ def write_state(state: dict) -> Path:
     """
     global _write_seq
     _write_seq += 1
+    if state_path is not None:
+        target = Path(state_path)
+    elif STATE != _INITIAL_STATE:
+        target = STATE
+    else:
+        target = get_state_path()
     text = json.dumps(state, ensure_ascii=False, indent=2) + "\n" * (2 + _write_seq % 3)
-    STATE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = STATE.with_suffix(".json.tmp")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".json.tmp")
     tmp.write_text(text, encoding="utf-8")
-    tmp.replace(STATE)
-    return STATE
+    tmp.replace(target)
+    return target
 
 
-def launch_visible() -> subprocess.Popen:
+def launch_visible(uma_dir: str | Path | None = None, exe_name: str | None = None) -> subprocess.Popen:
     """在独立可见窗口里跑 UmaAi（给人看的那种，脚本读不到它的输出）。"""
+    rt = resolve_runtime(uma_dir=uma_dir, exe_name=exe_name)
+    sync_model_if_configured(rt)
     return subprocess.Popen(
-        ["cmd", "/c", "start", "UmaAi", str(UMA_DIR / UMA_EXE)],
-        cwd=str(UMA_DIR),
+        ["cmd", "/c", "start", "UmaAi", str(rt["exe_path"])],
+        cwd=str(rt["uma_dir"]),
     )
 
 
 class UmaAi:
     """UmaAi.exe 的常驻句柄：start 一次，之后每次 analyze 只写状态 + 收面板。"""
 
-    def __init__(self, timeout: float = 60.0, quiet: float = 0.6):
+    def __init__(
+        self,
+        timeout: float = 60.0,
+        quiet: float = 0.6,
+        uma_dir: str | Path | None = None,
+        exe_name: str | None = None,
+        profile_file: Path | None = None,
+    ):
         self.timeout = timeout
         self.quiet = quiet
+        self._explicit_dir = uma_dir
+        self._explicit_exe = exe_name
+        self._profile_file = profile_file
+        self.runtime = resolve_runtime(profile_file=profile_file, uma_dir=uma_dir, exe_name=exe_name)
+        self.uma_dir: Path = self.runtime["uma_dir"]
+        self.exe_name: str = self.runtime["exe_name"]
+        self.state_path: Path = self.runtime["state_path"]
         self.proc: subprocess.Popen | None = None
         self.lines: list[str] = []
         self.started_at = 0.0
@@ -227,14 +352,26 @@ class UmaAi:
     def start(self) -> None:
         if self.proc and self.proc.poll() is None:
             return
+        self.runtime = resolve_runtime(
+            profile_file=self._profile_file,
+            uma_dir=self._explicit_dir,
+            exe_name=self._explicit_exe,
+        )
+        self.uma_dir = self.runtime["uma_dir"]
+        self.exe_name = self.runtime["exe_name"]
+        self.state_path = self.runtime["state_path"]
+        sync_model_if_configured(self.runtime)
         LOG.parent.mkdir(parents=True, exist_ok=True)
         self._log = open(LOG, "a", encoding="utf-8", errors="replace")
-        self._log.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} 启动 UmaAi =====\n")
+        self._log.write(
+            f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} 启动 UmaAi "
+            f"[{self.runtime['name']}:{self.runtime['source']}] {self.runtime['exe_path']} =====\n"
+        )
         self._log.flush()
         flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
         self.proc = subprocess.Popen(
-            [str(UMA_DIR / UMA_EXE)],
-            cwd=str(UMA_DIR),
+            [str(self.runtime["exe_path"])],
+            cwd=str(self.uma_dir),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -290,7 +427,13 @@ class UmaAi:
         want_display = None if want is None else int(want) + 1
 
         self.drain()
-        write_state(state)  # 先写状态再起进程：它启动时就只读到我们这份，不会先算一遍旧的
+        self.runtime = resolve_runtime(
+            profile_file=self._profile_file,
+            uma_dir=self._explicit_dir,
+            exe_name=self._explicit_exe,
+        )
+        self.state_path = self.runtime["state_path"]
+        write_state(state, state_path=self.state_path)  # 先写状态再起进程：它启动时就只读到我们这份，不会先算一遍旧的
         self.start()
 
         deadline = time.time() + timeout
@@ -338,8 +481,9 @@ class UmaAi:
 
 
 def _demo() -> None:
-    """不截图，直接用 F:\\UmaAiUAF\\thisTurn.json 当状态跑一次。"""
-    state = json.loads(STATE.read_text(encoding="utf-8"))
+    """不截图，直接用当前生效引擎目录的 thisTurn.json 当状态跑一次。"""
+    st_path = get_state_path()
+    state = json.loads(st_path.read_text(encoding="utf-8"))
     ai = UmaAi()
     try:
         t0 = time.time()

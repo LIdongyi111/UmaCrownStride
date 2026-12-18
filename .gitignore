@@ -4,3 +4,15 @@ runtime/
 config.json
 data/card_index.npz
 .venv/
+.venv-train/
+umaai_src/x64/
+umaai_src/.vs/
+umaai_src/**/x64/
+umaai_src/**/*.obj
+umaai_src/**/*.pdb
+umaai_src/**/*.tlog
+umaai_src/packages/
+umaai_src/saved_models/
+umaai_src/selfplay_data/
+umaai_src/training/**/*.npz
+umaai_src/training/runs/

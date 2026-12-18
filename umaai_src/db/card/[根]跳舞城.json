@@ -1,0 +1,194 @@
+﻿{
+    "cardId": 30166,
+    "charaId": 1107,
+    "cardName": "[根]跳舞城",
+    "fullName": "[高昂地YO-HO!]跳舞城",
+    "larc_isLink": true,
+    "larc_linkSpecialEffect": 5,  "rarity": 3,
+    "cardSkill": [
+      200252,
+      200532,
+      200542,
+      200552,
+      201252
+    ],
+    "cardType": 3,
+    "cardValue": [
+      {
+        "filled": true,
+        "bonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "initialBonus": [
+          0,
+          0,
+          0,
+          25,
+          0,
+          0
+        ],
+        "hintBonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          5
+        ],
+        "youQing": 20,
+        "ganJing": 20,
+        "initialJiBan": 0,
+        "saiHou": 1,
+        "deYiLv": 35
+      },
+      {
+        "filled": true,
+        "bonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        "initialBonus": [
+          0,
+          0,
+          0,
+          27,
+          0,
+          0
+        ],
+        "hintBonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          5
+        ],
+        "youQing": 21,
+        "ganJing": 23,
+        "initialJiBan": 0,
+        "saiHou": 2,
+        "deYiLv": 40
+      },
+      {
+        "filled": true,
+        "bonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        "initialBonus": [
+          0,
+          0,
+          0,
+          30,
+          0,
+          0
+        ],
+        "hintBonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          5
+        ],
+        "youQing": 23,
+        "ganJing": 26,
+        "initialJiBan": 0,
+        "saiHou": 3,
+        "deYiLv": 45
+      },
+      {
+        "filled": true,
+        "bonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        "initialBonus": [
+          0,
+          0,
+          0,
+          32,
+          0,
+          0
+        ],
+        "hintBonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          5
+        ],
+        "youQing": 25,
+        "ganJing": 30,
+        "initialJiBan": 15,
+        "saiHou": 5,
+        "deYiLv": 50
+      },
+      {
+        "filled": true,
+        "bonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          1
+        ],
+        "initialBonus": [
+          0,
+          0,
+          0,
+          35,
+          0,
+          0
+        ],
+        "hintBonus": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          5
+        ],
+        "youQing": 25,
+        "ganJing": 30,
+        "initialJiBan": 30,
+        "saiHou": 5,
+        "deYiLv": 50
+      }
+    ],
+    "uniqueEffect": {
+      "summary": "根据速度技能个数，提高xunLian效果(每个+5, 最大3个)",
+      "effect": {
+        "TrainingEffectUp": 15
+      },
+      "unlockLevel": 30,
+      "type": 116,
+      "uniqueParams": [
+        116,
+        1,
+        8,
+        5,
+        3,
+        0
+      ]
+    }
+  }

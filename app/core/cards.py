@@ -17,10 +17,28 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-ROOT = Path(r"F:\UmaAuto")
+ROOT = Path(__file__).resolve().parents[2]
 CARDS = ROOT / "data" / "cards"
 INDEX = ROOT / "runtime" / "card_index.npz"
-CARD_DB = Path(r"F:\UmaAiUAF\db\cardDB.json")
+
+
+def get_card_db() -> Path:
+    """优先使用当前生效 UmaAi 引擎或项目内置的 cardDB.json，脱离外部目录依赖。"""
+    from app.core import umaai
+
+    candidates = [
+        umaai.get_uma_dir() / "db" / "cardDB.json",
+        ROOT / "runtime" / "umaai_bin" / "db" / "cardDB.json",
+        ROOT / "umaai_src" / "db" / "cardDB.json",
+        Path(r"F:\UmaAiUAF\db\cardDB.json"),
+    ]
+    for cand in candidates:
+        if cand.exists():
+            return cand
+    return candidates[2]
+
+
+CARD_DB = get_card_db()
 
 # 「編組資訊」页 支援卡片 那一行所在的搜索窗口（720x1280 固定布局）
 ROW_WINDOW = (720, 910)
@@ -94,7 +112,7 @@ def card_db() -> dict[int, dict]:
     """UmaAi 自带的卡库：cardId → {charaId, cardName, rarity, cardType...}。"""
     global _db
     if _db is None:
-        raw = json.loads(CARD_DB.read_text(encoding="utf-8"))
+        raw = json.loads(get_card_db().read_text(encoding="utf-8"))
         _db = {int(v["cardId"]): v for v in raw.values()} if isinstance(raw, dict) else {}
     return _db
 
