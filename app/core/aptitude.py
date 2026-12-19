@@ -107,4 +107,5 @@ def at_least(letter: str | None, floor: str = "C") -> bool:
 def Image_open(path):
     from PIL import Image
 
-    return Image.open(path)
+    from app.core import frame_store
+    return frame_store.open_pil(path)

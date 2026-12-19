@@ -16,6 +16,8 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import re
@@ -27,9 +29,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import career_date, events, fan_goal, friend, inherit, ocr, screen, stats, tool_runner, vision
+from app.core import career_date, career_settle, events, fan_goal, frame_store, friend, inherit, ocr, screen, stats, tool_runner, vision
 from app.core.runlog import RunLog, git_rev
+from app.core import adb as adb_mod
 from app.core.adb import Adb, AdbConfig
+from app.core.strategy_config import load_strategy_config
 from app.scenarios import DEFAULT_SCENARIO, get_scenario
 from app.scenarios.uaf import consult_choice
 
@@ -37,9 +41,72 @@ ROOT = Path(r"F:\UmaAuto")
 IMG = ROOT / "runtime" / "img"
 STATE = ROOT / "runtime" / "state.json"
 TOOL_CALLS = ROOT / "runtime" / "tool_calls.jsonl"
+STOP_FLAG = ROOT / "runtime" / "stop.flag"
 TRAIN_BTN = (360, 1002)
-SETTLE = 2.0
+
+
+def consume_stop_flag(flag_path: Path | None = None) -> bool:
+    """检查并消费桌面端写入的安全停手标志文件（存在则删掉并返回 True）。"""
+    p = flag_path or STOP_FLAG
+    if not p.exists():
+        return False
+    try:
+        p.unlink()
+    except OSError:
+        pass
+    return True
+SETTLE = 0.25
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+class _TeeStdout(io.TextIOBase):
+    """进程内直调工具时，实时透传打印到终端同时捕获文本给回合摘要。"""
+
+    def __init__(self, orig) -> None:
+        self._orig = orig
+        self._buf = io.StringIO()
+
+    def write(self, s: str) -> int:
+        if not s:
+            return 0
+        self._buf.write(s)
+        try:
+            self._orig.write(s)
+            self._orig.flush()
+        except Exception:  # noqa: BLE001
+            pass
+        return len(s)
+
+    def flush(self) -> None:
+        try:
+            self._orig.flush()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def getvalue(self) -> str:
+        return self._buf.getvalue()
+
+
+def _call_tee(fn, *args, **kwargs):
+    tee = _TeeStdout(sys.stdout)
+    with contextlib.redirect_stdout(tee):
+        res = fn(*args, **kwargs)
+    return res, tee.getvalue()
+
+
+def _record_tool_call(cmd: list[str], rc: int, output: str = "") -> None:
+    try:
+        TOOL_CALLS.parent.mkdir(parents=True, exist_ok=True)
+        with TOOL_CALLS.open("a", encoding="utf-8") as fh:
+            fh.write(
+                json.dumps(
+                    {"at": time.time(), "cmd": [str(c) for c in cmd], "rc": int(rc), "output": _ANSI.sub("", output)},
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+    except OSError:
+        pass
 
 
 def _child_env() -> dict:
@@ -254,8 +321,9 @@ def ensure_training(adb: Adb, scenario=None) -> bool:
         return False
     is_home = screen.at_home(p)
     if not is_home:
-        for _ in range(10):
-            time.sleep(2.0)
+        deadline = time.monotonic() + 8.0
+        while time.monotonic() < deadline:
+            time.sleep(0.10)
             p = shot(adb, "loop_screen.png")
             ev = _ev(p)
             if ev["is_training"]:
@@ -266,36 +334,38 @@ def ensure_training(adb: Adb, scenario=None) -> bool:
             if screen.at_home(p):
                 is_home = True
                 break
+            if event_dialog_of(p, scenario=sc):
+                return False
             if fan_goal.warning(p)["present"]:
                 fan_goal.dismiss(adb, p)
                 continue
         if not is_home:
-            print(f"[stop] 等了 20s 仍既不是训练界面也不是主界面：{ev}")
+            print(f"[stop] 等了 8s 仍既不是训练界面也不是主界面：{ev}")
             return False
     if _blocked(p):
         print("[stop] 当前是比赛日/大会舞台/终局确认页，不点「訓練」")
         return False
-    adb.tap(*TRAIN_BTN, settle=SETTLE)
-    for attempt in range(3):
-        ev = _ev(shot(adb, "loop_screen.png"))
-        if ev["is_training"]:
-            return True
-        print(f"[wait] 点「訓練」后第 {attempt + 1} 次仍不是训练界面，再等 1.5s… {ev}")
-        time.sleep(1.5)
-    return False
+    adb.tap(*TRAIN_BTN, settle=0.15)
+    _, ok_tr = adb_mod.wait_until(adb, 
+        IMG / "loop_screen.png",
+        lambda path: _ev(path)["is_training"],
+        timeout=4.0,
+        interval=0.07,
+    )
+    return bool(ok_tr)
 
 
-def await_stage(adb: Adb, seconds: float = 6.0, scenario=None) -> bool:
-    """回合刚结束的那几秒，剧本舞台页可能正在淡入；给一点时间，别急着点「訓練」。"""
+def await_stage(adb: Adb, seconds: float = 1.2, scenario=None) -> bool:
+    """回合刚结束的那刻，剧本舞台页可能正在淡入；高频短等，别白白死等。"""
     sc = scenario or get_scenario()
-    end = time.time() + seconds
+    end = time.monotonic() + seconds
     while True:
         p = shot(adb, "loop_stage.png")
         if sc.is_post_race_stage(p):
             return True
-        if time.time() >= end:
+        if time.monotonic() >= end:
             return False
-        time.sleep(1.5)
+        time.sleep(0.10)
 
 
 def skill_screen(p: Path) -> bool:
@@ -350,20 +420,33 @@ def clear_blockers(adb: Adb, py: str, probe: Path | None = None,
             extra_non_training=sc.is_non_training_page,
         )["is_training"]
 
+    def _inproc_tool(cmd: list[str], timeout: int = 300) -> int:
+        if len(cmd) >= 2 and str(cmd[1]).replace("\\", "/").endswith("tools/do_uaf.py") and hasattr(adb, "screenshot"):
+            from tools import do_uaf as _do_uaf
+
+            rc_u, txt_u = _call_tee(_do_uaf.run_uaf, adb, go=True)
+            _record_tool_call(cmd, rc_u, txt_u)
+            return rc_u
+        return run(cmd, timeout=timeout)
+
     for _ in range(10):
         if inherit.is_scene(p):
-            if inherit_count >= 6:
-                print("[stop] 因子繼承过场点了 6 次还没过，停手等用户")
+            scfg = load_strategy_config()
+            if not scfg.get("auto_blockers", True):
+                print("[stop] 检测到因子继承过场，但已关闭「自动处理大会与继承」，安全停手")
+                return False, p, "", race_info
+            if inherit_count >= 12:
+                print("[stop] 因子繼承过场点了 12 次还没过，停手等用户")
                 return False, p, "", race_info
             inherit_count += 1
             pt = inherit.advance_point()
             print(f"[inherit] 因子繼承过场 → 点 {pt}（第 {inherit_count} 次）")
-            adb.tap(*pt, settle=2.2)
+            adb.tap(*pt, settle=0.45)
             p = shot(adb, "loop_blocker.png")
             continue
 
         # 剧本特有弹窗/舞台页（例如 UAF 可商量弹窗、U.A.F. 大会舞台页）
-        handled, outcome, _ = sc.handle_blocker(adb, p, py, state or {}, run_tool_fn=run)
+        handled, outcome, _ = sc.handle_blocker(adb, p, py, state or {}, run_tool_fn=_inproc_tool)
         if handled:
             if outcome == "stop":
                 return False, p, "", race_info
@@ -372,7 +455,7 @@ def clear_blockers(adb: Adb, py: str, probe: Path | None = None,
 
         if not screen.at_home(p) and not _is_tr(p) and skill_screen(p):
             print("[skill] 「獲得技能」页 → 点「返回」(85,1225)，不点「決定」，不花技能点")
-            adb.tap(85, 1225, settle=2.0)
+            adb.tap(85, 1225, settle=0.35)
             p = shot(adb, "loop_blocker.png")
             continue
         if not screen.at_home(p) and not _is_tr(p) and goal_achieved(p):
@@ -380,7 +463,7 @@ def clear_blockers(adb: Adb, py: str, probe: Path | None = None,
             g = screen.find_green_button(p)
             if g is None or g[1] > 1200:
                 g = (360, 1116)
-            adb.tap(*g, settle=2.0)
+            adb.tap(*g, settle=0.35)
             p = shot(adb, "loop_blocker.png")
             continue
         if not screen.at_home(p) and not _is_tr(p) and goal_list_page(p):
@@ -388,7 +471,7 @@ def clear_blockers(adb: Adb, py: str, probe: Path | None = None,
             g = screen.find_green_button(p)
             if g is None or g[1] > 1200:
                 g = (360, 1116)
-            adb.tap(*g, settle=2.0)
+            adb.tap(*g, settle=0.35)
             p = shot(adb, "loop_blocker.png")
             continue
         if allow_race and not screen.race_day(p):
@@ -397,16 +480,13 @@ def clear_blockers(adb: Adb, py: str, probe: Path | None = None,
             except Exception:  # noqa: BLE001
                 race_sc = 0.0
             if race_sc >= 0.65:
-                for _ in range(3):
-                    time.sleep(1.2)
+                for _ in range(4):
+                    time.sleep(0.15)
                     p = shot(adb, "loop_blocker.png")
                     if screen.race_day(p):
                         break
         if allow_race and screen.race_day(p):
-            try:
-                shutil.copy2(p, IMG / "race_before.png")
-            except OSError:
-                pass
+            frame_store.copy_frame(p, IMG / "race_before.png")
             race_info = {
                 "remaining_before": stats.remaining_turns(p),
                 "uaf_before": sc.read_countdown(p),
@@ -430,14 +510,17 @@ def clear_blockers(adb: Adb, py: str, probe: Path | None = None,
                     race_info["motivation_name_before"] = stats.MOTIV_NAMES.get(int(m["level"]))
             except Exception:  # noqa: BLE001
                 pass
-            print("[race] 比赛日主界面 → tools/do_race.py --go（比赛消耗 1 回合）")
-            rc = run([py, "tools/do_race.py", "--go", "--scenario", sc.name])
+            print("[race] 比赛日主界面 → 进程内执行 do_race（比赛消耗 1 回合）")
+            from tools import do_race as _do_race
+
+            rc, txt_r = _call_tee(_do_race.run_race, adb, pick=False, go=True, scenario_name=sc.name)
+            _record_tool_call([py, "tools/do_race.py", "--go", "--scenario", sc.name], rc, txt_r)
             if rc != 0:
                 print(f"[stop] 比赛没走完（rc={rc}）")
                 return False, p, "", race_info
             p = shot(adb, "loop_blocker.png")
             return True, p, "race", race_info
-        if not allow_race and (screen.at_home(p) or sc.opening_popup_tap(p) is not None) and await_stage(adb, 4.0, scenario=sc):
+        if not allow_race and sc.opening_popup_tap(p) is not None and await_stage(adb, 1.0, scenario=sc):
             continue
         return True, p, "", race_info
     return True, p, "", race_info
@@ -461,68 +544,171 @@ def event_dialog_of(p: Path, scenario=None) -> dict:
     return info
 
 
-def handle_event(adb: Adb, scenario=None) -> str:
-    """训练后可能弹事件；用户定的策略：默认选第一个选项。
+def _event_context(state: dict | None = None) -> dict:
+    st = state or {}
+    if not st and STATE.is_file():
+        try:
+            st = json.loads(STATE.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            st = {}
+    ctx: dict = {}
+    mx = st.get("maxVital") or 100
+    vit = st.get("vital")
+    if isinstance(vit, (int, float)) and mx:
+        ctx["vitality"] = round(float(vit) * 100.0 / float(mx), 1)
+        ctx["max_vitality"] = float(mx)
+    deck_ids = [str(c) for c in (st.get("cardId") or []) if c]
+    if deck_ids:
+        ctx["deck_card_ids"] = deck_ids
+    ctx["outing_unlocked"] = int(st.get("lianghua_outgoingStage") or 0) >= 2
+    return ctx
 
-    注意：事件对话框是训练结算之后才弹出来的，固定等 2.5s 常常抓不到（踩过），
-    所以这里轮询最多 20 秒找事件。
 
-    **2026-12-11 夜修的两个坑（都真实踩过）**：
-    1. 主界面那个「提示」气泡（如「請針對這方面加强訓練吧。」）会被 `events.parse_event`
-       误认成事件，选项还被认成属性行的「速度」→ 于是往属性行上点了一下（无害但没意义）。
-    2. 更糟的是「一直没等到事件」时旧代码**也会**走「无选项剧情」分支，往 (655,1215)
-       连点 6 次——那个坐标在主界面上就是右下角 ☰ 選單，直接把 選單 弹窗点开。
-    现在：只有「既不是主界面、也不是训练界面」的对话框才算事件；没等到事件就什么都不做。
+def _is_non_event_settled(p: Path, scenario) -> bool:
+    """画面已稳定落在非事件页（主界面/训练页/比赛日/继承/大会/终局确认）→ 立刻退出事件等待，零死等！"""
+    if (
+        screen.at_home(p)
+        or screen.race_day(p)
+        or screen.career_end_confirm(p)
+        or inherit.is_scene(p)
+        or scenario.is_non_training_page(p)
+    ):
+        return True
+    is_tr = screen.training_screen_evidence(
+        p,
+        extra_evidence=scenario.training_tile_evidence,
+        extra_non_training=scenario.is_non_training_page,
+    )["is_training"]
+    return bool(is_tr)
+
+
+def handle_event(
+    adb: Adb,
+    scenario=None,
+    state: dict | None = None,
+    *,
+    wait_after_action: bool = False,
+    prev_rem: int | None = None,
+) -> tuple[str, str]:
+    """训练/回合期间可能弹事件；事件驱动高频轮询 + 上方安全空白区 (360,420) 防点穿快进。
+
+    返回 `(outcome, note)`：outcome ∈ {"ok", "none", "pause"}。
     """
+    sc = scenario or get_scenario()
+    SAFE_FF = (360, 420)  # 上半屏安全空白区：避开顶部栏、中间事件选项(550~950)、弹窗按钮与底部栏
+
     def dialog_of(p: Path) -> dict:
-        """把「对话框」和「主界面/训练界面」分开，返回 parse_event 的结果（不是对话框就清空）。"""
-        return event_dialog_of(p, scenario=scenario)
+        return event_dialog_of(p, scenario=sc)
 
     info: dict = {}
-    for _ in range(8):
-        time.sleep(2.0)
+    max_wait = 11.0 if wait_after_action else 1.2
+    deadline = time.monotonic() + max_wait
+    last_ff = 0.0
+    settled_hits = 0
+    anim_streak = 0
+    while True:
         p = shot(adb, "loop_after.png")
+        if _is_non_event_settled(p, sc):
+            anim_streak = 0
+            # 刚点完训练/外出后：如果剩餘回合数还没掉一格且仍在主界面，说明赛后事件或回合切换还没播完，继续等
+            if wait_after_action and prev_rem is not None and screen.at_home(p) and not screen.race_day(p):
+                cur_rem = stats.remaining_turns(p)
+                if cur_rem is not None and cur_rem == prev_rem and time.monotonic() < deadline - 2.0:
+                    settled_hits = 0
+                    time.sleep(0.12)
+                    continue
+            settled_hits += 1
+            if not wait_after_action or settled_hits >= 2:
+                return "none", "无"
+            time.sleep(0.10)
+            continue
+        settled_hits = 0
         info = dialog_of(p)
         if info:
             break
-    if not info:
-        print("[event] 没有事件对话框（主界面/训练界面都不点），跳过事件处理")
-        return "无"
+        now = time.monotonic()
+        if now >= deadline:
+            return "none", "无"
+        # 过渡动画/纯对话滚动期间安全快进（连续 2 帧确认非按钮非事件后再点上方安全区，防点穿选项）
+        gbtn = screen.find_green_button(p)
+        if gbtn is not None and not (gbtn[1] >= 1238 and gbtn[0] <= 480):
+            return "none", "无"
+        anim_streak += 1
+        if wait_after_action and anim_streak >= 2 and now - last_ff >= 0.55:
+            adb_mod.fast_tap(adb, *SAFE_FF)
+            last_ff = now
+        time.sleep(0.12)
+
     opts = info.get("options") or []
     if not opts:
-        # **没有选项的剧情事件**（左上角会出现支援卡/育成马娘图标）。
-        # MaaUma 的做法（advance/handlers/dialogue_and_events.py）：认右下角那个「白+橙」的继续箭头，
-        # 位置 (655,1215)，点它翻页。剧情可能好几页，所以点几次直到框消失。
-        print(f"[event] 无选项剧情事件 {info.get('title')!r} → 点继续箭头翻页")
-        for _ in range(6):
-            adb.tap(655, 1215, settle=1.6)
+        print(f"[event] 无选项剧情事件 {info.get('title')!r} → 安全翻页")
+        ff_deadline = time.monotonic() + 8.0
+        while time.monotonic() < ff_deadline:
+            adb_mod.fast_tap(adb, *SAFE_FF)
+            time.sleep(0.35)
             p2 = shot(adb, "loop_after.png")
-            if not dialog_of(p2):
+            if _is_non_event_settled(p2, sc):
                 print("[event] 剧情结束")
-                return f"无选项剧情「{info.get('title')}」翻页完成"
-        print("[event] 点了 6 次还在剧情里，停手")
-        return f"无选项剧情「{info.get('title')}」点了 6 次还没翻完"
-    x, y = opts[0]["center"]
-    print(f"[event] {info.get('title')!r} → 默认选第一个：{opts[0].get('text')!r} @ ({x},{y})")
-    adb.tap(x, y, settle=2.5)
-    return f"「{info.get('title')}」→ 选第一个「{opts[0].get('text')}」"
+                return "ok", f"无选项剧情「{info.get('title')}」翻页完成"
+            ev_next = dialog_of(p2)
+            if not ev_next:
+                print("[event] 剧情结束")
+                return "ok", f"无选项剧情「{info.get('title')}」翻页完成"
+            if ev_next.get("options"):
+                info = ev_next
+                opts = ev_next["options"]
+                break
+        else:
+            return "ok", f"无选项剧情「{info.get('title')}」翻页超时"
+
+    if not opts:
+        return "ok", f"无选项剧情「{info.get('title')}」翻页完成"
+
+    scfg = load_strategy_config()
+    decision = events.decide_with_strategy(info, context=_event_context(state), strategy=scfg)
+    if decision.get("action") == "pause":
+        reason = decision.get("reason") or f"遇到未配置事件「{info.get('title')}」按策略暂停"
+        print(f"[stop] {reason}")
+        return "pause", reason
+
+    pick = int(decision.get("pick") or 1)
+    idx = max(0, min(len(opts) - 1, pick - 1))
+    x, y = opts[idx]["center"]
+    src = decision.get("source") or "heuristic"
+    print(f"[event] {info.get('title')!r} → 选第 {idx + 1} 项 [{src}]：{opts[idx].get('text')!r} @ ({x},{y})")
+    print(f"        依据：{decision.get('reason', '')[:160]}")
+    adb.tap(x, y, settle=0.30)
+    return "ok", f"「{info.get('title')}」→ 第{idx + 1}项[{src}]「{opts[idx].get('text')}」"
 
 
-def handle_events(adb: Adb, max_events: int = 4, scenario=None) -> str:
-    """处理当前排队的事件对话框（支持卡事件可能一次出多个），默认每个选第一个。
-
-    只在当前画面确实是事件时调用 handle_event，避免每回合无事件也白等它 16 秒。
-    """
+def handle_events(
+    adb: Adb,
+    max_events: int = 5,
+    scenario=None,
+    state: dict | None = None,
+    *,
+    wait_after_action: bool = False,
+    prev_rem: int | None = None,
+) -> tuple[str, str]:
+    """处理当前排队的事件对话框（支持卡事件可能一次出多个）。返回 `(outcome, note)`。"""
+    sc = scenario or get_scenario()
     notes = []
-    for _ in range(max_events):
-        p = shot(adb, "loop_screen.png")
-        if not event_dialog_of(p, scenario=scenario):
+    for idx_ev in range(max_events):
+        outcome, note = handle_event(
+            adb,
+            scenario=sc,
+            state=state,
+            wait_after_action=(wait_after_action or idx_ev > 0),
+            prev_rem=prev_rem if idx_ev == 0 else None,
+        )
+        if outcome == "pause":
+            return "pause", note
+        if outcome == "none":
             break
-        note = handle_event(adb, scenario=scenario)
         if note and note != "无":
             notes.append(note)
-        time.sleep(0.8)
-    return "；".join(notes) if notes else "无"
+        time.sleep(0.10)
+    return "ok", ("；".join(notes) if notes else "无")
 
 
 RETRIES = 3          # 同一回合最多重试几次（2026-12-14 用户定：3 次，超过就停手等人）
@@ -547,10 +733,11 @@ def collect_record(turn: int, status: str, probe: Path, state: dict, place_text:
     except Exception:  # noqa: BLE001
         ex = {}
     rem, uaf_left = counts
+    date_ocr_val = (extra or {}).get("date_ocr") or screen_date(probe)
     rec: dict = {
         "turn": turn,
-        "date": career_date.date_label(turn) or (extra or {}).get("date") or screen_date(probe),
-        "date_ocr": screen_date(probe),
+        "date": career_date.date_label(turn) or (extra or {}).get("date") or date_ocr_val,
+        "date_ocr": date_ocr_val,
         "remaining": rem,
         "uaf_left": uaf_left,
         "status": status,
@@ -628,47 +815,46 @@ def collect_record(turn: int, status: str, probe: Path, state: dict, place_text:
                 continue
             if float(entry.get("at") or 0) >= turn_started - 1.0:
                 rec["tool_calls"].append(entry)
-    # 截图：**这一回合里改过的 runtime/img 全收**（2026-12-15 用户要「所有截图」）。
-    # 只按 mtime 挑本回合的，避免把上一回合/上一局留下的 race_*.png 混进来。
+    # 截图：仅当显式开启「保存过程截图」时才全量收图；默认关闭（0 过程图，出错时另存 1 张现场图）
     shots: dict[str, str] = {}
-    if turn_started is not None:
-        try:
-            candidates = sorted(IMG.glob("*.png"), key=lambda p: p.stat().st_mtime)
-        except OSError:
-            candidates = []
-        for src in candidates:
+    if frame_store.get_save_screenshots():
+        if turn_started is not None:
             try:
-                if src.stat().st_mtime < turn_started - 1.0:
-                    continue
+                candidates = sorted(IMG.glob("*.png"), key=lambda p: p.stat().st_mtime)
             except OSError:
-                continue
-            rel = runlog.shot(turn, src, src.stem)
-            if rel:
-                shots[src.stem] = rel
-    else:
-        for name in ("place_selected", "tile0", "tile1", "tile2", "tile3", "tile4",
-                     "exec_after_consult", "exec_gain", "exec_before",
-                     "race_2_list", "race_4_preview", "race_6_running", "race_7_after"):
-            rel = runlog.shot(turn, IMG / f"{name}.png", name)
-            if rel:
-                shots[name] = rel
+                candidates = []
+            for src in candidates:
+                try:
+                    if src.stat().st_mtime < turn_started - 1.0:
+                        continue
+                except OSError:
+                    continue
+                rel = runlog.shot(turn, src, src.stem)
+                if rel:
+                    shots[src.stem] = rel
+        else:
+            for name in ("place_selected", "tile0", "tile1", "tile2", "tile3", "tile4",
+                         "exec_after_consult", "exec_gain", "exec_before",
+                         "race_2_list", "race_4_preview", "race_6_running", "race_7_after"):
+                rel = runlog.shot(turn, IMG / f"{name}.png", name)
+                if rel:
+                    shots[name] = rel
     rec["screenshots"] = shots
     return rec
 
 
-def one_turn(adb: Adb, py: str, state: dict, idx: int, total: int, runlog, scenario=None) -> tuple[str, dict]:
-    """跑一回合。返回 (status, extra)；status ∈ {"ok","race","retry","stop"}。"""
+def one_turn(adb: Adb, py: str, state: dict, idx: int, total: int, runlog, scenario=None, ai=None) -> tuple[str, dict]:
+    """跑一回合（全进程内直调 + 共享常驻 UmaAi）。返回 (status, extra)；status ∈ {"ok","race","retry","stop"}。"""
     sc = scenario or get_scenario()
     probe = shot(adb, "loop_turn.png")
-    try:
-        shutil.copy2(probe, IMG / "loop_turn_before.png")
-    except OSError:
-        pass
+    frame_store.copy_frame(probe, IMG / "loop_turn_before.png")
     if fan_goal.warning(probe)["present"]:
         fan_goal.dismiss(adb, probe)
-        time.sleep(1.0)
+        time.sleep(0.25)
         probe = shot(adb, "loop_turn.png")
-    start_event_note = handle_events(adb, scenario=sc)
+    ev_outcome, start_event_note = handle_events(adb, scenario=sc, state=state, wait_after_action=False)
+    if ev_outcome == "pause":
+        return "stop", {"warnings": [start_event_note]}
     if start_event_note != "无":
         print(f"[event] 回合开始处理事件：{start_event_note}")
         probe = shot(adb, "loop_turn.png")
@@ -704,9 +890,6 @@ def one_turn(adb: Adb, py: str, state: dict, idx: int, total: int, runlog, scena
             "motivation_name": blocker_info.get("motivation_name_before"),
             "career_finished": career_finished,
         }
-    gap = fan_goal.read_goal(probe)
-    if gap["ok"]:
-        print(f"[fan] 目标 {gap['target']} 名粉絲 · 還差 {gap['remaining']} 人")
     rem = stats.remaining_turns(probe)
     prev = int(state.get("turn", 0))
     inferred, turn_meta = sc.infer_turn(probe, rem, prev, state)
@@ -715,19 +898,27 @@ def one_turn(adb: Adb, py: str, state: dict, idx: int, total: int, runlog, scena
         print(f"[warn] {w}")
     turn = prev if inferred is None else int(inferred)
     if turn < prev:
-        print(f"[warn] 屏幕推出来的回合 {turn} 比 state 上一回合 {prev} 还早（倒计时未刷新）→ 沿用 state 回合 {prev}")
-        turn = prev
+        # 兜底防串局：若屏幕明确是新局第 0 回合（出道前剩 11 回合且 UAF 剩 23）而旧 state 留在上局末段，直接归 0
+        if turn == 0 and prev >= 40 and (rem == 11 or uaf_left == 23):
+            print(f"[reset] 检测到新局第 0 回合（旧 state.turn={prev}），自动归零为回合 0")
+        else:
+            print(f"[warn] 屏幕推出来的回合 {turn} 比 state 上一回合 {prev} 还早（倒计时未刷新）→ 沿用 state 回合 {prev}")
+            turn = prev
     print(f"[counts] 剩餘 {rem} · 剧本倒计时 {uaf_left} → 回合 {turn}")
-    date_ocr = screen_date(probe)
-    turn_date = career_date.label_or_ocr(turn, date_ocr)
+    turn_date = career_date.date_label(turn) or screen_date(probe)
     state["turn"] = turn
     if screen.at_home(probe):
+        f_cid = sc.friend.card_id or friend.FRIEND_CARD_ID
+        has_friend_card = friend.get_person_index(state, friend_card_id=f_cid) is not None
         cur = friend.load()
         stage = int(cur.get("stage") or friend.STAGE_NO_CARD)
-        unlocked = screen.outing_available(probe)
-        if unlocked:
+        unlocked = screen.outing_available(probe) if has_friend_card else False
+        if not has_friend_card:
+            want = friend.STAGE_NO_CARD
+        elif unlocked and cur.get("trained_with_friend"):
+            # 必须至少跟友人一起训练过一次才允许判定红小人解锁，彻底杜绝开局误判
             want = max(stage, friend.STAGE_AFTER_UNLOCK)
-        elif stage >= friend.STAGE_AFTER_UNLOCK:
+        elif stage >= friend.STAGE_AFTER_UNLOCK and cur.get("trained_with_friend"):
             want = stage
         elif cur.get("trained_with_friend"):
             want = friend.STAGE_BEFORE_UNLOCK
@@ -736,24 +927,60 @@ def one_turn(adb: Adb, py: str, state: dict, idx: int, total: int, runlog, scena
         if stage != want:
             friend.save({**cur, "stage": want})
             friend.apply_to_state()
-            print(f"[friend] 友人卡阶段 {stage} → {want}（红小人={unlocked}）")
+            print(f"[friend] 友人卡阶段 {stage} → {want}（红小人={unlocked}, trained={bool(cur.get('trained_with_friend'))}）")
     if not ensure_training(adb, scenario=sc):
-        return "retry", {"turn": turn, "counts": (rem, uaf_left),
-                         "warnings": ["ensure_training 没进到训练界面"]}
+        # 进训练前若恰好冒出回合初事件，顺手原地处理一次再进训练，不再白白整回合重试
+        ev_late, late_note = handle_events(adb, scenario=sc, state=state, wait_after_action=False)
+        if ev_late == "pause":
+            return "stop", {"warnings": [late_note]}
+        if late_note != "无":
+            start_event_note = f"{start_event_note}；{late_note}" if start_event_note and start_event_note != "无" else late_note
+            if ensure_training(adb, scenario=sc):
+                pass
+            else:
+                return "retry", {"turn": turn, "counts": (rem, uaf_left),
+                                 "warnings": ["ensure_training 处理事件后仍没进到训练界面"]}
+        else:
+            return "retry", {"turn": turn, "counts": (rem, uaf_left),
+                             "warnings": ["ensure_training 没进到训练界面"]}
     print(f"\n===== 回合 {turn}（第 {idx + 1}/{total} 次）=====")
     vital = stats.vital(probe)
     vital_val = vital["value"] if vital.get("ok") else None
-    rc, place_text = run_tee([py, "tools/read_placement.py", "--scenario", sc.name])
+
+    from tools import execute_turn as _execute_turn
+    from tools import read_placement as _read_placement
+
+    (rc, place_meta), place_text = _call_tee(_read_placement.run_placement, adb, scenario=sc)
     if rc != 0:
         print("[stop] 站位采集失败（可能不在训练界面）")
         return "retry", {"turn": turn, "counts": (rem, uaf_left),
                          "warnings": [f"read_placement rc={rc}"]}
-    rc, exec_text = run_tee([py, "tools/execute_turn.py", "--turn", str(turn), "--confirm", "--scenario", sc.name])
+    rc, exec_text = _call_tee(
+        _execute_turn.run_execute_turn,
+        adb,
+        ai=ai,
+        turn=turn,
+        confirm=True,
+        scenario=sc,
+        reuse_shot=place_meta.get("last_shot"),
+        tile_frames=place_meta.get("tile_frames"),
+    )
     if rc != 0:
         print(f"[stop] 本回合没执行（rc={rc}），回合数不加")
         return "retry", {"turn": turn, "counts": (rem, uaf_left),
                          "warnings": [f"execute_turn rc={rc}"]}
-    event_note = handle_events(adb, scenario=sc)
+    ev_outcome_after, event_note = handle_events(adb, scenario=sc, state=state, wait_after_action=True, prev_rem=rem)
+    if ev_outcome_after == "pause":
+        return "ok_then_stop", {
+            "turn": turn,
+            "counts": (rem, uaf_left),
+            "place_text": place_text,
+            "exec_text": exec_text,
+            "event": event_note,
+            "date": turn_date,
+            "warnings": [event_note],
+            "stop_after_record": [event_note],
+        }
     if start_event_note and start_event_note != "无":
         event_note = (f"{start_event_note}；{event_note}"
                       if event_note and event_note != "无" else start_event_note)
@@ -832,28 +1059,65 @@ def finalize_run(runlog, state: dict, stop_reason=None, last_attempt: dict | Non
     return out
 
 
-def ensure_career_started(adb: Adb, py: str, deck_index: int = 1, scenario=None) -> bool:
+def ensure_career_started(
+    adb: Adb,
+    py: str,
+    deck_index: int = 1,
+    scenario=None,
+    *,
+    scfg: dict | None = None,
+    force_refill_once: bool = False,
+) -> bool:
     """开启 --auto-start 时：若当前不在育成内（如在游戏大厅），自动开局并跑完开局初始化。"""
     sc = scenario or get_scenario()
+    cfg = scfg if isinstance(scfg, dict) else load_strategy_config()
+    from app.core import career_start as _career_start
+
     probe = shot(adb, "loop_autostart_probe.png")
-    is_tr = screen.training_screen_evidence(
+    pre_info = _career_start.classify_start_page(probe, scenario=sc)
+    in_setup_flow = pre_info.get("page") in (
+        "lobby_home", "scenario_select", "uma_select", "legacy_select",
+        "deck_select", "friend_picker", "start_confirm", "tp_popup", "dismiss_popup",
+    )
+    is_tr = False if in_setup_flow else screen.training_screen_evidence(
         probe,
         extra_evidence=sc.training_tile_evidence,
         extra_non_training=sc.is_non_training_page,
     )["is_training"]
     if (
-        screen.at_home(probe)
-        or is_tr
-        or sc.is_post_race_stage(probe)
-        or screen.career_end_confirm(probe)
+        not in_setup_flow
+        and (
+            screen.at_home(probe)
+            or is_tr
+            or sc.is_post_race_stage(probe)
+            or screen.career_end_confirm(probe)
+        )
     ):
         return True
     print(f"[auto-start] 当前不在育成界面，开始自动开局（{sc.display_name} / 牌組{deck_index}）…")
-    for label, cmd in (
-        ("自动开局", [py, "tools/start_career.py", "--go", "--deck", str(deck_index), "--scenario", sc.name]),
-        ("读取卡组", [py, "tools/read_deck.py", "--scenario", sc.name]),
-        ("读取资质", [py, "tools/read_aptitude.py"]),
-    ):
+    start_cmd = [
+        py, "tools/start_career.py", "--go",
+        "--deck", str(deck_index),
+        "--scenario", sc.name,
+        "--tp-refill", str(cfg.get("tp_refill") or "bottle"),
+        "--tp-jewel-cap", str(int(cfg.get("tp_jewel_cap", 3))),
+    ]
+    if cfg.get("uma_id"):
+        start_cmd.extend(["--uma", str(cfg["uma_id"])])
+    if cfg.get("uma_name"):
+        start_cmd.extend(["--uma-name", str(cfg["uma_name"])])
+    if cfg.get("borrow_card_id"):
+        start_cmd.extend(["--borrow", str(cfg["borrow_card_id"])])
+    if force_refill_once:
+        start_cmd.append("--force-refill-once")
+
+    steps: list[tuple[str, list[str]]] = [("自动开局", start_cmd)]
+    if cfg.get("init_deck", True):
+        steps.append(("读取卡组", [py, "tools/read_deck.py", "--scenario", sc.name]))
+    if cfg.get("init_apt", True):
+        steps.append(("读取资质", [py, "tools/read_aptitude.py"]))
+
+    for label, cmd in steps:
         rc, _ = run_tee(cmd)
         if rc != 0:
             print(f"[stop] auto-start 阶段「{label}」失败（rc={rc}），停手")
@@ -861,89 +1125,204 @@ def ensure_career_started(adb: Adb, py: str, deck_index: int = 1, scenario=None)
     return True
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--max", type=int, default=1, help="最多跑几回合（默认 1）")
-    ap.add_argument("--turn", type=int, help="起始回合（不给就用 state 里的）")
-    ap.add_argument("--run-name", help="日志目录名（默认用时间戳）")
-    ap.add_argument("--auto-start", action="store_true", help="在大厅启动时自动选目标剧本/默认马娘/种马/卡组并开局")
-    ap.add_argument("--deck", type=int, default=1, help="配合 --auto-start 使用的支援卡组编号（默认 1）")
-    ap.add_argument("--scenario", type=str, default=DEFAULT_SCENARIO, help="剧本名（默认 uaf）")
-    args = ap.parse_args(argv)
-    scenario = get_scenario(args.scenario)
+def _run_single_career(
+    adb: Adb,
+    py: str,
+    args,
+    scenario,
+    scfg: dict,
+    *,
+    run_idx: int,
+    total_loops: int,
+    auto_start: bool,
+    auto_settle: bool,
+    force_refill_once: bool,
+) -> tuple[int, bool]:
+    """执行单局育成。返回 `(exit_code, reached_career_end)`。"""
+    if auto_start:
+        if not ensure_career_started(
+            adb,
+            py,
+            deck_index=args.deck,
+            scenario=scenario,
+            scfg=scfg,
+            force_refill_once=force_refill_once,
+        ):
+            return 1, False
 
-    py = sys.executable
-    adb = Adb(AdbConfig())
-    if args.auto_start:
-        if not ensure_career_started(adb, py, deck_index=args.deck, scenario=scenario):
-            return 1
     state = json.loads(STATE.read_text(encoding="utf-8"))
-    if args.turn is not None:
+    if args.turn is not None and run_idx == 1:
         state["turn"] = args.turn
 
     from app.core import umaai as _umaai
     _umaai_rt = _umaai.resolve_runtime()
+    stamp = args.run_name
+    if stamp and total_loops > 1:
+        stamp = f"{stamp}_run{run_idx}"
     meta = {
         "python": sys.version.split()[0],
         "git": git_rev(),
         "scenario": scenario.name,
         "max_turns": args.max,
+        "loop_index": run_idx,
+        "loop_total": total_loops,
         "start_turn": state.get("turn"),
         "deck": json.loads((ROOT / "runtime" / "deck.json").read_text(encoding="utf-8"))
         if (ROOT / "runtime" / "deck.json").exists() else None,
         "umaai_profile": _umaai_rt["name"],
         "umaai_dir": str(_umaai_rt["uma_dir"]) if _umaai_rt["uma_dir"].exists() else None,
+        "strategy": scfg,
     }
-    runlog = RunLog(meta, stamp=args.run_name)
-    print(f"[log] 整局日志 → {runlog.dir}")
+    runlog = RunLog(meta, stamp=stamp)
+    print(f"[log] 整局日志（第 {run_idx}/{total_loops} 局）→ {runlog.dir}")
+    print(
+        f"[speed] 驱动={getattr(adb, 'backend_name', 'adb')} · "
+        f"保存过程截图={'开' if frame_store.get_save_screenshots() else '关(出错自动留1张现场图)'}"
+    )
+    consume_stop_flag()
 
-    failed = 0
-    for i in range(args.max):
-        status = "retry"
-        extra: dict = {}
-        turn_started = time.time() - 0.5
-        for attempt in range(1, RETRIES + 1):
-            status, extra = one_turn(adb, py, state, i, args.max, runlog, scenario=scenario)
-            if status in ("ok", "race", "ok_then_stop"):
-                break
+    # 整局复用同一个常驻 UmaAi 实例（仅启动一次，0 重复冷启，AI 强度 100% 不降）
+    persistent_ai = _umaai.UmaAi() if hasattr(adb, "screenshot") else None
+
+    def _dump_err_shot(tag: str, turn_no: int | None) -> None:
+        if hasattr(adb, "save_error_shot"):
+            dst = runlog.dir / "shots" / f"err_t{int(turn_no or 0):03d}_{tag}.png"
+            saved = adb.save_error_shot(dst)
+            if saved is not None:
+                print(f"[error-shot] 已自动保存现场图 → {saved}")
+
+    try:
+        for i in range(args.max):
+            if consume_stop_flag():
+                print("[stop] 收到安全停手请求，正在收尾归档…")
+                finalize_run(runlog, state, stop_reason="user_stopped", scenario=scenario)
+                return 0, False
+            status = "retry"
+            extra: dict = {}
+            turn_started = time.time() - 0.5
+            for attempt in range(1, RETRIES + 1):
+                try:
+                    status, extra = one_turn(adb, py, state, i, args.max, runlog, scenario=scenario, ai=persistent_ai)
+                except TypeError:
+                    status, extra = one_turn(adb, py, state, i, args.max, runlog, scenario=scenario)
+                if status in ("ok", "race", "ok_then_stop"):
+                    break
+                if status == "stop":
+                    print("[stop] 不可恢复的问题，停手等用户")
+                    break
+                print(f"[retry] 回合尝试第 {attempt} 次失败（{extra.get('warnings')}），0.8 秒后重试…")
+                time.sleep(0.8)
             if status == "stop":
-                print("[stop] 不可恢复的问题，停手等用户")
-                break
-            print(f"[retry] 回合尝试第 {attempt} 次失败（{extra.get('warnings')}），3 秒后重试…")
-            time.sleep(3)
-        if status == "stop":
-            finalize_run(runlog, state, stop_reason=extra.get("warnings"), last_attempt=extra, scenario=scenario)
-            return 1
-        if status == "retry":
-            print(f"[stop] 同一回合重试 {RETRIES} 次仍失败，停手等用户")
-            finalize_run(runlog, state, stop_reason="retries_exhausted", last_attempt=extra, scenario=scenario)
-            return 1
-        record_status = "ok" if status == "ok_then_stop" else status
-        # 记录这一回合
-        try:
-            rec = collect_record(extra.get("turn", state.get("turn")), record_status, shot(adb, "loop_turn.png"),
-                                 state, extra.get("place_text", ""), extra.get("exec_text", ""),
-                                 extra.get("event", ""), extra.get("counts", (None, None)), runlog,
-                                 extra=extra, turn_started=turn_started, scenario=scenario)
-            if extra.get("warnings"):
-                rec["warnings"] = extra["warnings"]
-            runlog.turn(rec)
-        except Exception as exc:  # noqa: BLE001 —— 记日志失败不能挡住主循环
-            print(f"[warn] 写回合日志失败：{exc}")
-        if status == "ok_then_stop":
-            finalize_run(runlog, state, stop_reason=extra.get("stop_after_record"), last_attempt=extra, scenario=scenario)
-            return 1
-        if extra.get("career_finished"):
-            print("[ok] 已到「培育結束確認」页，整局完成，停手保留技能Pt")
-            finalize_run(runlog, state, stop_reason="career_finished", last_attempt=extra, scenario=scenario)
-            return 0
-        if (i + 1) % 10 == 0:
-            print(f"[progress] {i + 1}/{args.max} 回合完成（turn≈{state.get('turn')}）")
-        time.sleep(1.5)
+                _dump_err_shot("stop", extra.get("turn", state.get("turn")))
+                finalize_run(runlog, state, stop_reason=extra.get("warnings"), last_attempt=extra, scenario=scenario)
+                return 1, False
+            if status == "retry":
+                print(f"[stop] 同一回合重试 {RETRIES} 次仍失败，停手等用户")
+                _dump_err_shot("retry_exhausted", extra.get("turn", state.get("turn")))
+                finalize_run(runlog, state, stop_reason="retries_exhausted", last_attempt=extra, scenario=scenario)
+                return 1, False
+            record_status = "ok" if status == "ok_then_stop" else status
+            try:
+                rec = collect_record(extra.get("turn", state.get("turn")), record_status, shot(adb, "loop_turn.png"),
+                                     state, extra.get("place_text", ""), extra.get("exec_text", ""),
+                                     extra.get("event", ""), extra.get("counts", (None, None)), runlog,
+                                     extra=extra, turn_started=turn_started, scenario=scenario)
+                if extra.get("warnings"):
+                    rec["warnings"] = extra["warnings"]
+                runlog.turn(rec)
+            except Exception as exc:  # noqa: BLE001
+                print(f"[warn] 写回合日志失败：{exc}")
+            if status == "ok_then_stop":
+                _dump_err_shot("stop_after_record", extra.get("turn", state.get("turn")))
+                finalize_run(runlog, state, stop_reason=extra.get("stop_after_record"), last_attempt=extra, scenario=scenario)
+                return 1, False
+            if extra.get("career_finished"):
+                print("[ok] 已到「培育結束確認」页，整局完成！")
+                finalize_run(runlog, state, stop_reason="career_finished", last_attempt=extra, scenario=scenario)
+                if auto_settle and hasattr(adb, "screenshot"):
+                    print("[settle] 已开启终局自动结算 → 开始自动结算并回到游戏大厅…")
+                    sres = career_settle.run_settle_to_lobby(adb, shot_dir=IMG)
+                    if not sres.get("ok"):
+                        _dump_err_shot("settle_fail", state.get("turn"))
+                        print(f"[stop] 终局自动结算未完成：{sres.get('reason')}")
+                        return 1, True
+                else:
+                    print("[ok] 终局自动结算已关闭，安全停在培育结束确认页保留全部技能 Pt")
+                return 0, True
+            if consume_stop_flag():
+                print("[stop] 本回合已完成，按安全停手请求收尾归档…")
+                finalize_run(runlog, state, stop_reason="user_stopped", last_attempt=extra, scenario=scenario)
+                return 0, False
+            if (i + 1) % 10 == 0:
+                print(f"[progress] {i + 1}/{args.max} 回合完成（turn≈{state.get('turn')}）")
+            time.sleep(0.05)
 
-    # 收尾：汇总 + 打 zip
-    finalize_run(runlog, state, scenario=scenario)
-    return 0
+        finalize_run(runlog, state, scenario=scenario)
+        return 0, False
+    finally:
+        if persistent_ai is not None:
+            try:
+                persistent_ai.stop()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def main(argv: list[str] | None = None) -> int:
+    scfg = load_strategy_config()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--max", type=int, default=1, help="每局最多跑几回合（默认 1）")
+    ap.add_argument("--turn", type=int, help="起始回合（不给就用 state 里的）")
+    ap.add_argument("--run-name", help="日志目录名（默认用时间戳）")
+    ap.add_argument("--auto-start", action="store_true", help="在大厅启动时自动选目标剧本/马娘/默认种马/卡组/借用卡并开局")
+    ap.add_argument("--deck", type=int, default=scfg.get("deck_index", 1), help="配合 --auto-start 使用的支援卡组编号")
+    ap.add_argument("--loops", type=int, default=None, help="连续局数（默认读 strategy_config.json，1..99）")
+    ap.add_argument("--auto-settle", dest="auto_settle", action="store_true", default=None, help="终局自动点完结算回大厅")
+    ap.add_argument("--no-auto-settle", dest="auto_settle", action="store_false", help="终局停在培育结束确认页（保留技能 Pt）")
+    ap.add_argument("--save-screenshots", dest="save_screenshots", action="store_true", default=None, help="保存全量过程截图（默认关闭，仅出错留1张现场图）")
+    ap.add_argument("--no-save-screenshots", dest="save_screenshots", action="store_false", help="关闭过程截图保存（默认）")
+    ap.add_argument("--force-refill-once", action="store_true", help="首局在大厅先主动点顶部 TP `+` 实测补 1 次体力")
+    ap.add_argument("--scenario", type=str, default=scfg.get("scenario") or DEFAULT_SCENARIO, help="剧本名（默认 uaf）")
+    args = ap.parse_args(argv)
+    scenario = get_scenario(args.scenario)
+
+    total_loops = max(1, min(99, int(args.loops if args.loops is not None else scfg.get("loop_count", 1))))
+    auto_settle = bool(scfg.get("auto_settle", True) if args.auto_settle is None else args.auto_settle)
+    save_shots = bool(scfg.get("save_screenshots", False) if args.save_screenshots is None else args.save_screenshots)
+    frame_store.set_save_screenshots(save_shots)
+
+    py = sys.executable
+    adb = Adb(AdbConfig())
+
+    try:
+        for run_idx in range(1, total_loops + 1):
+            scfg_now = load_strategy_config()
+            if args.save_screenshots is None:
+                frame_store.set_save_screenshots(bool(scfg_now.get("save_screenshots", False)))
+            use_auto_start = bool(args.auto_start or run_idx > 1)
+            rc, finished = _run_single_career(
+                adb,
+                py,
+                args,
+                scenario,
+                scfg_now,
+                run_idx=run_idx,
+                total_loops=total_loops,
+                auto_start=use_auto_start,
+                auto_settle=auto_settle,
+                force_refill_once=bool(args.force_refill_once and run_idx == 1),
+            )
+            if rc != 0:
+                return rc
+            if run_idx < total_loops:
+                if not (finished and auto_settle):
+                    print(f"[stop] 第 {run_idx}/{total_loops} 局未走完终局自动结算，停止后续连跑")
+                    return 0
+                print(f"\n========== 第 {run_idx}/{total_loops} 局已完成并回到大厅，1 秒后开第 {run_idx + 1} 局 ==========")
+                time.sleep(1.0)
+        return 0
+    finally:
+        if hasattr(adb, "close"):
+            adb.close()
 
 
 if __name__ == "__main__":

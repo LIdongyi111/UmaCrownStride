@@ -139,12 +139,9 @@ WIN_HALF_H = 0.62  # ±0.62P0（114→±71px）
 
 
 def _imread(path: str | Path) -> np.ndarray | None:
-    """读图（和 heads.py 一样走 np.fromfile，兼容中文路径）。"""
-    try:
-        buf = np.fromfile(str(path), dtype=np.uint8)
-    except OSError:
-        return None
-    return cv2.imdecode(buf, cv2.IMREAD_COLOR) if buf.size else None
+    """读图（优先命中内存 FrameStore，未命中再走 np.fromfile，兼容中文路径）。"""
+    from app.core import frame_store
+    return frame_store.read_bgr(path)
 
 
 def compute_roi(width: int, height: int) -> tuple[int, int, int, int]:

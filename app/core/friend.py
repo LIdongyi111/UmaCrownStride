@@ -44,18 +44,21 @@ STAGE_TO_LIANGHUA = {
 
 ROOT = Path(r"F:\UmaAuto")
 LEDGER = ROOT / "runtime" / "friend_card.json"
+LEGACY_LEDGER = ROOT / "runtime" / "friend.json"
 STATE = ROOT / "runtime" / "state.json"
-# persons 里第 2 个（下标 1）就是卡组第 2 张凉花；read_deck 按卡组顺序写 persons
+# 默认兜底下标；运行时统一优先按卡组实时定位友人卡所在格（支持任意 0..5 槽位含第 6 格借卡）
 FRIEND_PERSON_INDEX = 1
 
 
 def load() -> dict:
     if LEDGER.exists():
         try:
-            return json.loads(LEDGER.read_text(encoding="utf-8"))
+            d = json.loads(LEDGER.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                return d
         except json.JSONDecodeError:
             pass
-    return {"stage": STAGE_NO_CARD, "trained_with_friend": False}
+    return {"stage": STAGE_NO_CARD, "trained_with_friend": False, "person_index": None}
 
 
 def save(d: dict) -> None:
@@ -63,15 +66,67 @@ def save(d: dict) -> None:
     LEDGER.write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def sync(has_friend_card: bool) -> int:
-    """开局识别卡组后调用：有凉花 → 2，没有 → 1。"""
+def reset_new_career(has_friend_card: bool, person_index: int | None = None) -> int:
+    """开新局强制清空上一局友人卡状态：绝不把上局的「已解锁外出」带进新局！"""
+    stage = STAGE_BEFORE_FIRST_CLICK if has_friend_card else STAGE_NO_CARD
+    save({
+        "stage": stage,
+        "trained_with_friend": False,
+        "person_index": int(person_index) if (has_friend_card and person_index is not None) else None,
+    })
+    if LEGACY_LEDGER.exists():
+        try:
+            LEGACY_LEDGER.unlink()
+        except OSError:
+            pass
+    return stage
+
+
+def sync(has_friend_card: bool, person_index: int | None = None, *, force_reset: bool = False) -> int:
+    """识别卡组后同步友人卡状态；force_reset=True 或新局时强制归零，避免串局。"""
+    if force_reset:
+        return reset_new_career(has_friend_card, person_index=person_index)
     d = load()
     if not has_friend_card:
-        d.update(stage=STAGE_NO_CARD, trained_with_friend=False)
-    elif not d.get("trained_with_friend"):
-        d["stage"] = STAGE_BEFORE_FIRST_CLICK
+        d.update(stage=STAGE_NO_CARD, trained_with_friend=False, person_index=None)
+    else:
+        if person_index is not None:
+            d["person_index"] = int(person_index)
+        if not d.get("trained_with_friend"):
+            d["stage"] = STAGE_BEFORE_FIRST_CLICK
     save(d)
-    return d["stage"]
+    return int(d["stage"])
+
+
+def get_person_index(state: dict | None = None, friend_card_id: int = FRIEND_CARD_ID) -> int | None:
+    """动态定位友人卡在 persons/cardId 中的真实下标（0..5，兼容任意凸数与任意卡位）；没带则返回 None。"""
+    st = state
+    if st is None and STATE.exists():
+        try:
+            st = json.loads(STATE.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            st = None
+    if isinstance(st, dict):
+        cids = st.get("cardId") or []
+        for idx, cid in enumerate(cids):
+            try:
+                if int(cid) // 10 == int(friend_card_id):
+                    return idx
+            except (TypeError, ValueError):
+                continue
+        for idx, person in enumerate(st.get("persons") or []):
+            try:
+                if int(person.get("cardID") or 0) // 10 == int(friend_card_id):
+                    return idx
+            except (TypeError, ValueError):
+                continue
+    d = load()
+    pidx = d.get("person_index")
+    if pidx is not None:
+        return int(pidx)
+    if int(d.get("stage") or STAGE_NO_CARD) == STAGE_NO_CARD:
+        return None
+    return FRIEND_PERSON_INDEX
 
 
 def mark_trained_with_friend() -> int:
@@ -81,27 +136,47 @@ def mark_trained_with_friend() -> int:
     if d.get("stage") in (STAGE_NO_CARD, STAGE_BEFORE_FIRST_CLICK):
         d["stage"] = STAGE_BEFORE_UNLOCK
     save(d)
-    return d["stage"]
+    return int(d["stage"])
 
 
-def apply_to_dict(state: dict) -> dict:
+def mark_not_unlocked() -> int:
+    """实测发现外出弹窗仍为普通外出（无友人选人面板）时自动纠偏，打破「误判解锁后永久锁死」的死循环。"""
+    d = load()
+    cur_stage = int(d.get("stage") or STAGE_NO_CARD)
+    if cur_stage >= STAGE_AFTER_UNLOCK:
+        new_stage = STAGE_BEFORE_UNLOCK if d.get("trained_with_friend") else STAGE_BEFORE_FIRST_CLICK
+        d["stage"] = new_stage
+        save(d)
+        return new_stage
+    return cur_stage
+
+
+def apply_to_dict(state: dict, friend_card_id: int = FRIEND_CARD_ID) -> dict:
     """把阶段写进**内存里的 state 字典**（persons + lianghua_*），就地改并返回。
 
-    为什么要这个版本：`execute_turn` 是「先读 state → 算一算 → 问 UmaAi」，
-    而 `apply_to_state()` 只改磁盘文件，内存里那份还是旧的 → 送给 UmaAi 的还是旧阶段
-    （这就是「磁盘上明明写了 4、面板还显示未点击」的另一半原因）。
-    所以问 UmaAi 之前统一调一次这个。
+    动态匹配任意凸数（cardID // 10 == friend_card_id）与任意卡位（0..5）。
     """
     d = load()
     stage = int(d.get("stage") or STAGE_NO_CARD)
-    for person in state.get("persons", []):
-        if int(person.get("cardID") or 0) == FRIEND_CARD_ID * 10 + 4:
+    pidx = get_person_index(state, friend_card_id=friend_card_id)
+    has_card = pidx is not None and stage != STAGE_NO_CARD
+    for idx, person in enumerate(state.get("persons", [])):
+        cid = int(person.get("cardID") or 0)
+        if has_card and (idx == pidx or cid // 10 == int(friend_card_id)):
             person["friendOrGroupCardStage"] = stage
-    state["lianghua_outgoingStage"] = STAGE_TO_LIANGHUA.get(stage, 0)
-    state["lianghua_personId"] = FRIEND_PERSON_INDEX
-    if not state.get("lianghua_type"):
-        state["lianghua_type"] = 1
-    state.setdefault("lianghua_outgoingUsed", 0)
+        else:
+            person["friendOrGroupCardStage"] = 0
+    if has_card:
+        state["lianghua_outgoingStage"] = STAGE_TO_LIANGHUA.get(stage, 0)
+        state["lianghua_personId"] = int(pidx)
+        if not state.get("lianghua_type"):
+            state["lianghua_type"] = 1
+        state.setdefault("lianghua_outgoingUsed", 0)
+    else:
+        state["lianghua_outgoingStage"] = 0
+        state["lianghua_personId"] = 0
+        state["lianghua_type"] = 0
+        state["lianghua_outgoingUsed"] = 0
     return state
 
 

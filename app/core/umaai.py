@@ -327,7 +327,7 @@ class UmaAi:
     def __init__(
         self,
         timeout: float = 60.0,
-        quiet: float = 0.6,
+        quiet: float = 0.18,
         uma_dir: str | Path | None = None,
         exe_name: str | None = None,
         profile_file: Path | None = None,
@@ -408,7 +408,7 @@ class UmaAi:
     # ---------- 收面板 ----------
     def _poll(self, deadline: float) -> tuple[float, str] | None:
         try:
-            return self._q.get(timeout=max(0.0, min(0.2, deadline - time.time())))
+            return self._q.get(timeout=max(0.0, min(0.025, deadline - time.time())))
         except queue.Empty:
             return None
 

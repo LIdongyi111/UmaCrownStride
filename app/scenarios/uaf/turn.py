@@ -15,7 +15,8 @@ def uaf_remaining(shot: str | Path) -> int | None:
 
     from app.core import glyphs, stats
 
-    img = np.asarray(Image.open(shot).convert("RGB")).astype(int)
+    from app.core import frame_store
+    img = frame_store.read_rgb(shot).astype(int)
     box = (22, 148, 100, 190)
     if img.shape[0] < box[3] or img.shape[1] < box[2]:
         return None

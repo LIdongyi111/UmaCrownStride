@@ -30,8 +30,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import aptitude, events, hidden_events, ocr, racing, racelist, races, screen, stats, vision
+from app.core import aptitude, events, hidden_events, locale_rules as lr, ocr, racing, racelist, races, screen, stats, vision
+from app.core import adb as adb_mod
 from app.core.adb import Adb, AdbConfig
+from app.core.strategy_config import load_strategy_config
 from app.scenarios import DEFAULT_SCENARIO, get_scenario
 
 ROOT = Path(r"F:\UmaAuto")
@@ -44,8 +46,8 @@ from read_uaf_wins import date_text  # noqa: E402
 # 用错了会点到「商量」或者干脆退到大厅，所以按 at_home 的形态选。
 RACE_BTN = (485, 1095)          # 比赛日
 RACE_BTN_NORMAL = (600, 1100)   # 平常主界面
-# 比赛结果页（「第1」那种）是「TAP」页，没有按钮，点屏幕任意处继续
-TAP_ANYWHERE = (360, 900)
+# 比赛结果页（「第1」那种）是「TAP」页，点上方安全空白区 (360,420) 继续，绝不误点中间事件选项/弹窗按钮
+TAP_ANYWHERE = (360, 420)
 SETTLE = 2.0
 # 底栏「SKIP ▶▶」(≈255,1249) / 「縮短版」(≈415,1249) 也是绿色按钮，**不能当「繼續」点**。
 # ⚠️ 2026-12-13 实测不能只用 y 判断：赛后奖励页的「繼續」在 **(512,1227)** —— 也在 y>1200，
@@ -64,6 +66,88 @@ def is_race_recommend(page: Path) -> bool:
     text = "".join(lines).replace(" ", "")
     return ("競賽推薦" in text or "竞赛推荐" in text
             or "堅持自我" in text or "坚持自我" in text)
+
+
+def _detect_alarm_confirm(page: Path) -> dict | None:
+    """识别「是否使用鬧鐘重新挑戰」确认弹窗（参考 MaaUma race_clock_retry，绝不花萝卜）。"""
+    try:
+        lines = ocr.ocr_region(page, (30, 260, 690, 1080), scale=2)
+    except Exception:  # noqa: BLE001
+        return None
+    full_txt = lr.compact("".join(ln.text for ln in lines))
+    if not lr.RE_ALARM_PROMPT.search(full_txt):
+        return None
+    if lr.contains_any(full_txt, lr.FORBIDDEN_SHOP_WORDS) or lr.contains_any(full_txt, lr.JEWEL_WORDS):
+        return {"kind": "alarm_forbidden", "tap": None, "reason": "弹窗含宝石/购买字样，严禁花萝卜买闹钟"}
+    if lr.contains_any(full_txt, lr.ALARM_SHORTAGE_WORDS):
+        cancel = next((ln for ln in lines if lr.compact(ln.text) in lr.TP_CLOSE_LABELS), None)
+        return {"kind": "alarm_shortage", "tap": (int(cancel.cx), int(cancel.cy)) if cancel else None, "reason": "闹钟不足"}
+    gb = green(page)
+    cancel = next((ln for ln in lines if lr.compact(ln.text) in lr.TP_CLOSE_LABELS and ln.cy >= 700), None)
+    return {
+        "kind": "alarm_confirm",
+        "confirm_tap": gb,
+        "cancel_tap": (int(cancel.cx), int(cancel.cy)) if cancel else (210, 880),
+    }
+
+
+def _detect_retry_button(page: Path) -> tuple[int, int] | None:
+    """在比赛失利结果页定位左下白底「重新挑戰 / 重新挑战」可点按钮（参考 MaaUma race_clock_retry）。"""
+    try:
+        lines = ocr.ocr_region(page, (20, 1060, 380, 1245), scale=2)
+    except Exception:  # noqa: BLE001
+        return None
+    for ln in lines:
+        txt = lr.compact(ln.text)
+        if any(lbl in txt for lbl in lr.RETRY_BTN_LABELS):
+            # 确认全页没有商城/宝石字样且按钮不是灰态
+            from PIL import Image
+            import cv2
+            import numpy as np
+
+            from app.core import frame_store
+            rgb = frame_store.read_rgb(page)
+            x0, y0 = max(0, int(ln.cx) - 85), max(0, int(ln.cy) - 32)
+            x1, y1 = min(rgb.shape[1], int(ln.cx) + 85), min(rgb.shape[0], int(ln.cy) + 32)
+            crop = rgb[y0:y1, x0:x1]
+            if crop.size == 0:
+                return None
+            hsv = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
+            white = float(((hsv[:, :, 1] < 60) & (hsv[:, :, 2] > 205)).mean())
+            brown = float(((hsv[:, :, 0] >= 4) & (hsv[:, :, 0] <= 32) & (hsv[:, :, 1] >= 55) & (hsv[:, :, 2] <= 210)).mean())
+            if white >= 0.30 and brown >= 0.012:
+                return (int(ln.cx), int(ln.cy))
+    return None
+
+
+def _handle_race_event(adb: Adb, ev: dict, scfg: dict) -> bool:
+    """赛后事件统一走策略引擎（固定选项 > 智能打分 > 策略兜底）。"""
+    import json
+
+    ctx: dict = {}
+    st_path = ROOT / "runtime" / "state.json"
+    if st_path.is_file():
+        try:
+            st = json.loads(st_path.read_text(encoding="utf-8"))
+            mx = st.get("maxVital") or 100
+            vit = st.get("vital")
+            if isinstance(vit, (int, float)) and mx:
+                ctx["vitality"] = round(float(vit) * 100.0 / float(mx), 1)
+                ctx["max_vitality"] = float(mx)
+            ctx["deck_card_ids"] = [str(c) for c in (st.get("cardId") or []) if c]
+        except Exception:  # noqa: BLE001
+            pass
+    d = events.decide_with_strategy(ev, context=ctx, strategy=scfg)
+    if d.get("action") == "pause":
+        print(f"[stop] 赛后事件触发暂停策略：{d.get('reason')}")
+        return False
+    pick = int(d.get("pick") or 1)
+    opts = ev.get("options") or []
+    idx = max(0, min(len(opts) - 1, pick - 1))
+    x, y = opts[idx]["center"]
+    print(f"    …赛后事件「{ev.get('title')}」→ 选第 {idx + 1} 项 [{d.get('source')}] @({x},{y})")
+    adb.tap(x, y, settle=0.35)
+    return True
 
 
 def shot(adb: Adb, name: str) -> Path:
@@ -85,63 +169,56 @@ def green(path: Path) -> tuple[int, int] | None:
     return point
 
 
-def wait_green(adb: Adb, name: str, tries: int = 6, gap: float = 1.5) -> tuple[Path, tuple[int, int] | None]:
-    """轮询等一个绿色按钮出现。"""
+def wait_green(adb: Adb, name: str, tries: int = 24, gap: float = 0.12) -> tuple[Path, tuple[int, int] | None]:
+    """事件驱动高频轮询等一个绿色按钮出现。"""
     path = IMG / name
-    for _ in range(tries):
-        adb.screenshot(path)
-        point = green(path)
-        if point is not None:
-            return path, point
-        time.sleep(gap)
-    return path, None
+    return adb_mod.wait_until(adb, path, green, timeout=max(1.5, tries * gap), interval=min(0.12, gap))
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--go", action="store_true", help="真的点（否则只打印计划）")
-    ap.add_argument("--pick", action="store_true",
-                    help="按赛程表+资质挑一场（跳过 OP、场地/距离都要≥C）；挑不到就返回 2")
-    ap.add_argument("--scenario", type=str, default=DEFAULT_SCENARIO, help="剧本名（默认 uaf）")
-    args = ap.parse_args(argv)
-    scenario = get_scenario(args.scenario)
+def run_race(
+    adb: Adb,
+    *,
+    pick: bool = False,
+    go: bool = True,
+    scenario_name: str = DEFAULT_SCENARIO,
+) -> int:
+    """进程内直调入口：执行一次目标赛或自由赛（事件驱动 + 安全演出快进）。"""
+    scenario = get_scenario(scenario_name)
+    scfg = load_strategy_config()
+    alarm_limit = int(scfg.get("alarm_limit", 2))
+    alarm_used = 0
 
-    adb = Adb(AdbConfig())
-    home = shot(adb, "race_1_home.png")
-    for _ in range(4):
-        if screen.at_home(home):
-            break
-        time.sleep(1.2)
-        home = shot(adb, "race_1_home.png")
+    home = IMG / "race_1_home.png"
+    _, ok_h = adb_mod.wait_until(adb, home, screen.at_home, timeout=3.0, interval=0.08)
     before = stats.remaining_turns(home)
-    if not screen.at_home(home):
+    if not ok_h:
         print(f"[stop] 现在不在主界面（home={screen.at_home(home)}），不点")
         return 1
     print(f"[1] 主界面：剩餘 {before} · 剧本倒计时 {scenario.read_countdown(home)}")
-    if not args.go:
+    if not go:
         print("    （--go 才真的点：競賽 → 參賽 → 參賽 → 前往競賽 → OK → 結果）")
         return 0
 
     # 2) 進競賽一覽（按主界面形态选按钮位置）
     btn_home = RACE_BTN if screen.race_day(home) else RACE_BTN_NORMAL
     print(f"[2] 点「競賽」{btn_home}（race_day={screen.race_day(home)}）")
-    adb.tap(*btn_home, settle=SETTLE)
-    page, btn = wait_green(adb, "race_2_list.png")
+    adb.tap(*btn_home, settle=0.18)
+    page, btn = wait_green(adb, "race_2_list.png", tries=30, gap=0.10)
     print(f"[2] 競賽一覽：绿按钮 {btn}")
     if btn is not None and is_race_recommend(page):
         print("[race] 首次「競賽推薦功能」提示 → 选「堅持自我的孤傲賽程」、"
               "勾「不再顯示此視窗」、点「決定」")
-        adb.tap(360, 850, settle=1.2)     # 第三项：不使用竞赛推荐功能
-        adb.tap(250, 1025, settle=1.0)    # 不再显示此视窗
-        adb.tap(*btn, settle=SETTLE)      # 绿色的「決定」
-        page, btn = wait_green(adb, "race_2_list.png")
+        adb.tap(360, 850, settle=0.20)     # 第三项：不使用竞赛推荐功能
+        adb.tap(250, 1025, settle=0.18)    # 不再显示此视窗
+        adb.tap(*btn, settle=0.20)         # 绿色的「決定」
+        page, btn = wait_green(adb, "race_2_list.png", tries=30, gap=0.10)
         print(f"[2] 推荐提示处理后：绿按钮 {btn}")
     if btn is None:
         print("[stop] 没认出「參賽」按钮（可能不在赛事列表页）")
         return 1
 
     # 2.5) --pick：先按「赛程表 + 资质」挑一张卡（用户规则：除了 OP 都跑、场地/距离都要 ≥C）
-    if args.pick:
+    if pick:
         import json
 
         from app.core import races as _races
@@ -154,87 +231,106 @@ def main(argv: list[str] | None = None) -> int:
         d = _races.parse_date(date_text(page))
         st = json.loads((ROOT / "runtime" / "state.json").read_text(encoding="utf-8"))
         apt = st.get("aptitude") or None
+        min_apt = str(scfg.get("min_apt") or "C").upper()
+        allow_op = not bool(scfg.get("skip_op", True))
+        hidden_priority = bool(scfg.get("hidden_priority", True))
         cands = _races.for_date(**d) if d else []
-        ok_races = _races.pick(cands, apt)
-        print(f"[pick] 日期 {d} · 赛程表 {len(cands)} 场 · 资质合格 {len(ok_races)} 场：")
+        ok_races = _races.pick(cands, apt, floor=min_apt, allow_op=allow_op)
+        print(f"[pick] 日期 {d} · 赛程表 {len(cands)} 场 · 资质合格(≥{min_apt}, allow_op={allow_op}) {len(ok_races)} 场：")
         for r in ok_races:
             print(f"    {_races.label(r)}")
-        # 已经在跑比赛的回合里，隐藏事件比赛优先（用户 2026-12-15）。
-        # 注意：只改「挑哪张卡」，不改「什么时候跑」。
-        hidden = hidden_events.priority_races_on(
-            st.get("umaId"), d["year_index"], d["month"], d["half"]) if d else []
-        hidden_ids = {r.get("race_id") for r in hidden}
-        hidden = [r for r in ok_races if r.get("race_id") in hidden_ids]
-        preferred_distances = {r["distance_m"] for r in hidden if r.get("distance_m")}
-        if hidden:
-            print("[pick] 隐藏事件比赛优先：")
-            for r in hidden:
-                print(f"    {_races.label(r)}")
+        preferred_distances: set[int] = set()
+        if hidden_priority:
+            hidden = hidden_events.priority_races_on(
+                st.get("umaId"), d["year_index"], d["month"], d["half"]) if d else []
+            hidden_ids = {r.get("race_id") for r in hidden}
+            hidden = [r for r in ok_races if r.get("race_id") in hidden_ids]
+            preferred_distances = {r["distance_m"] for r in hidden if r.get("distance_m")}
+            if hidden:
+                print("[pick] 隐藏事件比赛优先：")
+                for r in hidden:
+                    print(f"    {_races.label(r)}")
         elig = {r["distance_m"] for r in ok_races}
-        card = racelist.pick(info["cards"], elig, preferred_distances=preferred_distances or None)
+        eligible_surfaces = {_races.SURFACE_CN.get(r.get("surface")) for r in ok_races if r.get("surface")} or {"草地"}
+        card = racelist.pick(
+            info["cards"],
+            elig,
+            allow_op=allow_op,
+            preferred_distances=preferred_distances or None,
+            eligible_surfaces=eligible_surfaces,
+        )
         if card is None:
-            print("[pick] 没有符合规则的场次（跳过 OP / 资质<C）→ 退出比赛列表，这回合去训练")
-            adb.tap(85, 1225, settle=2.0)
+            print(f"[pick] 没有符合规则的场次（allow_op={allow_op} / 资质<{min_apt}）→ 退出比赛列表，这回合去训练")
+            adb.tap(85, 1225, settle=0.25)
             return 2
         print(f"[pick] 选这张：{card['grade']} {card['distance_m']}m {card['surface']} → 点 {card['tap']}")
-        adb.tap(*card["tap"], settle=1.6)
+        adb.tap(*card["tap"], settle=0.25)
         page = shot(adb, "race_2b_selected.png")
 
-    # 3) 參賽
-    adb.tap(*btn, settle=SETTLE)
-    page, btn2 = wait_green(adb, "race_3_confirm.png")
+    # 3) 參賽（等弹窗缩放动画停稳 0.25s 再点，若 1.5s 后弹窗仍在则补点一次）
+    adb.tap(*btn, settle=0.22)
+    page, btn2 = wait_green(adb, "race_3_confirm.png", tries=30, gap=0.10)
     print(f"[3] 確認參賽：绿按钮 {btn2}")
     if btn2 is None:
         print("[stop] 没认出确认弹窗的「參賽」")
         return 1
+    time.sleep(0.25)
 
     # 4) 賽前詳情：**能点「觀看結果」就直接点它**（跳过 45 秒演出），锁着才点「前往競賽」
-    #    判据抄 MaaUma `racing/classifier_entry.py` 的左右按钮 ROI/颜色，见 app/core/racing.py
-    adb.tap(*btn2, settle=SETTLE + 1.0)
+    adb.tap(*btn2, settle=0.35)
     detail = IMG / "race_4_preview.png"
     acts: dict = {}
-    for _ in range(8):
+    deadline_p = time.monotonic() + 18.0
+    retapped_confirm = False
+    t_confirm = time.monotonic()
+    while True:
         adb.screenshot(detail)
         acts = racing.preview_actions(detail)
         if acts.get("ok"):
             break
-        time.sleep(1.0)
+        if not retapped_confirm and time.monotonic() - t_confirm >= 1.5:
+            g_still = green(detail)
+            if g_still is not None and abs(g_still[0] - btn2[0]) <= 25 and abs(g_still[1] - btn2[1]) <= 25:
+                print(f"[3] 確認參賽弹窗仍在（缩放动画吞点击）→ 补点一次 {g_still}")
+                adb.tap(*g_still, settle=0.35)
+                retapped_confirm = True
+        if time.monotonic() >= deadline_p:
+            break
+        time.sleep(0.10)
     if not acts.get("ok"):
-        if args.pick:
-            # **自由出赛没有「賽前詳情」预览页**（实测 2026-12-14：确认参赛后直接进比赛）。
-            # 那就当作已经开跑，交给下面的「等比赛结束」循环。
+        if pick:
             print(f"[4] 没认出賽前詳情（{acts.get('reason')}）→ 判为自由出赛，直接等比赛跑完")
             raced_live = True
-            page, btn3 = wait_green(adb, "race_5_play_confirm.png", tries=3)
+            page, btn3 = wait_green(adb, "race_5_play_confirm.png", tries=16, gap=0.12)
             if btn3 is not None:
                 print(f"    播放確認：点 {btn3}")
-                adb.tap(*btn3, settle=SETTLE)
+                adb.tap(*btn3, settle=0.25)
         else:
             print(f"[stop] 没认出賽前詳情的两个按钮（{acts.get('reason')}），不瞎点")
             return 1
     if acts.get("ok") and not acts["locked"]:
         print(f"[4] 賽前詳情：觀看結果可点 → 点它跳过演出 {acts['view_result']}"
               f"（{acts['detail']}）")
-        adb.tap(*acts["view_result"], settle=3.0)
+        adb.tap(*acts["view_result"], settle=0.35)
         raced_live = False
     elif acts.get("ok"):
         print(f"[4] 賽前詳情：觀看結果锁着（灰）→ 点「前往競賽」{acts['go_to_race']}")
-        adb.tap(*acts["go_to_race"], settle=3.0)
-        page, btn3 = wait_green(adb, "race_5_play_confirm.png", tries=4)
+        adb.tap(*acts["go_to_race"], settle=0.35)
+        page, btn3 = wait_green(adb, "race_5_play_confirm.png", tries=24, gap=0.12)
         if btn3 is not None:
             print(f"    播放確認：点 {btn3}")
-            adb.tap(*btn3, settle=SETTLE)
+            adb.tap(*btn3, settle=0.25)
         raced_live = True
 
-    # 5) 等比赛结束。三个判据任一成立：
-    #    ① 剩餘 N 少一格（最硬，但**比赛日主界面的剩餘卡是空的** → 读到 None，不能只靠它）
-    #    ② 又回到了主界面（要先看见离开过，否则「競賽没点进去」会被当成「已经跑完」）
-    #    ③ 弹出了 U.A.F. 大会舞台页（「回合结束后举办 U.A.F.」时，比赛完直接进大会）
+    # 5) 等比赛结束（高频事件驱动 + 安全结果页快进）
     left_home = False
     ok = False
-    tries = 30 if raced_live else 14
-    for i in range(tries):
-        time.sleep(3.0)
+    deadline_r = time.monotonic() + (120.0 if raced_live else 75.0)
+    last_tap = 0.0
+    step_i = 0
+    while time.monotonic() < deadline_r:
+        step_i += 1
+        time.sleep(0.22)
         page = shot(adb, "race_6_running.png")
         if screen.career_end_confirm(page):
             print("[ok] 已到「培育結束確認」页（整局比赛结束，停手保留技能Pt）")
@@ -248,14 +344,33 @@ def main(argv: list[str] | None = None) -> int:
             left_home = True
         ev = events.parse_event(page)
         if ev.get("is_event") and ev.get("options"):
-            x, y = ev["options"][0]["center"]
-            print(f"    …赛后事件「{ev.get('title')}」→ 选第一个 @({x},{y})")
-            adb.tap(x, y, settle=2.2)
+            if not _handle_race_event(adb, ev, scfg):
+                return 1
+            continue
+        alarm_dlg = _detect_alarm_confirm(page)
+        if alarm_dlg is not None:
+            if alarm_dlg["kind"] == "alarm_confirm" and alarm_used < alarm_limit and alarm_dlg.get("confirm_tap"):
+                alarm_used += 1
+                deadline_r += 90.0  # 闹钟重赛会重新完整跑一场，补足等待预算
+                print(f"[alarm] 使用闹钟重试（第 {alarm_used}/{alarm_limit} 次，预算 +90s）→ 点 {alarm_dlg['confirm_tap']}")
+                adb.tap(*alarm_dlg["confirm_tap"], settle=0.40)
+                continue
+            print(f"[alarm] 闹钟不可用或已达上限（{alarm_used}/{alarm_limit}, {alarm_dlg.get('reason', '')}），取消重试")
+            ctap = alarm_dlg.get("cancel_tap") or alarm_dlg.get("tap")
+            if ctap:
+                adb.tap(*ctap, settle=0.35)
+            else:
+                return 1
+            continue
+        retry_pt = _detect_retry_button(page)
+        if retry_pt is not None and alarm_used < alarm_limit:
+            print(f"[alarm] 检测到比赛失利「重新挑战」按钮 {retry_pt}（已用闹钟 {alarm_used}/{alarm_limit}）→ 点击重试")
+            adb.tap(*retry_pt, settle=0.35)
             continue
         popup_tap = scenario.opening_popup_tap(page)
         if popup_tap is not None:
             print(f"    …剧本弹窗 → 点 {popup_tap}")
-            adb.tap(*popup_tap, settle=2.0)
+            adb.tap(*popup_tap, settle=0.30)
             continue
         rem = stats.remaining_turns(page)
         if before is not None and rem is not None and rem < before:
@@ -273,21 +388,24 @@ def main(argv: list[str] | None = None) -> int:
         point = green(page)
         if point is not None:
             print(f"    …结果页/播放中，点一下绿色按钮 {point}")
-            adb.tap(*point, settle=2.0)
+            adb.tap(*point, settle=0.30)
+            last_tap = time.monotonic()
         elif (skip_pt := screen.find_race_skip_button(page)) is not None:
             print(f"    …演出中发现右下角双箭头跳过 {skip_pt} → 点它跳过")
-            adb.tap(*skip_pt, settle=2.0)
-        elif left_home and i >= 2:
-            print("    …结果页（TAP 版），点一下屏幕继续")
-            adb.tap(*TAP_ANYWHERE, settle=2.0)
-        else:
-            print(f"    …第 {i + 1} 次等待：class={vision.classify(vision.load(page))} 剩餘={rem}")
+            adb.tap(*skip_pt, settle=0.30)
+            last_tap = time.monotonic()
+        elif left_home and step_i >= 3 and time.monotonic() - last_tap >= 0.55:
+            adb_mod.fast_tap(adb, *TAP_ANYWHERE)
+            last_tap = time.monotonic()
     if not ok:
         print("[stop] 等到超时还没结束，停手（可能卡在播放确认/结果页）")
         return 1
 
     # 6) 结果页收到主界面（剧本舞台页也算收尾成功）
-    for i in range(8):
+    deadline_end = time.monotonic() + 18.0
+    step_e = 0
+    while time.monotonic() < deadline_end:
+        step_e += 1
         page = shot(adb, "race_7_after.png")
         if screen.career_end_confirm(page):
             print("[ok] 已到「培育結束確認」页（整局比赛结束，停手保留技能Pt）")
@@ -295,14 +413,26 @@ def main(argv: list[str] | None = None) -> int:
         popup_tap = scenario.opening_popup_tap(page)
         if popup_tap is not None:
             print(f"    剧本弹窗 → 点 {popup_tap}")
-            adb.tap(*popup_tap, settle=2.0)
+            adb.tap(*popup_tap, settle=0.30)
             continue
         ev2 = events.parse_event(page)
         if ev2.get("is_event") and ev2.get("options"):
-            x, y = ev2["options"][0]["center"]
-            print(f"    赛后事件「{ev2.get('title')}」→ 选第一个")
-            adb.tap(x, y, settle=2.2)
+            if not _handle_race_event(adb, ev2, scfg):
+                return 1
             continue
+        alarm_dlg2 = _detect_alarm_confirm(page)
+        if alarm_dlg2 is not None:
+            if alarm_dlg2["kind"] == "alarm_confirm" and alarm_used < alarm_limit and alarm_dlg2.get("confirm_tap"):
+                alarm_used += 1
+                print(f"[alarm] 结果页使用闹钟重试（第 {alarm_used}/{alarm_limit} 次）→ 点 {alarm_dlg2['confirm_tap']}")
+                adb.tap(*alarm_dlg2["confirm_tap"], settle=0.40)
+                deadline_end += 60.0
+                continue
+            ctap = alarm_dlg2.get("cancel_tap") or alarm_dlg2.get("tap")
+            if ctap:
+                adb.tap(*ctap, settle=0.30)
+                continue
+            return 1
         if scenario.is_post_race_stage(page):
             print(f"[ok] 已到剧本舞台页（{scenario.display_name}）")
             return 0
@@ -310,15 +440,23 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[ok] 已回主界面（剩餘 {stats.remaining_turns(page)}）")
             return 0
         point = green(page)
-        if point is not None:   # green() 已经滤掉左下角 SKIP/縮短版，别再按 y 一刀切
-            print(f"    结果页第 {i + 1} 次：点绿色按钮 {point}")
-            adb.tap(*point, settle=2.2)
+        if point is not None:
+            print(f"    结果页第 {step_e} 次：点绿色按钮 {point}")
+            adb.tap(*point, settle=0.30)
             continue
-        # 同样：TAP 页（比赛结果 / 目標達成页偶尔也走这个分支）→ 点屏幕
-        print(f"    结果页第 {i + 1} 次：没有绿按钮 → 点屏幕继续")
-        adb.tap(*TAP_ANYWHERE, settle=2.2)
-    print("[stop] 点了 8 次还在结果页，停手")
+        adb.tap(*TAP_ANYWHERE, settle=0.28)
+    print("[stop] 18 秒内未离开结果页，停手")
     return 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--go", action="store_true", help="真的点（否则只打印计划）")
+    ap.add_argument("--pick", action="store_true",
+                    help="按赛程表+资质挑一场（跳过 OP、场地/距离都要≥C）；挑不到就返回 2")
+    ap.add_argument("--scenario", type=str, default=DEFAULT_SCENARIO, help="剧本名（默认 uaf）")
+    args = ap.parse_args(argv)
+    return run_race(Adb(AdbConfig()), pick=bool(args.pick), go=bool(args.go), scenario_name=args.scenario)
 
 
 if __name__ == "__main__":

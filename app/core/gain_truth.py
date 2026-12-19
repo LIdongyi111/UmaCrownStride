@@ -45,8 +45,8 @@ def load_frame(source) -> np.ndarray:
     if isinstance(source, np.ndarray):
         frame = source
     else:
-        buf = np.fromfile(str(source), dtype=np.uint8)
-        frame = cv2.imdecode(buf, cv2.IMREAD_COLOR)
+        from app.core import frame_store
+        frame = frame_store.read_bgr(source)
     if frame is None:
         raise RuntimeError(f"读不到图：{source}")
     if frame.shape[:2] != (1280, 720):

@@ -10,11 +10,14 @@ from __future__ import annotations
 import asyncio
 import re
 import tempfile
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PIL import Image
+
+from app.core import frame_store
 
 if TYPE_CHECKING:
     from winsdk.windows.media.ocr import OcrEngine
@@ -40,6 +43,15 @@ class OcrLine:
 
 
 _engine: OcrEngine | None = None
+_loop_local = threading.local()
+
+
+def _get_loop() -> asyncio.AbstractEventLoop:
+    loop = getattr(_loop_local, "loop", None)
+    if loop is None or loop.is_closed():
+        loop = asyncio.new_event_loop()
+        _loop_local.loop = loop
+    return loop
 
 
 def _get_engine() -> OcrEngine:
@@ -53,16 +65,7 @@ def _get_engine() -> OcrEngine:
     return _engine
 
 
-async def _ocr_path(path: str) -> list[OcrLine]:
-    from winsdk.windows.graphics.imaging import BitmapDecoder
-    from winsdk.windows.storage import FileAccessMode, StorageFile
-
-    file = await StorageFile.get_file_from_path_async(path)
-    stream = await file.open_async(FileAccessMode.READ)
-    decoder = await BitmapDecoder.create_async(stream)
-    bitmap = await decoder.get_software_bitmap_async()
-    result = await _get_engine().recognize_async(bitmap)
-
+def _lines_from_result(result) -> list[OcrLine]:
     lines: list[OcrLine] = []
     for line in result.lines:
         words = list(line.words)
@@ -74,20 +77,67 @@ async def _ocr_path(path: str) -> list[OcrLine]:
     return lines
 
 
+async def _ocr_pil_async(im: Image.Image) -> list[OcrLine]:
+    from winsdk.windows.graphics.imaging import BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap
+    from winsdk.windows.storage.streams import DataWriter
+
+    rgba = im if im.mode == "RGBA" else im.convert("RGBA")
+    raw = rgba.tobytes("raw", "BGRA")
+    dw = DataWriter()
+    dw.write_bytes(raw)
+    buf = dw.detach_buffer()
+    sb = SoftwareBitmap.create_copy_from_buffer(
+        buf, BitmapPixelFormat.BGRA8, rgba.width, rgba.height, BitmapAlphaMode.IGNORE
+    )
+    result = await _get_engine().recognize_async(sb)
+    return _lines_from_result(result)
+
+
+async def _ocr_path(path: str) -> list[OcrLine]:
+    from winsdk.windows.graphics.imaging import BitmapDecoder
+    from winsdk.windows.storage import FileAccessMode, StorageFile
+
+    file = await StorageFile.get_file_from_path_async(path)
+    stream = await file.open_async(FileAccessMode.READ)
+    decoder = await BitmapDecoder.create_async(stream)
+    bitmap = await decoder.get_software_bitmap_async()
+    result = await _get_engine().recognize_async(bitmap)
+    return _lines_from_result(result)
+
+
+def ocr_pil(im: Image.Image) -> list[OcrLine]:
+    """纯内存 PIL.Image → WinRT SoftwareBitmap OCR（0 临时文件，~11ms/次）。"""
+    try:
+        return _get_loop().run_until_complete(_ocr_pil_async(im))
+    except Exception:  # noqa: BLE001
+        tmp = Path(tempfile.gettempdir()) / "umaauto_ocr.png"
+        im.save(tmp)
+        return _get_loop().run_until_complete(_ocr_path(str(tmp)))
+
+
 def ocr_image(path: str | Path) -> list[OcrLine]:
-    return asyncio.run(_ocr_path(str(path)))
+    rgb = frame_store.get_rgb(path)
+    if rgb is not None:
+        return ocr_pil(Image.fromarray(rgb, mode="RGB"))
+    try:
+        with Image.open(path) as im:
+            return ocr_pil(im.convert("RGB"))
+    except Exception:  # noqa: BLE001
+        return _get_loop().run_until_complete(_ocr_path(str(path)))
 
 
 def ocr_region(path: str | Path, box: tuple[int, int, int, int], scale: int = 2) -> list[OcrLine]:
-    """裁剪 (l, t, r, b) 区域并放大后 OCR，坐标换算回原图。"""
+    """裁剪 (l, t, r, b) 区域并放大后纯内存 OCR，坐标换算回原图。"""
     l, t, r, b = box
-    with Image.open(path) as im:
-        crop = im.crop((l, t, r, b))
-        if scale != 1:
-            crop = crop.resize((crop.width * scale, crop.height * scale), Image.LANCZOS)
-        tmp = Path(tempfile.gettempdir()) / "umaauto_ocr.png"
-        crop.save(tmp)
-    lines = ocr_image(tmp)
+    rgb = frame_store.get_rgb(path)
+    if rgb is not None:
+        crop = Image.fromarray(rgb[t:b, l:r], mode="RGB")
+    else:
+        with Image.open(path) as im:
+            crop = im.crop((l, t, r, b)).convert("RGB")
+    if scale != 1:
+        crop = crop.resize((crop.width * scale, crop.height * scale), Image.LANCZOS)
+    lines = ocr_pil(crop)
     for ln in lines:
         ln.x = ln.x // scale + l
         ln.y = ln.y // scale + t

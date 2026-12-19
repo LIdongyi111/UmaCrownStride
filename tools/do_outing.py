@@ -25,6 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core import events, fan_goal, friend, inherit, outing, screen, stats
+from app.core import adb as adb_mod
 from app.core.adb import Adb, AdbConfig
 from app.scenarios import DEFAULT_SCENARIO, get_scenario
 
@@ -32,7 +33,7 @@ ROOT = Path(r"F:\UmaAuto")
 IMG = ROOT / "runtime" / "img"
 STATE = ROOT / "runtime" / "state.json"
 OUTING_BTN = (320, 1090)      # 主界面下方「外出」（橙色）
-SETTLE = 2.0
+SETTLE = 0.25
 FRIEND_NAMES = ("都留岐涼花", "都留岐凉花", "涼花", "凉花")
 
 
@@ -45,21 +46,28 @@ def shot(adb: Adb, name: str) -> Path:
 def read_chooser(adb: Adb, name: str = "outing_1_chooser.png", friend_names: tuple[str, ...] = FRIEND_NAMES) -> tuple[Path, dict]:
     path = IMG / name
     info: dict = {}
-    for _ in range(4):
+    deadline = time.monotonic() + 3.2
+    while True:
         adb.screenshot(path)
         info = outing.read_chooser(path, friend_names)
         if info.get("ok"):
             break
-        time.sleep(1.0)
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(0.10)
     return path, info
 
 
 def settle(adb: Adb, before: int | None, name: str = "outing_9_after.png", scenario=None) -> tuple[bool, int | None]:
-    """等外出的事件/剧情走完：轮询最多 60 秒，遇到事件选第一个、遇到绿色按钮就点。"""
+    """等外出的事件/剧情走完：事件驱动高频轮询 + 上方安全空白区 (360,420) 防点穿快进。"""
     sc = scenario or get_scenario()
     path = IMG / name
-    for i in range(20):
-        time.sleep(2.0)
+    SAFE_FF = (360, 420)
+    deadline = time.monotonic() + 60.0
+    last_ff = 0.0
+    anim_streak = 0
+    while time.monotonic() < deadline:
+        time.sleep(0.20)
         adb.screenshot(path)
         rem = stats.remaining_turns(path)
         if before is not None and rem is not None and (rem < before or (before == 1 and rem > before)):
@@ -73,25 +81,50 @@ def settle(adb: Adb, before: int | None, name: str = "outing_9_after.png", scena
         ):
             return True, rem
         if fan_goal.warning(path)["present"]:
+            anim_streak = 0
             fan_goal.dismiss(adb, path)
             continue
         info = events.parse_event(path)
         if info.get("is_event"):
+            anim_streak = 0
             opts = info.get("options") or []
             if opts:
-                x, y = opts[0]["center"]
-                print(f"[outing] 事件 {info.get('title')!r} → 选第一个 @({x},{y})")
-                adb.tap(x, y, settle=2.0)
+                from app.core.strategy_config import load_strategy_config
+
+                ctx = {}
+                try:
+                    st = json.loads(STATE.read_text(encoding="utf-8"))
+                    mx = st.get("maxVital") or 100
+                    if isinstance(st.get("vital"), (int, float)) and mx:
+                        ctx["vitality"] = round(float(st["vital"]) * 100.0 / float(mx), 1)
+                        ctx["max_vitality"] = float(mx)
+                    ctx["deck_card_ids"] = [str(c) for c in (st.get("cardId") or []) if c]
+                except Exception:  # noqa: BLE001
+                    pass
+                d = events.decide_with_strategy(info, context=ctx, strategy=load_strategy_config())
+                if d.get("action") == "pause":
+                    print(f"[stop] 外出事件触发暂停策略：{d.get('reason')}")
+                    return False, rem
+                pick = int(d.get("pick") or 1)
+                idx = max(0, min(len(opts) - 1, pick - 1))
+                x, y = opts[idx]["center"]
+                print(f"[outing] 事件 {info.get('title')!r} → 选第 {idx + 1} 项 [{d.get('source')}] @({x},{y})")
+                adb.tap(x, y, settle=0.40)
             else:
-                print("[outing] 无选项剧情 → 点继续箭头")
-                adb.tap(655, 1215, settle=1.6)
+                adb_mod.fast_tap(adb, *SAFE_FF)
+                last_ff = time.monotonic()
             continue
+        # 仅点击中间右侧确认弹窗绿色按钮，绝不误点左下角 SKIP/AUTO/设置按钮
         btn = screen.find_green_button(path)
-        if btn is not None:
-            print(f"[outing] 点绿色按钮 {btn}")
-            adb.tap(*btn, settle=2.0)
+        if btn is not None and 340 <= btn[0] <= 640 and 760 <= btn[1] <= 1040:
+            anim_streak = 0
+            print(f"[outing] 点确认弹窗绿色按钮 {btn}")
+            adb.tap(*btn, settle=0.35)
             continue
-        print(f"[outing] …第 {i + 1} 次等待：剩餘={rem}")
+        anim_streak += 1
+        if anim_streak >= 2 and time.monotonic() - last_ff >= 0.55:
+            adb_mod.fast_tap(adb, *SAFE_FF)
+            last_ff = time.monotonic()
     return False, None
 
 
@@ -114,13 +147,17 @@ def run(adb: Adb, go: bool = True, scenario=None) -> int:
     if not info.get("ok"):
         p_simple = shot(adb, "outing_1_simple_confirm.png")
         g = screen.find_green_button(p_simple)
-        if g is not None and 700 <= g[1] <= 1000:
-            print(f"[outing] 「外出確認」弹窗（未解锁选人面板的形态）→ 点 OK {g}")
+        if g is not None and 340 <= g[0] <= 640 and 740 <= g[1] <= 980:
+            # 实测看到的是「普通外出确认弹窗」（没有友人选人面板）→ 立即把可能误判的友人状态纠偏为未解锁！
+            fixed_stage = friend.mark_not_unlocked()
+            friend.apply_to_state()
+            print(f"[outing] 「外出確認」弹窗（未解锁友人选人面板，已同步纠偏友人阶段→{fixed_stage}）→ 点 OK {g}")
             if not go:
                 print("    （--go 才真的点）")
-                adb.tap(203, 839, settle=1.5)
+                adb.tap(203, 839, settle=0.45)
                 return 0
-            adb.tap(*g, settle=SETTLE)
+            time.sleep(0.20)
+            adb.tap(*g, settle=0.45)
             ok, rem = settle(adb, before, scenario=sc)
             if not ok:
                 print("[outing] 60 秒内没等到回合推进/回主界面，停手")
@@ -156,27 +193,30 @@ def run(adb: Adb, go: bool = True, scenario=None) -> int:
             adb.tap(*info["cancel"], settle=1.5)
         return 1
 
-    adb.tap(*info["select"], settle=SETTLE)
-    confirm_shot = shot(adb, "outing_2_select.png")
-    conf = outing.read_confirm(confirm_shot)
-    for _ in range(3):
-        if conf.get("ok"):
-            break
-        time.sleep(1.0)
-        confirm_shot = shot(adb, "outing_2_select.png")
+    adb.tap(*info["select"], settle=0.22)
+    confirm_shot = IMG / "outing_2_select.png"
+    conf: dict = {}
+    deadline_c = time.monotonic() + 2.5
+    while True:
+        adb.screenshot(confirm_shot)
         conf = outing.read_confirm(confirm_shot)
+        if conf.get("ok") or time.monotonic() >= deadline_c:
+            break
+        if not outing.read_chooser(confirm_shot, f_names).get("ok"):
+            break
+        time.sleep(0.08)
     if not conf.get("ok"):
         still_chooser = outing.read_chooser(confirm_shot, f_names).get("ok")
         if still_chooser:
             print(f"[outing] 点了选人但没反应（既没弹窗也没进事件，{conf.get('reason')}）→ 停手")
             if info.get("cancel"):
-                adb.tap(*info["cancel"], settle=1.5)
+                adb.tap(*info["cancel"], settle=0.25)
             return 1
         print("[outing] 没有「外出確認」弹窗（不再顯示已勾选）→ 直接进事件流程")
     else:
         print(f"[outing] 外出確認：確定={conf['confirm']} 绿={conf.get('green_ratio')}"
               f"{'（视觉兜底）' if conf.get('basis') else ''}")
-        adb.tap(*conf["confirm"], settle=2.5)
+        adb.tap(*conf["confirm"], settle=0.30)
 
     ok, rem = settle(adb, before, scenario=sc)
     if not ok:

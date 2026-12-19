@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import cv2
@@ -45,9 +46,9 @@ ROW_WINDOW = (720, 910)
 
 
 def _imread(path: str | Path) -> np.ndarray | None:
-    """cv2.imread 不认中文路径。"""
-    buf = np.fromfile(str(path), dtype=np.uint8)
-    return cv2.imdecode(buf, cv2.IMREAD_COLOR) if buf.size else None
+    """优先命中内存 FrameStore，未命中再走 np.fromfile。"""
+    from app.core import frame_store
+    return frame_store.read_bgr(path)
 
 
 def template_patch(art: np.ndarray) -> np.ndarray | None:
@@ -124,7 +125,8 @@ def deck_rects(shot: str | Path) -> list[tuple[int, int, int, int]]:
     """在「編組資訊」截图里找出 支援卡片 那一行的 6 个卡位。"""
     from PIL import Image
 
-    im = np.asarray(Image.open(shot).convert("RGB")).astype(int)
+    from app.core import frame_store
+    im = frame_store.read_rgb(shot).astype(int)
     sat = im.max(axis=2) - im.min(axis=2)
 
     # 纵向：搜索窗口里最长的彩色行带
@@ -170,20 +172,87 @@ def deck_rects(shot: str | Path) -> list[tuple[int, int, int, int]]:
     return [r for r in rects if r[2] - r[0] > 60]
 
 
+_RE_LV = re.compile(r"(?:L[vy1i|]|凵)\.?\s*(\d{1,2})", re.IGNORECASE)
+
+
+def level_to_limit_break(
+    level: int | None,
+    rarity: int | None = None,
+    card_id: int | None = None,
+    *,
+    default: int = 4,
+) -> int:
+    """按支援卡稀有度 + 识别到的等级换算真实突破数（0~4）。
+
+    - SSR (rarity=3): ≤30→0破, 31~35→1破, 36~40→2破, 41~45→3破, 46~50→4破
+    - SR  (rarity=2): ≤25→0破, 26~30→1破, 31~35→2破, 36~40→3破, 41~45→4破
+    - R   (rarity=1): ≤20→0破, 21~25→1破, 26~30→2破, 31~35→3破, 36~40→4破
+    """
+    if level is None or level <= 0:
+        return int(default)
+    r = rarity
+    if r not in (1, 2, 3) and card_id:
+        r = int(card_id) // 10000
+    base_max = {1: 20, 2: 25, 3: 30}.get(r, 30)
+    if level <= base_max:
+        return 0
+    return min(4, (int(level) - base_max - 1) // 5 + 1)
+
+
+def read_card_level(shot: str | Path, rect: tuple[int, int, int, int]) -> int | None:
+    """从「編組資訊」单张支援卡底部裁剪区 OCR 读取 `LvXX`（同时兼容普通卡与第 6 格带「好友」角标偏上的位置）。"""
+    from app.core import ocr
+
+    x0, y0, x1, y1 = rect
+    # 先扫紧贴底部的 42px 窄条（避开卡面插画干扰），未命中再扫偏上 62px 兼容第 6 格「好友」角标
+    boxes = (
+        (max(0, x0 - 6), max(y0, y1 - 30), x1 + 8, y1 + 12),
+        (max(0, x0 - 4), max(y0, y1 - 48), x1 + 6, y1 + 14),
+    )
+    for box in boxes:
+        for sc in (2, 3):
+            try:
+                lines = ocr.ocr_region(shot, box, scale=sc)
+            except Exception:  # noqa: BLE001
+                lines = []
+            joined = " ".join(ln.text for ln in lines)
+            m = _RE_LV.search(joined)
+            if m:
+                lv = int(m.group(1))
+                if 1 <= lv <= 50:
+                    return lv
+            nums = [int(t) for t in re.findall(r"\b(\d{1,2})\b", joined) if 1 <= int(t) <= 50]
+            if len(nums) == 1:
+                return nums[0]
+    return None
+
+
 def match_deck(
     shot: str | Path,
     min_score: float = 0.48,
     min_margin: float = 0.10,
+    *,
+    read_levels: bool = True,
 ) -> list[dict]:
-    """认 6 张支援卡。返回每项的 {rect, card_id, score, margin, candidates}。"""
+    """认 6 张支援卡 + 各自等级与突破数。返回每项的 {rect, card_id, score, margin, level, rarity, limit_break, candidates}。"""
     templates = load_index()
+    db = card_db()
     im = _imread(shot)
     out: list[dict] = []
     for rect in deck_rects(shot):
         x0, y0, x1, y1 = rect
         crop = im[y0:y1, x0:x1] if im is not None else None
         q = query_patch(crop)
-        item = {"rect": rect, "card_id": None, "score": 0.0, "margin": 0.0, "candidates": []}
+        item: dict = {
+            "rect": rect,
+            "card_id": None,
+            "score": 0.0,
+            "margin": 0.0,
+            "level": None,
+            "rarity": None,
+            "limit_break": 4,
+            "candidates": [],
+        }
         if q is not None:
             scores = [(cid, float(cv2.matchTemplate(tpl, q, cv2.TM_CCOEFF_NORMED).max()))
                       for cid, tpl in templates.items()]
@@ -196,11 +265,18 @@ def match_deck(
                 candidates=[(cid, round(s, 4)) for cid, s in scores[:3]],
             )
             if best >= min_score and best - second >= min_margin:
-                item["card_id"] = int(best_id)
+                cid_int = int(best_id)
+                rarity = (db.get(cid_int) or {}).get("rarity")
+                lv = read_card_level(shot, rect) if read_levels else None
+                lb = level_to_limit_break(lv, rarity=rarity, card_id=cid_int, default=4)
+                item["card_id"] = cid_int
+                item["rarity"] = rarity
+                item["level"] = lv
+                item["limit_break"] = lb
         out.append(item)
     return out
 
 
 def read_deck(shot: str | Path) -> list[int | None]:
     """只要 6 个 cardId（认不出来给 None）。"""
-    return [item["card_id"] for item in match_deck(shot)]
+    return [item["card_id"] for item in match_deck(shot, read_levels=False)]

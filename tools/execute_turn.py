@@ -24,7 +24,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core import friend, glyphs, inherit, ocr, screen, stats, tool_runner, vision
+from app.core import adb as adb_mod
 from app.core.adb import Adb, AdbConfig
+from app.core.strategy_config import load_strategy_config
 from app.core.umaai import UmaAi
 from app.scenarios import DEFAULT_SCENARIO, get_scenario
 from app.scenarios.uaf import consult, consult_choice
@@ -131,17 +133,33 @@ def absorb_vital(state: dict, shot: Path) -> dict:
     return v
 
 
-def main(argv: list[str] | None = None) -> int:
-    """薄包装：把这一回合能记的全记进 `runtime/last_exec.json`，供 auto_loop 写整局日志。
-
-    2026-12-14 用户要求「每回合详细日志、要所有参数」，所以这里把
-    **喂给 UmaAi 的完整状态快照 + 面板全文 + 决策依据 + 执行结果 + 真值** 都落盘。
-    """
+def run_execute_turn(
+    adb: Adb,
+    *,
+    ai: UmaAi | None = None,
+    turn: int | None = None,
+    confirm: bool = False,
+    scenario_name: str = DEFAULT_SCENARIO,
+    scenario=None,
+    reuse_shot: Path | None = None,
+    tile_frames: dict[int, Path] | None = None,
+) -> int:
+    """进程内直调入口：共享常驻 Adb + 常驻 UmaAi + 复用站位阶段的内存帧，消除子进程与重拍开销。"""
     rec: dict = {"warnings": []}
     t0 = time.time()
     rc = 1
     try:
-        rc = _main(argv, rec)
+        rc = _execute_impl(
+            adb=adb,
+            ai=ai,
+            turn=turn,
+            confirm=confirm,
+            scenario_name=scenario_name,
+            scenario=scenario,
+            reuse_shot=reuse_shot,
+            tile_frames=tile_frames,
+            rec=rec,
+        )
         return rc
     finally:
         rec["rc"] = rc
@@ -152,13 +170,36 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[warn] 写 last_exec.json 失败：{exc}")
 
 
-def _main(argv: list[str], rec: dict) -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--turn", type=int, help="覆盖回合数（0 基）")
     ap.add_argument("--confirm", action="store_true", help="选中后真的点「確定」（会消耗回合）")
     ap.add_argument("--scenario", type=str, default=DEFAULT_SCENARIO, help="剧本名（默认 uaf）")
     args = ap.parse_args(argv)
-    scenario = get_scenario(args.scenario)
+    return run_execute_turn(
+        Adb(AdbConfig()),
+        turn=args.turn,
+        confirm=bool(args.confirm),
+        scenario_name=args.scenario,
+    )
+
+
+def _execute_impl(
+    *,
+    adb: Adb,
+    ai: UmaAi | None,
+    turn: int | None,
+    confirm: bool,
+    scenario_name: str,
+    scenario,
+    reuse_shot: Path | None,
+    tile_frames: dict[int, Path] | None,
+    rec: dict,
+) -> int:
+    from app.core import frame_store
+
+    scenario = scenario or get_scenario(scenario_name)
+    scfg = load_strategy_config()
 
     def _is_training(p: Path) -> dict:
         return screen.training_screen_evidence(
@@ -168,17 +209,22 @@ def _main(argv: list[str], rec: dict) -> int:
         )
 
     state = json.loads(STATE.read_text(encoding="utf-8"))
-    if args.turn is not None:
-        state["turn"] = args.turn
-    adb = Adb(AdbConfig())
+    if turn is not None:
+        state["turn"] = turn
 
     shot = IMG / "exec_before.png"
-    adb.screenshot(shot)
+    reused_frame = False
+    if reuse_shot is not None and frame_store.exists(reuse_shot):
+        frame_store.copy_frame(reuse_shot, shot)
+        reused_frame = True
+    else:
+        adb.screenshot(shot)
     saved = glyphs.capture_remaining(shot, state.get("turn"))
-    # 剧本专属实时读数（例如 UAF 3 色激化与商量账本同步）
-    pre_read = scenario.read_before_decision(shot, state)
-    if "activated" in pre_read:
-        print(f"[buff] 激化 activated={pre_read['activated']} num={pre_read['nums']}")
+    # 剧本专属实时读数（若刚复用 read_placement 同一帧，buff/商量已写入 state，避免重复算一遍）
+    if not reused_frame:
+        pre_read = scenario.read_before_decision(shot, state)
+        if "activated" in pre_read:
+            print(f"[buff] 激化 activated={pre_read['activated']} num={pre_read['nums']}")
     # 五项属性**每回合都要重新读**（之前只在开局手填过一次，UmaAi 一直拿 746 在用，实际已经 1232）。
     # 2026-12-13 改用**逐格读**（抄 MaaUma `training_current_stats.py` + manifest 里的 rois：
     # speed(74,854,134,884) / stamina(188,…) / power(300,…) / guts(413,…) / wisdom(526,…)）——
@@ -213,13 +259,14 @@ def _main(argv: list[str], rec: dict) -> int:
             state["fiveStatus"] = prev_five
     else:
         print(f"[warn] 五维有格子没读出来：{five['fields']}")
-    # 友人卡阶段：一旦「外出」按钮上出现红小人（可外出），就说明已经解锁外出
-    # → 我们账本记 4（After unlocking outgoing），写状态时换算成 UmaAi 的
-    # `lianghua_outgoingStage = 2`（**只能是 0/1/2**，填 3 以上 UmaAi 会断言崩溃）。
-    if screen.outing_available(shot):
+    # 友人卡阶段：仅在已带友人卡且至少跟她合练过一次的前提下，红小人才升级为「已解锁外出」
+    f_cid = scenario.friend.card_id or friend.FRIEND_CARD_ID
+    has_friend_card = friend.get_person_index(state, friend_card_id=f_cid) is not None
+    if has_friend_card and screen.outing_available(shot):
         cur = friend.load()
-        if cur.get("stage") in (None, friend.STAGE_NO_CARD, friend.STAGE_BEFORE_FIRST_CLICK,
-                                friend.STAGE_BEFORE_UNLOCK):
+        if cur.get("trained_with_friend") and cur.get("stage") in (
+            None, friend.STAGE_NO_CARD, friend.STAGE_BEFORE_FIRST_CLICK, friend.STAGE_BEFORE_UNLOCK,
+        ):
             friend.save({**cur, "stage": friend.STAGE_AFTER_UNLOCK})
             print(f"[friend] 外出已解锁 → 友人卡阶段 = {friend.STAGE_AFTER_UNLOCK}"
                   f"（UmaAi lianghua_outgoingStage = 2）")
@@ -242,39 +289,44 @@ def _main(argv: list[str], rec: dict) -> int:
     rec["motivation_name"] = stats.MOTIV_NAMES.get(int(state.get("motivation") or 0))
     rec["buffs"] = {"active": state.get("uaf_buffActivated"), "num": state.get("uaf_buffNum")}
     rec["consult_stock"] = state.get("uaf_xiangtanRemain")
-    rec["remaining_before"] = stats.remaining_turns(shot)
-    print(f"[glyph] 存了「剩餘」样本：{saved.name}")
+    rem_now = stats.remaining_turns(shot)
+    rec["remaining_before"] = rem_now
+    if frame_store.get_save_screenshots():
+        print(f"[glyph] 存了「剩餘」样本：{saved.name}")
     ev = _is_training(shot)
     ok_training = ev["is_training"] or screen.find_confirm(shot) is not None
-    for _ in range(3):
-        if ok_training:
-            break
-        time.sleep(1.5)
-        adb.screenshot(shot)
-        ev = _is_training(shot)
-        ok_training = ev["is_training"] or screen.find_confirm(shot) is not None
+    if not ok_training:
+        _, ok_training = adb_mod.wait_until(adb, 
+            shot,
+            lambda p: _is_training(p)["is_training"] or screen.find_confirm(p) is not None,
+            timeout=2.5,
+            interval=0.08,
+        )
     if not ok_training:
         print(f"不在训练界面，什么都不做：{ev}")
         return 1
 
-    # 用当前状态问 UmaAi
-    ai = UmaAi()
+    # 用当前状态问 UmaAi（常驻实例不重复启停；独立 CLI 运行时才临时启停）
+    own_ai = ai is None
+    ai_inst = ai if ai is not None else UmaAi()
     panels: list = []
     try:
         absorb_vital(state, shot)
         rec["vital"] = state.get("vital")
         rec["maxVital"] = state.get("maxVital")
-        friend.apply_to_dict(state)
-        panel = ai.analyze(state)
+        friend.apply_to_dict(state, friend_card_id=f_cid)
+        panel = ai_inst.analyze(state)
         panels.append(panel)
-        extra_n = max(1, SAMPLES, scenario.extra_ai_samples(state))
+        cfg_samples = max(1, int(scfg.get("samples", SAMPLES)))
+        extra_n = max(1, cfg_samples, scenario.extra_ai_samples(state))
         if panel.ok and panel.mc is not None and extra_n > 1:
             for _ in range(extra_n - 1):
-                more = ai.analyze(state)
+                more = ai_inst.analyze(state)
                 if more.ok and more.rows:
                     panels.append(more)
     finally:
-        ai.stop()
+        if own_ai:
+            ai_inst.stop()
 
     if not panel.ok or panel.mc is None:
         print(f"UmaAi 没给建议（ok={panel.ok}），不点")
@@ -294,8 +346,12 @@ def _main(argv: list[str], rec: dict) -> int:
     }
     rec["panel_lines"] = [ANSI_RE.sub("", ln) for ln in panel.lines]
     rec["panel_score"] = panel.score
-    rec["race_in"] = stats.remaining_turns(shot)
-    pre_plan = scenario.decide_pre_action(panels, action, state)
+    rec["race_in"] = rem_now
+    consult_margin = int(scfg.get("consult_margin", consult_choice.MARGIN))
+    try:
+        pre_plan = scenario.decide_pre_action(panels, action, state, margin=consult_margin)
+    except TypeError:
+        pre_plan = scenario.decide_pre_action(panels, action, state)
     rec["consult_decision"] = {
         "consult": pre_plan.get("label"), "reason": pre_plan.get("reason"),
         "scores": pre_plan.get("scores"), "samples": len(panels),
@@ -328,8 +384,8 @@ def _main(argv: list[str], rec: dict) -> int:
     fan_goal = fan_goal_mod.read_goal(shot)
     rec["fan_goal"] = fan_goal
     fan_decision = fan_plan_mod.make_plan(
-        state.get("turn"), stats.remaining_turns(shot), train_score,
-        state.get("aptitude"), fan_goal)
+        state.get("turn"), rem_now, train_score,
+        state.get("aptitude"), fan_goal, config=scfg)
     rec["fan_plan"] = fan_decision
     if fan_decision.get("active"):
         print(f"[fan_plan] 粉丝还差 {fan_goal.get('remaining')} 人 · 剩餘 "
@@ -350,12 +406,11 @@ def _main(argv: list[str], rec: dict) -> int:
             why.append(f"fan_plan/{fan_decision.get('mode')}")
         print(f"→ 跑比赛（{'；'.join(why)}）；按规则挑一场"
               f"（跳过 OP、场地/距离资质 ≥C、隐藏事件优先）")
-        adb.tap(*BACK_BTN, settle=1.6)   # 先回主界面
-        rc, _ = tool_runner.run_tool(
-            [sys.executable, "tools/do_race.py", "--pick", "--go", "--scenario", scenario.name],
-            cwd=ROOT,
-            timeout=900,
-        )
+        adb.tap(*BACK_BTN, settle=0.12)   # 先回主界面
+        adb_mod.wait_until(adb, IMG / "exec_back_home.png", screen.at_home, timeout=2.5, interval=0.07)
+        from tools import do_race as _do_race
+
+        rc = _do_race.run_race(adb, pick=True, go=True, scenario_name=scenario.name)
         if rc == 0:
             rec["executed"] = "race"
             rec["race_reason"] = why
@@ -380,30 +435,29 @@ def _main(argv: list[str], rec: dict) -> int:
         action = best_name
         pairs = []
         print(f"  改练「{action}」（无 行最高分 {best_val}）")
-        # 重新进训练界面
         p_tmp = IMG / "exec_race_fallback.png"
         adb.screenshot(p_tmp)
         for _ in range(3):
             if screen.at_home(p_tmp):
                 break
-            adb.tap(*BACK_BTN, settle=1.6)
-            adb.screenshot(p_tmp)
-        adb.tap(360, 1002, settle=2.5)
-        ok_back = False
-        for _ in range(4):
-            adb.screenshot(p_tmp)
-            if (_is_training(p_tmp)["is_training"]
-                    or screen.find_confirm(p_tmp) is not None):
-                ok_back = True
+            adb.tap(*BACK_BTN, settle=0.15)
+            _, ok_h = adb_mod.wait_until(adb, p_tmp, screen.at_home, timeout=2.0, interval=0.07)
+            if ok_h:
                 break
-            time.sleep(1.5)
+        adb.tap(360, 1002, settle=0.15)
+        _, ok_back = adb_mod.wait_until(adb, 
+            p_tmp,
+            lambda p: _is_training(p)["is_training"] or screen.find_confirm(p) is not None,
+            timeout=4.0,
+            interval=0.07,
+        )
         if not ok_back:
             print("[stop] 改训练时没回到训练界面，停手")
             return 3
         shot = p_tmp
     if action == "外出":
         used = int(state.get(scenario.friend.used_state_key) or 0)
-        if used >= scenario.friend.max_outings:
+        if scfg.get("friend_cap_train", True) and used >= scenario.friend.max_outings:
             print(f"[outing] 友人事件进度 {used}/{scenario.friend.max_outings} 已全部看完 → 改走最高训练格")
             best_name, best_val = None, None
             for row in panel.rows:
@@ -419,34 +473,13 @@ def _main(argv: list[str], rec: dict) -> int:
             pairs = []
             pre_plan = {"needed": False, "pairs": []}
             print(f"  改练「{action}」（无 行最高分 {best_val}）")
-            adb.tap(*BACK_BTN, settle=1.6)
-            p_tmp = IMG / "exec_outing_fallback.png"
-            adb.screenshot(p_tmp)
-            for _ in range(3):
-                if screen.at_home(p_tmp):
-                    break
-                adb.tap(*BACK_BTN, settle=1.6)
-                adb.screenshot(p_tmp)
-            adb.tap(360, 1002, settle=2.5)
-            ok_back = False
-            for _ in range(4):
-                adb.screenshot(p_tmp)
-                if (_is_training(p_tmp)["is_training"]
-                        or screen.find_confirm(p_tmp) is not None):
-                    ok_back = True
-                    break
-                time.sleep(1.5)
-            if not ok_back:
-                print("[stop] 改训练时没回到训练界面，停手")
-                return 3
-            shot = p_tmp
         else:
             print("推荐「外出」→ 走友人外出流程（外出 → 选友人 → 確定 → 事件）")
-            adb.tap(*BACK_BTN, settle=1.6)
-            rc, _ = tool_runner.run_tool(
-                [sys.executable, "tools/do_outing.py", "--go", "--scenario", scenario.name],
-                cwd=ROOT,
-            )
+            adb.tap(*BACK_BTN, settle=0.12)
+            adb_mod.wait_until(adb, IMG / "exec_back_home.png", screen.at_home, timeout=2.5, interval=0.07)
+            from tools import do_outing as _do_outing
+
+            rc = _do_outing.run(adb, go=True, scenario=scenario)
             if rc != 0:
                 print(f"[stop] 外出流程没走通（rc={rc}），停手")
                 rec["executed"] = "outing_failed"
@@ -456,26 +489,23 @@ def _main(argv: list[str], rec: dict) -> int:
     if action == "休息":
         name = "休息"
         btn = REST_BTN
-        before = stats.remaining_turns(shot)
+        before = rem_now
         print(f"推荐「{name}」→ 退回主界面点{name}（当前剩餘 {before}）")
-        adb.tap(*BACK_BTN, settle=1.6)
-        adb.tap(*btn, settle=2.0)
-        ok_btn = None
-        for _ in range(6):
-            p2 = IMG / "confirm_dialog.png"
-            adb.screenshot(p2)
-            ok_btn = screen.find_green_button(p2)
-            if ok_btn is not None:
-                break
-            time.sleep(1.0)
+        adb.tap(*BACK_BTN, settle=0.12)
+        adb_mod.wait_until(adb, IMG / "exec_back_home.png", screen.at_home, timeout=2.5, interval=0.07)
+        adb.tap(*btn, settle=0.15)
+        p2 = IMG / "confirm_dialog.png"
+        _, ok_btn = adb_mod.wait_until(adb, p2, screen.find_green_button, timeout=3.5, interval=0.07)
         if ok_btn is None:
             print(f"[fail] 点{name}后没等到确认弹窗（找不到绿色 OK），停手")
             return 3
         print(f"确认弹窗 OK 在 {ok_btn}")
-        adb.tap(*ok_btn, settle=3.0)
+        adb.tap(*ok_btn, settle=0.20)
         after = None
         p3 = IMG / "confirm_after.png"
-        for _ in range(6):
+        deadline = time.monotonic() + 8.0
+        last_tap = 0.0
+        while True:
             adb.screenshot(p3)
             after = stats.remaining_turns(p3)
             if before is not None and after is not None and (after < before or (before == 1 and after > before)):
@@ -483,7 +513,13 @@ def _main(argv: list[str], rec: dict) -> int:
             if (screen.race_day(p3) or inherit.is_scene(p3)
                     or screen.career_end_confirm(p3) or scenario.settle_stop_reason(p3) is not None):
                 break
-            time.sleep(1.5)
+            now = time.monotonic()
+            if now >= deadline:
+                break
+            if not screen.at_home(p3) and now - last_tap >= 0.30:
+                adb_mod.fast_tap(adb, 360, 760)
+                last_tap = now
+            time.sleep(0.08)
         print(f"{name}后剩餘 {before} → {after}")
         rec["remaining_after"] = after
         if before is not None and after is not None and (after < before or (before == 1 and after > before)):
@@ -503,39 +539,54 @@ def _main(argv: list[str], rec: dict) -> int:
         return 3
 
     # 训练前剧本特有动作（例如 UAF 相谈改色）
+    did_pre_action = False
     if pre_plan.get("needed"):
+        did_pre_action = True
         print(f"剧本前置动作：{pre_plan.get('label')} → {pre_plan.get('pairs')}")
-        adb.tap(*BACK_BTN, settle=1.6)
-        ok_pre, _ = scenario.execute_pre_action(pre_plan, state, sys.executable)
+        adb.tap(*BACK_BTN, settle=0.12)
+        adb_mod.wait_until(adb, IMG / "exec_back_home.png", screen.at_home, timeout=2.5, interval=0.07)
+        try:
+            ok_pre, _ = scenario.execute_pre_action(pre_plan, state, sys.executable, adb=adb)
+        except TypeError:
+            ok_pre, _ = scenario.execute_pre_action(pre_plan, state, sys.executable)
         if not ok_pre:
             return 3
         shot2 = IMG / "after_consult.png"
         adb.screenshot(shot2)
-        home = False
+        home = screen.at_home(shot2)
         for _ in range(3):
-            if screen.at_home(shot2):
-                home = True
+            if home:
                 break
             print("  前置动作后不在主界面 → 点「返回」")
-            adb.tap(*BACK_BTN, settle=1.8)
-            adb.screenshot(shot2)
+            adb.tap(*BACK_BTN, settle=0.15)
+            _, home = adb_mod.wait_until(adb, shot2, screen.at_home, timeout=2.0, interval=0.07)
         if not home:
             print("[stop] 前置动作后退不回主界面，不敢点「訓練」，停手")
             return 3
-        adb.tap(360, 1002, settle=2.5)
-        ok = False
-        for _ in range(3):
-            adb.screenshot(shot2)
-            if _is_training(shot2)["is_training"] or screen.find_confirm(shot2):
-                ok = True
-                break
-            time.sleep(1.5)
+        adb.tap(360, 1002, settle=0.25)
+        _, ok = adb_mod.wait_until(
+            adb,
+            shot2,
+            lambda p: _is_training(p)["is_training"] and screen.find_confirm(p) is not None,
+            timeout=2.5,
+            interval=0.08,
+        )
+        if not ok and screen.at_home(shot2):
+            # 商量特效尾帧偶尔吞掉第一次点「訓練」，仍在主界面时补点一次
+            adb.tap(360, 1002, settle=0.25)
+            _, ok = adb_mod.wait_until(
+                adb,
+                shot2,
+                lambda p: _is_training(p)["is_training"] and screen.find_confirm(p) is not None,
+                timeout=3.5,
+                interval=0.08,
+            )
         if not ok:
             print("[stop] 前置动作后没回到训练界面，停手")
             return 3
         shot = IMG / "exec_after_consult.png"
-        adb.screenshot(shot)
-        print("  前置动作后重新截图，按新画面找「確定」缎带")
+        frame_store.copy_frame(shot2, shot)
+        print("  前置动作后已回到训练页，按新画面找「確定」缎带")
 
     idx = ACTION_TO_TILE[action]
     x = screen.TILE_CENTERS[idx]
@@ -545,28 +596,32 @@ def _main(argv: list[str], rec: dict) -> int:
         return 2
     if abs(ribbon[0] - x) > 30:
         print(f"当前选中的是别的格（缎带在 x={ribbon[0]}），先点第 {idx + 1} 格选中")
-        adb.tap(x, 1075, settle=1.8)
+        adb.tap(x, 1075, settle=0.08)
         after_shot = IMG / "exec_after.png"
-        adb.screenshot(after_shot)
-        ribbon = screen.find_confirm(after_shot)
-        if ribbon is None or abs(ribbon[0] - x) > 30:
-            print(f"[fail] 点完第 {idx + 1} 格仍找不到它的「確定」缎带：{ribbon}")
+        _, ribbon = adb_mod.wait_until(adb, 
+            after_shot,
+            lambda p: (r := screen.find_confirm(p)) if ((r := screen.find_confirm(p)) is not None and abs(r[0] - x) <= 30) else None,
+            timeout=2.5,
+            interval=0.06,
+        )
+        if ribbon is None:
+            print(f"[fail] 点完第 {idx + 1} 格仍找不到它的「確定」缎带")
             return 2
     else:
         print(f"第 {idx + 1} 格已经是选中状态（缎带就在它下面）")
         after_shot = shot
     print(f"「確定」缎带在 {ribbon}（认出来的，不是写死的）")
 
-    # **训练加成真值**：这一刻选中的就是我们马上要练的那格，属性条上方的两行加成就是真值
-    # （第 0 行彩色小圈 + 第 1 行大号橙字，MaaUma 的 gain_rows_total 也是这么相加的）。
-    # UmaAi 面板那张表是它自己从「训练等级+卡组」推的，实测系统性偏低（速 40 vs 47、
-    # Pt 42 vs 62、耐/根 0 vs 4），所以真值单独读出来存好，供校验/以后直接参与决策。
+    # **训练加成真值**（零额外截屏：未相谈时直接复用站位阶段的该格内存帧；否则直接用 after_shot）
     try:
         from app.core import gain_truth
 
-        gain_shot = IMG / "exec_gain.png"
-        adb.screenshot(gain_shot)
-        gains = gain_truth.read(gain_shot)   # 上游 Reader + 本项目字形库兜底（金色胶囊那格）
+        cached_tile = (tile_frames or {}).get(idx)
+        if not did_pre_action and cached_tile is not None and frame_store.exists(cached_tile):
+            gain_src = cached_tile
+        else:
+            gain_src = after_shot
+        gains = gain_truth.read(gain_src)   # 上游 Reader + 本项目字形库兜底（金色胶囊那格）
         truth = {f: gains[f]["total"] for f in gains}
         rows = {f: gains[f]["rows"] for f in gains}
         print(f"[gain] 游戏真值（两行相加）：{gain_truth.label(gains)}")
@@ -580,41 +635,41 @@ def _main(argv: list[str], rec: dict) -> int:
     except Exception as exc:  # noqa: BLE001 —— 读不到不该挡住主流程
         print(f"[warn] 训练加成读取失败：{exc}")
 
-    if args.confirm:
-        # 验证方式：**看剩余回合真的少了一格**，而不是「离开训练界面」。
-        # 实测坑：点了「確定」之后训练动画播的几秒里，训练页的横幅/格子还在 → 老判据
-        # `is_training` 仍然 True，于是被判成「这一下没生效、回合没消耗」，其实回合已经消耗了，
-        # 循环那边就会把回合数记歪。
-        before_rem = stats.remaining_turns(shot)
-        adb.tap(*ribbon, settle=2.0)
+    if confirm:
+        before_rem = rem_now
+        adb.tap(*ribbon, settle=0.15)
         ok = False
-        for _ in range(10):
-            p2 = IMG / "exec_verify.png"
+        p2 = IMG / "exec_verify.png"
+        after_rem = None
+        deadline = time.monotonic() + 14.0
+        while True:
             adb.screenshot(p2)
+            if not _is_training(p2)["is_training"] and screen.find_confirm(p2) is None:
+                print("已离开训练界面：训练已开始，回合已消耗")
+                ok = True
+                break
             after_rem = stats.remaining_turns(p2)
             if before_rem is not None and after_rem is not None and after_rem < before_rem:
                 print(f"剩余回合 {before_rem} → {after_rem}：训练已开始，回合已消耗")
                 ok = True
                 break
-            if not _is_training(p2)["is_training"] and screen.find_confirm(p2) is None:
-                print("已离开训练界面：训练已开始，回合已消耗")
-                ok = True
+            if time.monotonic() >= deadline:
                 break
-            time.sleep(1.5)
+            time.sleep(0.08)
         if not ok:
-            print("[fail] 点了「確定」20 秒内既没看到剩余回合减少、也没离开训练界面，判为没生效")
+            print("[fail] 点了「確定」14 秒内既没看到剩余回合减少、也没离开训练界面，判为没生效")
             rec["executed"] = "training_unverified"
             return 2
         rec["executed"] = "training"
         rec["tile"] = idx + 1
-        rec["remaining_after"] = stats.remaining_turns(IMG / "exec_verify.png")
+        rec["remaining_after"] = after_rem
         try:
             st = json.loads(STATE.read_text(encoding="utf-8"))
             row = (st.get("personDistribution") or [])[idx] or []
-            friend_idx = scenario.friend.person_index
-            if friend_idx in row:
+            friend_idx = friend.get_person_index(st, friend_card_id=f_cid)
+            if friend_idx is not None and friend_idx in row:
                 stage = friend.mark_trained_with_friend()
-                print(f"[friend] 这格有友人卡 → 友人卡阶段 {stage}")
+                print(f"[friend] 这格有友人卡（第 {friend_idx + 1} 格）→ 友人卡阶段 {stage}")
                 friend.apply_to_state()
         except Exception as exc:  # noqa: BLE001
             print(f"[warn] 友人卡阶段更新失败：{exc}")

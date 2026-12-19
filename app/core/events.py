@@ -230,6 +230,9 @@ import numpy as np
 __all__ = [
     "parse_event",
     "decide",
+    "decide_with_strategy",
+    "resolve_fixed_choice",
+    "export_ui_events_catalog",
     "choose_adb",
     "default_library",
     "EventLibrary",
@@ -907,14 +910,9 @@ def default_library() -> EventLibrary:
 # ---------------------------------------------------------------------------
 
 def _imread(path: Path | str) -> np.ndarray | None:
-    """读图（cv2.imread 不认中文路径，走 fromfile + imdecode）。"""
-    try:
-        buf = np.fromfile(str(path), dtype=np.uint8)
-    except OSError:
-        return None
-    if buf.size == 0:
-        return None
-    return cv2.imdecode(buf, cv2.IMREAD_COLOR)
+    """读图（优先命中内存 FrameStore，未命中再走 fromfile + imdecode）。"""
+    from app.core import frame_store
+    return frame_store.read_bgr(path)
 
 
 def _to_base(img: np.ndarray) -> tuple[np.ndarray, float, float]:
@@ -1381,6 +1379,27 @@ def parse_event(image_path: Path | str) -> dict:
         (int(round(x0 * sx)), int(round(y0 * sy)), int(round(x1 * sx)), int(round(y1 * sy)))
         for x0, y0, x1, y1 in rows_base
     ]
+
+    # --- 1.5) 极速非事件早退：无选项框时只 OCR 顶部类型条窄带，避免每帧 500ms 整图 OCR ---
+    if not rows_base:
+        hx0, hy0 = 0, int(round(145 * sy))
+        hx1, hy1 = w_img, min(h_img, int(round(295 * sy)))
+        try:
+            hdr_raw = ocr.ocr_region(path, (hx0, hy0, hx1, hy1), scale=1)
+        except Exception:  # noqa: BLE001
+            hdr_raw = []
+        hdr_lines = [
+            {"text": ln.text, "x": ln.x, "y": ln.y, "w": ln.w, "h": ln.h, "cx": ln.cx, "cy": ln.cy}
+            for ln in hdr_raw
+        ]
+        fast_header, fast_cat = _read_header(hdr_lines)
+        if not fast_header:
+            return {
+                "is_event": False, "title": None, "speaker": None, "options": [], "layout": "none",
+                "category": "unknown", "header": None, "script": "unknown",
+                "option_effect_button": False, "screen_size": (w_img, h_img),
+                "basis": ["fast_no_options_no_header"], "ocr_lines": [],
+            }
 
     # --- 2) OCR：类型条 / 标题 / 选项文字 / 名牌 -----------------------------
     lines = _ocr_lines(path)
@@ -2025,4 +2044,268 @@ def choose_adb(adb, *, dry_run: bool = True, context: dict | None = None,
         "decision": decision,
         "tap": tap,
         "tapped": tapped,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 八、策略联动：用户固定选项（国服/台服双译名互通）+ 全量 UI 事件库导出
+# ---------------------------------------------------------------------------
+
+def _summarize_option_effects(option: dict) -> str:
+    """把 support_library.json 单个选项的 branches 效果压成给人类看的简短中文摘要。"""
+    branches = option.get("branches") or []
+    if not branches:
+        return "无效果记录"
+    b = branches[0]
+    parts: list[str] = []
+    for eff in b.get("effects") or []:
+        kind = eff.get("kind")
+        val = eff.get("value")
+        if kind in _STAT_KINDS and isinstance(val, (int, float)):
+            parts.append(f"{_STAT_CN[_STAT_KINDS[kind]]}{val:+.0f}")
+        elif kind in ("skill_points", "energy", "max_energy", "mood", "bond") and isinstance(val, (int, float)):
+            parts.append(f"{_STAT_CN[kind]}{val:+.0f}")
+        elif kind in ("skill_hint", "grant_skill"):
+            sname = eff.get("name_zh_cn") or eff.get("skill_id") or "技能"
+            parts.append(f"技能「{sname}」")
+        elif kind == "outing_unlock":
+            parts.append("解锁外出")
+        elif kind == "chain_end":
+            parts.append("中断连续事件")
+    if b.get("chain_end") and "中断连续事件" not in parts:
+        parts.append("中断连续事件")
+    if b.get("outing_unlock") and "解锁外出" not in parts:
+        parts.append("解锁外出")
+    if len(branches) > 1:
+        parts.append(f"(含{len(branches)}个随机分支)")
+    return " / ".join(parts[:6]) if parts else "随机或特殊效果"
+
+
+_KIND_LABEL_CN = {
+    "continuous": "连续事件",
+    "outings": "外出事件",
+    "shared_random": "随机事件",
+    "friend_setup": "随机事件",
+    "group_setup": "随机事件",
+}
+
+
+@lru_cache(maxsize=1)
+def export_ui_events_catalog() -> dict[str, list[dict]]:
+    """从 `support_library.json` 导出全部 354 张支援卡的真实事件列表供桌面 UI 搜索与固定。"""
+    try:
+        lib = default_library()
+    except Exception:  # noqa: BLE001
+        return {}
+    by_card: dict[str, list[dict]] = {}
+    for ev in lib.events.values():
+        if not ev.get("is_choice"):
+            continue
+        cid = str(ev.get("support_card_id") or "").strip()
+        if not cid:
+            continue
+        titles = ev.get("titles") or {}
+        name_cn = str(titles.get("zh_cn") or titles.get("zh_tw") or titles.get("ja") or "").strip()
+        name_tw = str(titles.get("zh_tw") or "").strip()
+        if not name_cn:
+            continue
+        opts_txt: list[str] = []
+        for opt in ev.get("options") or []:
+            idx = int(opt.get("index") or (len(opts_txt) + 1))
+            opts_txt.append(f"选 {idx}：{_summarize_option_effects(opt)}")
+        if not opts_txt:
+            continue
+        entry = {
+            "name": name_cn,
+            "nameTw": name_tw,
+            "storyId": str(ev.get("story_id") or ""),
+            "type": _KIND_LABEL_CN.get(str(ev.get("kind") or ""), "随机事件"),
+            "stage": ev.get("stage"),
+            "options": opts_txt,
+        }
+        by_card.setdefault(cid, []).append(entry)
+
+    # 排序：连续事件按段号 → 外出事件 → 随机事件
+    order_map = {"连续事件": 0, "外出事件": 1, "随机事件": 2}
+    for cid, items in by_card.items():
+        items.sort(key=lambda x: (order_map.get(x["type"], 9), int(x.get("stage") or 99), x["name"]))
+    return by_card
+
+
+def resolve_fixed_choice(
+    event: dict,
+    card_event_choices: dict | None,
+    *,
+    library: EventLibrary | None = None,
+    deck_card_ids: list | None = None,
+) -> dict | None:
+    """按用户 UI 固定表匹配当前事件（支持用国服名配置、在台服自动按 story_id/zh_tw 命中）。"""
+    if not isinstance(card_event_choices, dict) or not card_event_choices:
+        return None
+    title = str(event.get("title") or "").strip()
+    options = list(event.get("options") or [])
+    if not title or not options:
+        return None
+    opt_count = len(options)
+    deck_set = {str(c) for c in (deck_card_ids or [])}
+
+    # 先把配置表拆成优先级两组：当前卡组内的卡优先，其余卡次之
+    ordered_cards = sorted(
+        card_event_choices.items(),
+        key=lambda kv: (0 if str(kv[0]) in deck_set else 1, str(kv[0])),
+    )
+
+    # 1) 尝试通过事件库把当前事件解析到 story_id / 全语种标题（打通台服 ↔ 国服译名）
+    matched_story_ids: set[str] = set()
+    matched_title_keys: set[str] = {title_key(title)}
+    matched_card_id: str | None = None
+    try:
+        lib = library or default_library()
+        m = lib.match(event, {"deck_card_ids": list(deck_set)} if deck_set else {})
+        if m.get("status") == "matched" and m.get("event"):
+            lev = m["event"]
+            if lev.get("story_id"):
+                matched_story_ids.add(str(lev["story_id"]))
+            if lev.get("support_card_id"):
+                matched_card_id = str(lev["support_card_id"])
+            for v in _title_variants(lev):
+                k = title_key(v)
+                if k:
+                    matched_title_keys.add(k)
+        else:
+            # 即使卡组不匹配或同名多候选，也收集同标题条目的全部双服译名辅助对照
+            for h in lib._title_hits(title):
+                lev = lib.events.get(h["event_id"])
+                if not lev:
+                    continue
+                if len(lev.get("options") or []) != opt_count:
+                    continue
+                if lev.get("story_id"):
+                    matched_story_ids.add(str(lev["story_id"]))
+                for v in _title_variants(lev):
+                    k = title_key(v)
+                    if k:
+                        matched_title_keys.add(k)
+    except Exception:  # noqa: BLE001
+        pass
+
+    # 若已知命中卡 ID，把它排最前
+    if matched_card_id:
+        ordered_cards.sort(key=lambda kv: (0 if str(kv[0]) == matched_card_id else 1))
+
+    for cid, ev_map in ordered_cards:
+        if not isinstance(ev_map, dict):
+            continue
+        for cfg_key, raw_choice in ev_map.items():
+            try:
+                choice = int(raw_choice)
+            except (TypeError, ValueError):
+                continue
+            if not (1 <= choice <= opt_count):
+                continue
+            ck = title_key(cfg_key)
+            if not ck:
+                continue
+            if str(cfg_key).strip() in matched_story_ids or ck in matched_title_keys:
+                return {
+                    "pick": choice,
+                    "card_id": str(cid),
+                    "matched_key": str(cfg_key),
+                    "via": "story_or_bilingual_title",
+                }
+            if compare_title(title, cfg_key, allow_typo=True, options_verified=True) is not None:
+                return {
+                    "pick": choice,
+                    "card_id": str(cid),
+                    "matched_key": str(cfg_key),
+                    "via": "title_one_edit",
+                }
+            # 兼容 OCR 偶发吃掉标题框最左侧 1~2 个字（例如「射穿的是……」读成「穿的是」、「意外的自主訓練」读成「外的自主訓練」）
+            obs_k = title_key(title)
+            if len(obs_k) >= 3 and 1 <= len(ck) - len(obs_k) <= 2 and ck.endswith(obs_k):
+                return {
+                    "pick": choice,
+                    "card_id": str(cid),
+                    "matched_key": str(cfg_key),
+                    "via": "leading_char_clip",
+                }
+    return None
+
+
+def decide_with_strategy(
+    event: dict,
+    *,
+    context: dict | None = None,
+    strategy: dict | None = None,
+    library: EventLibrary | None = None,
+) -> dict:
+    """结合 `runtime/strategy_config.json` 做出最终事件决策：
+    1) 用户在界面手动固定的选项永远最高优先（双服译名自动互通）；
+    2) 未固定事件按 `event_default_policy` 处理：
+       - `smart`（默认）：调用 MaaUma 事件库收益打分 + 追加自主训练规则 + 兜底选 1；
+       - `first`：直接选第 1 个选项；
+       - `manual_pause`：返回 `action="pause"` 触发安全停手，等待人工操作。
+    """
+    from app.core.strategy_config import load_strategy_config
+
+    cfg = strategy if isinstance(strategy, dict) else load_strategy_config()
+    ctx = dict(context or {})
+    options = list(event.get("options") or [])
+    title = event.get("title") or "未命名事件"
+
+    if not event.get("is_event") or not options:
+        return {
+            "action": "none",
+            "pick": None,
+            "source": "none",
+            "reason": "不是有选项的事件对话框",
+        }
+
+    # 1. 用户手动固定选项优先
+    fixed = resolve_fixed_choice(
+        event,
+        cfg.get("card_event_choices"),
+        library=library,
+        deck_card_ids=ctx.get("deck_card_ids"),
+    )
+    if fixed is not None:
+        return {
+            "action": "tap",
+            "pick": fixed["pick"],
+            "source": "user_fixed",
+            "reason": (
+                f"命中用户固定选项（卡 {fixed['card_id']} · 「{fixed['matched_key']}」"
+                f" → 固定选第 {fixed['pick']} 项，匹配方式 {fixed['via']}）"
+            ),
+            "fixed": fixed,
+        }
+
+    # 2. 未固定事件的默认策略
+    policy = str(cfg.get("event_default_policy") or "smart").strip().lower()
+    if policy == "manual_pause":
+        return {
+            "action": "pause",
+            "pick": None,
+            "source": "manual_pause",
+            "reason": f"遇到未固定事件「{title}」，按策略（遇未配置事件暂停）安全停手",
+        }
+
+    if policy == "first":
+        return {
+            "action": "tap",
+            "pick": 1,
+            "source": "policy_first",
+            "reason": f"未固定事件「{title}」，按策略（一律选第 1 项）选第 1 个选项",
+        }
+
+    # 默认 smart：走 MaaUma 事件库收益打分 + 启发式兜底
+    d = decide(event, library=library, context=ctx)
+    pick = d.get("pick") or 1
+    return {
+        "action": "tap",
+        "pick": int(pick),
+        "source": d.get("source") or "heuristic",
+        "confidence": d.get("confidence"),
+        "reason": d.get("reason") or f"智能决策选第 {pick} 项",
+        "decision": d,
     }

@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core import uaf, vision
 from app.core import consult as consult_ledger
+from app.core import adb as adb_mod
 from app.core.adb import Adb, AdbConfig
 
 ROOT = Path(r"F:\UmaAuto")
@@ -55,9 +56,9 @@ def find_color_discs(shot_path: Path) -> list[dict]:
     """在「變更內容」区找圆形颜色按钮，返回 [{col, color, cx, cy, area}]。"""
     import cv2
     import numpy as np
-    from PIL import Image
+    from app.core import frame_store
 
-    img = np.asarray(Image.open(shot_path).convert("RGB"))
+    img = frame_store.read_rgb(shot_path)
     hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
     y0, y1 = BTN_Y
     sub = hsv[y0:y1]
@@ -87,70 +88,78 @@ def find_color_discs(shot_path: Path) -> list[dict]:
     return out
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--from", dest="src", required=True, choices=COLORS.keys())
-    ap.add_argument("--to", dest="dst", required=True, choices=COLORS.keys())
-    ap.add_argument("--go", action="store_true")
-    args = ap.parse_args(argv)
-    if args.src == args.dst:
+def run_consult(adb: Adb, *, src_name: str, dst_name: str, go: bool = True) -> int:
+    """进程内直调入口：执行一次相谈改色（事件驱动高频轮询）。"""
+    if src_name == dst_name:
         print("来源和目标同色，无意义")
         return 1
 
-    adb = Adb(AdbConfig())
-    # 「商量」角标上的剩余次数（实测能读了：粉圆 + 白字字形库，见 uaf.read_consult_times）。
-    # 执行前读一次，收尾回主界面再读一次：**次数真的掉 1** 才算这次商量生效了。
     before_times = uaf.read_consult_times(shot(adb, "consult_before.png"))
     print(f"商量前角标：{before_times['value'] if before_times['ok'] else '读不出'}"
           f"（rect={before_times['rect']}）")
-    adb.tap(*CONSULT_BTN, settle=2.0)
-    p = shot(adb, "consult_dialog.png")
-    discs = find_color_discs(p)
+    adb.tap(*CONSULT_BTN, settle=0.20)
+    p = IMG / "consult_dialog.png"
+    _, discs = adb_mod.wait_until(adb, p, find_color_discs, timeout=3.0, interval=0.08)
+    discs = discs or []
     print("找到颜色按钮：", [(COLOR_CN[d["color"]], d["col"], d["cx"], d["cy"]) for d in discs])
-    src_col = COLORS[args.src]
+    src_col = COLORS[src_name]
     target = next((d for d in discs if d["col"] == src_col and d["color"] == {
-        "蓝": "blue", "红": "red", "黄": "yellow"}[args.dst]), None)
+        "蓝": "blue", "红": "red", "黄": "yellow"}[dst_name]), None)
     if target is None:
-        print(f"[stop] 没找到「{args.src}列里的{args.dst}按钮」（那一列可能变灰 = 本回合没这颜色）")
-        adb.tap(200, 1175, settle=1.0)  # 關閉
+        print(f"[stop] 没找到「{src_name}列里的{dst_name}按钮」（那一列可能变灰 = 本回合没这颜色）")
+        adb.tap(200, 1175, settle=0.25)  # 關閉
         return 1
-    print(f"将点：{args.src} → {args.dst} 按钮 @ ({target['cx']},{target['cy']})")
-    if not args.go:
-        adb.tap(200, 1175, settle=1.0)
+    print(f"将点：{src_name} → {dst_name} 按钮 @ ({target['cx']},{target['cy']})")
+    if not go:
+        adb.tap(200, 1175, settle=0.25)
         print("（--go 才真的点：来源列→目标按钮→決定）")
         return 0
 
-    adb.tap(target["cx"], target["cy"], settle=1.5)
-    # 商量有两级确认：选完按钮 →「決定」(面板底部右) → 「確認商量內容」弹窗 →「商量」
-    # 两个都是底部绿色大盘。**每一步都先看是不是已经回到主界面**，避免弹窗关了还继续瞎点
-    # （踩过：第三次点进了「技能」页）。
-    for step in range(4):
-        p2 = shot(adb, f"consult_step{step}.png")
-        if at_home(p2):
-            print(f"  第 {step + 1} 次检查：已在主界面，商量流程结束")
-            break
-        btn = uaf.find_green_button(p2)
-        if btn is None:
-            print(f"  第 {step + 1} 次检查：无绿色按钮，认为流程结束")
-            break
-        print(f"  第 {step + 1} 次：点绿色按钮 {btn}")
-        adb.tap(*btn, settle=2.2)
-    else:
-        print("[warn] 连点 4 次仍未回到主界面")
+    adb.tap(target["cx"], target["cy"], settle=0.30)
+    # 商量固定最多只有 2 个绿色确认按钮（1: 決定 y≈1187 → 2: 商量 y≈923，均在右半屏 x>=360）；绝不点第 3 次
+    last_btn: tuple[int, int] | None = None
+    for step in range(2):
+        p2 = IMG / f"consult_step{step}.png"
+        def _next_consult_state(path: Path):
+            if at_home(path):
+                return ("home", None)
+            b = uaf.find_green_button(path)
+            if b is None or not (b[0] >= 360 and 820 <= b[1] <= 1220):
+                return None
+            if last_btn is not None and abs(b[0] - last_btn[0]) <= 25 and abs(b[1] - last_btn[1]) <= 25:
+                return None  # 等上一个刚点过的弹窗按钮消失，绝不重复连点同一确认钮
+            return ("btn", b)
 
-    # 收尾定位：不管刚才停在哪，最后统一回到育成主界面
-    p_back = shot(adb, "consult_back.png")
+        _, res = adb_mod.wait_until(adb, p2, _next_consult_state, timeout=2.8, interval=0.08)
+        if not res or res[0] == "home":
+            print(f"  第 {step + 1} 次检查：已在主界面或无新绿色按钮，商量流程结束")
+            break
+        btn = res[1]
+        last_btn = btn
+        time.sleep(0.18)  # 避开弹窗缩放动画吞点击
+        print(f"  第 {step + 1} 次：点绿色按钮 {btn}")
+        adb.tap(*btn, settle=0.60 if step == 1 else 0.40)
+
+    p_back = IMG / "consult_back.png"
+    _, ok_home = adb_mod.wait_until(adb, p_back, at_home, timeout=4.5, interval=0.10)
     for _ in range(3):
-        if at_home(p_back):
+        if ok_home:
             break
         print("  退回主界面：点左下「返回/關閉」")
-        adb.tap(*BACK_BTN, settle=1.8)
-        p_back = shot(adb, "consult_back.png")
-    print("回主界面：", at_home(p_back))
+        adb.tap(*BACK_BTN, settle=0.35)
+        _, ok_home = adb_mod.wait_until(adb, p_back, at_home, timeout=2.5, interval=0.08)
+    print("回主界面：", ok_home)
 
-    # 记账 + 校验：商量次数必须在主界面角标上真的少 1（以前只「点了」就当成功，账本从没记过账，
-    # 导致 UmaAi 以为还有 2 次，后续的「相谈 X->Y」建议全建在错的前提上）
+    # 等商量演出彻底播完且主界面角标真的减 1（或归 0 消失），避免演出中途抢点训练
     after_times = uaf.read_consult_times(p_back)
+    if before_times["ok"] and after_times["ok"] and after_times["value"] >= before_times["value"]:
+        dl_c = time.monotonic() + 3.0
+        while time.monotonic() < dl_c:
+            time.sleep(0.12)
+            p_back = shot(adb, "consult_back.png")
+            after_times = uaf.read_consult_times(p_back)
+            if not after_times["ok"] or after_times["value"] < before_times["value"]:
+                break
     print(f"商量后角标：{after_times['value'] if after_times['ok'] else '读不出'}")
     if before_times["ok"] and after_times["ok"]:
         if after_times["value"] < before_times["value"]:
@@ -160,16 +169,23 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[fail] 角标次数没变（{before_times['value']} → {after_times['value']}），商量可能没执行")
             return 2
     elif before_times["ok"]:
-        # 次数归 0 时角标就不显示了，读不到也算「用掉一次」
         consult_ledger.use(1)
         print("[warn] 商量后角标消失（多半是次数归 0），账本记 1 次")
     else:
         consult_ledger.use(1)
         print("[warn] 角标读不出来，按「用掉 1 次」记账")
 
-    p3 = shot(adb, "consult_done.png")
-    print("class:", vision.classify(vision.load(p3)))
+    print("class:", vision.classify(vision.load(p_back)))
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--from", dest="src", required=True, choices=COLORS.keys())
+    ap.add_argument("--to", dest="dst", required=True, choices=COLORS.keys())
+    ap.add_argument("--go", action="store_true")
+    args = ap.parse_args(argv)
+    return run_consult(Adb(AdbConfig()), src_name=args.src, dst_name=args.dst, go=bool(args.go))
 
 
 if __name__ == "__main__":

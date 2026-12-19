@@ -1,0 +1,46 @@
+{
+  "name": "crownstride-desktop",
+  "version": "1.0.0",
+  "description": "星冕 · CrownStride — UmaAuto Electron 桌面智驾控制台",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "prepare:vendor": "node scripts/copy_vendor.js",
+    "build:css": "tailwindcss -i tailwind.input.css -o renderer/vendor/tailwind.css --minify",
+    "build:assets": "npm run prepare:vendor && npm run build:css",
+    "start": "electron .",
+    "dist": "npm run build:assets && electron-builder --win dir"
+  },
+  "dependencies": {
+    "chart.js": "^4.4.1",
+    "lucide": "^0.460.0"
+  },
+  "devDependencies": {
+    "electron": "^33.3.1",
+    "electron-builder": "^25.1.8",
+    "tailwindcss": "^3.4.17"
+  },
+  "build": {
+    "appId": "com.umaauto.crownstride",
+    "productName": "CrownStride",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "build/**/*",
+      "renderer/**/*"
+    ],
+    "asarUnpack": [
+      "build/**/*"
+    ],
+    "win": {
+      "target": [
+        "dir"
+      ],
+      "icon": "build/icon.ico"
+    }
+  }
+}

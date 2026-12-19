@@ -84,7 +84,8 @@ def _surface(img: np.ndarray, meta_y: int) -> tuple[str | None, float]:
 
 
 def read(shot: str | Path) -> dict:
-    img = np.asarray(Image.open(shot).convert("RGB"))
+    from app.core import frame_store
+    img = frame_store.read_rgb(shot)
     hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
     cards = []
     for b in _badges(hsv):
@@ -105,19 +106,21 @@ def read(shot: str | Path) -> dict:
 
 
 def pick(cards: list[dict], eligible_distances: set[int], allow_op: bool = False,
-         preferred_distances: set[int] | None = None) -> dict | None:
-    """在卡片里挑一张：非 OP、距离落在「资质合格的距离集合」里，默认优先靠上（等级高的）。
+         preferred_distances: set[int] | None = None,
+         eligible_surfaces: set[str] | None = None) -> dict | None:
+    """在卡片里挑一张：非 OP（除非 allow_op）、场地与距离合格，默认优先靠上（等级高的）。
 
     `preferred_distances`：已经决定要跑比赛时，隐藏事件比赛优先（用户 2026-12-15）。
-    只在资质合格的卡片里先试这些距离；没有匹配再退回原来的靠上优先。
+    `eligible_surfaces`：允许的场地集合（默认 `{"草地"}`，由调用方按马娘资质传入）。
     """
+    allowed_surfaces = eligible_surfaces if eligible_surfaces is not None else {"草地"}
     eligible = []
     for c in cards:
         if c["distance_m"] is None:
             continue
         if not allow_op and c["grade"] == "OP":
             continue
-        if c["surface"] != "草地":      # 沙地资质 F，不跑；认不出也不跑
+        if c["surface"] not in allowed_surfaces:
             continue
         if c["distance_m"] in eligible_distances:
             eligible.append(c)

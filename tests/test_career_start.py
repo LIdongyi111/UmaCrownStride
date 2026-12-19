@@ -71,7 +71,7 @@ class TestCareerStart(unittest.TestCase):
         self.assertTrue(res["ok"])
         self.assertIn(career_start.LOBBY_CAREER_BTN, adb.taps)
         self.assertIn(career_start.SCENARIO_NEXT_ARROW, adb.taps)
-        self.assertIn(career_start.DECK_NEXT_ARROW, adb.taps)
+        self.assertIn(career_start.DECK_PREV_ARROW, adb.taps)
         self.assertIn(career_start.FRIEND_SLOT_POS, adb.taps)
         self.assertIn(career_start.FRIEND_FIRST_ROW, adb.taps)
         self.assertIn((565, 580), adb.taps)

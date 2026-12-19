@@ -133,7 +133,8 @@ def read_number(
     """
     from PIL import Image
 
-    rgb = np.asarray(Image.open(shot).convert("RGB"))
+    from app.core import frame_store
+    rgb = frame_store.read_rgb(shot)
     x0, y0, x1, y1 = box
     crop = rgb[y0:y1, x0:x1].astype(int)
     if crop.size == 0:
@@ -182,5 +183,8 @@ def capture_remaining(shot: str | Path, turn: int | None) -> Path:
     dst = CAPTURE_DIR / f"remaining_{tag}.png"
     if dst.exists():
         return dst
-    Image.open(shot).convert("RGB").crop(REMAIN_CROP).save(dst)
+    from app.core import frame_store
+    if not frame_store.get_save_screenshots():
+        return dst
+    frame_store.open_pil(shot).crop(REMAIN_CROP).save(dst)
     return dst

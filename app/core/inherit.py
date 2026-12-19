@@ -28,7 +28,8 @@ SKIP_BTN_ROI = (140, 1230, 330, 1268)  # 底部「SKIP ▶▶」/「SKIP OFF」
 
 
 def orb_ratio(shot: str | Path) -> float:
-    img = np.asarray(Image.open(shot).convert("RGB"))
+    from app.core import frame_store
+    img = frame_store.read_rgb(shot)
     h, w = img.shape[:2]
     x0, y0, x1, y1 = ORB_ROI
     crop = img[int(y0 * h / 1280): int(y1 * h / 1280), int(x0 * w / 720): int(x1 * w / 720)]
@@ -42,7 +43,8 @@ def orb_ratio(shot: str | Path) -> float:
 
 def skip_present(shot: str | Path) -> bool:
     """底部 SKIP 按钮在不在（绿色底 + 白字，位置固定）。"""
-    img = np.asarray(Image.open(shot).convert("RGB"))
+    from app.core import frame_store
+    img = frame_store.read_rgb(shot)
     h, w = img.shape[:2]
     x0, y0, x1, y1 = SKIP_BTN_ROI
     crop = img[int(y0 * h / 1280): int(y1 * h / 1280), int(x0 * w / 720): int(x1 * w / 720)]

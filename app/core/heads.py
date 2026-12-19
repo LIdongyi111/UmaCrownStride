@@ -32,11 +32,8 @@ MARGIN = 0.08  # 0.10 会把黄金巨匠(0.654/0.099)挤掉；空槽位分都 �
 
 
 def _imread(path: Path) -> np.ndarray | None:
-    try:
-        buf = np.fromfile(str(path), dtype=np.uint8)
-    except OSError:
-        return None
-    return cv2.imdecode(buf, cv2.IMREAD_COLOR) if buf.size else None
+    from app.core import frame_store
+    return frame_store.read_bgr(path)
 
 
 _cache: dict[str, list[np.ndarray]] = {}

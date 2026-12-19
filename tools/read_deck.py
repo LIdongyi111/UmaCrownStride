@@ -68,17 +68,23 @@ def main(argv: list[str] | None = None) -> int:
     db = cards.card_db()
     if args.image:
         shot = args.image
-        ids = cards.read_deck(shot)
     else:
         adb = Adb(AdbConfig())
         shot = IMG / "deck.png"
-        ids = read_deck_live(adb, shot)
+        read_deck_live(adb, shot)
+
+    matched = cards.match_deck(shot, read_levels=True)
+    ids = [item["card_id"] for item in matched]
+    levels = [item["level"] for item in matched]
+    lbs = [int(item.get("limit_break", LIMIT_BREAK)) for item in matched]
 
     print(f"screenshot: {shot}")
-    for i, item in enumerate(cards.match_deck(shot), 1):
+    for i, item in enumerate(matched, 1):
         cid = item["card_id"]
         name = db.get(cid, {}).get("cardName", "?") if cid else "认不出"
-        print(f"  卡{i} {item['rect']} → {cid} {name}  score={item['score']} margin={item['margin']}")
+        lv_str = f"Lv.{item['level']}" if item.get("level") else "Lv.? (兜底满破)"
+        lb_val = item.get("limit_break", LIMIT_BREAK)
+        print(f"  卡{i} {item['rect']} → {cid} {name}  {lv_str} → {lb_val}破  score={item['score']} margin={item['margin']}")
 
     if any(c is None for c in ids):
         print("[warn] 有卡没认出来，先不落盘（阈值 score>=0.48 且领先>=0.10）")
@@ -86,6 +92,8 @@ def main(argv: list[str] | None = None) -> int:
     record = {
         "cardIds": ids,
         "names": [db.get(c, {}).get("cardName") for c in ids],
+        "levels": levels,
+        "limitBreaks": lbs,
         "limitBreak": LIMIT_BREAK,
         "at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "screenshot": str(shot),
@@ -97,29 +105,64 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if all(ids) else 1
 
     state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    state["cardId"] = [c * 10 + LIMIT_BREAK for c in ids if c]
-    print(f"state.cardId = {state['cardId']}  （cardId*10+{LIMIT_BREAK}）")
+    state["cardId"] = [int(c) * 10 + int(lb) for c, lb in zip(ids, lbs) if c]
+    print(f"state.cardId = {state['cardId']}  （按各自识别等级换算突破数 {lbs}）")
 
-    # persons 里前 6 个 isCard=true 的就是这 6 张卡，按同一顺序对齐；羁绊先清零等站位那步再填
-    cards_in_persons = [p for p in state.get("persons", []) if p.get("isCard")]
-    for person, cid in zip(cards_in_persons, state["cardId"]):
-        person["cardID"] = cid
+    # 彻底重置全部 persons（前 6 张支援卡 + 6/7/8 号 NPC 理事长/记者全部羁绊归零，绝不带进上一局残留）
+    persons = state.get("persons") or []
+    while len(persons) < 9:
+        idx_new = len(persons)
+        persons.append({
+            "isCard": idx_new < 6,
+            "cardID": 0,
+            "personType": 1 if idx_new == 0 else (2 if idx_new < 6 else idx_new - 2),
+            "friendship": 0,
+            "isHint": False,
+            "cardRecord": 0,
+            "friendOrGroupCardStage": 0,
+            "groupCardShiningContinuousTurns": 0,
+        })
+    for idx_p, person in enumerate(persons):
         person["friendship"] = 0
         person["isHint"] = False
-    print(f"state.persons 更新了 {len(cards_in_persons)} 张卡的 cardID（羁绊清零，等站位步骤回填）")
+        person["cardRecord"] = 0
+        person["friendOrGroupCardStage"] = 0
+        person["groupCardShiningContinuousTurns"] = 0
+        if idx_p < 6 and idx_p < len(state["cardId"]):
+            person["isCard"] = True
+            person["cardID"] = state["cardId"][idx_p]
+        elif idx_p >= 6:
+            person["isCard"] = False
+            person["cardID"] = 0
+    state["persons"] = persons
+    print(f"state.persons 已全部清零（6 张支援卡 + 3 名 NPC 羁绊与状态均归零）")
 
-    # 开新局重置上局残留的回合/五维与剧本专属历史字段
+    # 开新局彻底重置上局残留的回合/五维/体力/剧本字段与临时文件
     state["turn"] = 0
     state["fiveStatus"] = [0, 0, 0, 0, 0]
+    state["skillPt"] = 0
+    state["vital"] = 100
+    state["maxVital"] = 100
+    state["motivation"] = 3
+    state["isRacing"] = False
+    state["trainingGain"] = {}
+    state["personDistribution"] = [[-1] * 5 for _ in range(5)]
     scenario.reset_new_career_state(state)
-    print(f"state 已重置新局字段（turn=0 / fiveStatus 清零 / scenario={scenario.name}）")
+    for stale_file in (ROOT / "runtime" / "last_exec.json", ROOT / "runtime" / "gains.json"):
+        if stale_file.exists():
+            try:
+                stale_file.unlink()
+            except OSError:
+                pass
+    print(f"state 已彻底重置新局字段（turn=0 / 五维与NPC羁绊清零 / scenario={scenario.name}）")
 
-    # 友人卡阶段：按剧本配置检查友人卡 ID
+    # 友人卡阶段：动态查找友人卡在卡组中的真实下标，并强制归零为新局状态（绝不沿用上一局「已解锁」）
     f_cid = scenario.friend.card_id or friend.FRIEND_CARD_ID
-    has_friend = any(int(c) == f_cid for c in ids if c)
-    stage = friend.sync(has_friend)
+    friend_idx = next((idx for idx, c in enumerate(ids) if c is not None and int(c) == int(f_cid)), None)
+    has_friend = friend_idx is not None
+    stage = friend.reset_new_career(has_friend, person_index=friend_idx)
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"[friend] 友人卡阶段 → {stage}（{'有友人卡' if has_friend else '没有友人卡'}）")
+    print(f"[friend] 新局友人卡强制重置 → stage={stage}（{'第 ' + str(friend_idx + 1) + ' 格' if has_friend else '未带友人卡'}）")
     friend.apply_to_state()
     return 0
 

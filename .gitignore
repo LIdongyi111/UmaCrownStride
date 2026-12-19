@@ -16,3 +16,7 @@ umaai_src/saved_models/
 umaai_src/selfplay_data/
 umaai_src/training/**/*.npz
 umaai_src/training/runs/
+desktop/node_modules/
+desktop/dist/
+CrownStride/
+*.lnk

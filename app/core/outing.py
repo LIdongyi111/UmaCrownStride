@@ -27,7 +27,8 @@ CONFIRM_MIN_GREEN = 0.25                # 確定按钮的绿色占比下限（�
 
 
 def _load(shot: str | Path) -> np.ndarray:
-    rgb = np.asarray(Image.open(shot).convert("RGB"))
+    from app.core import frame_store
+    rgb = frame_store.read_rgb(shot)
     if rgb.shape[:2] != (1280, 720):
         rgb = cv2.resize(rgb, (720, 1280), interpolation=cv2.INTER_AREA)
     return rgb

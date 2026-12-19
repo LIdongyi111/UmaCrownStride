@@ -33,6 +33,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core import uaf  # noqa: E402
+from app.core import adb as adb_mod  # noqa: E402
 from app.core.adb import Adb, AdbConfig  # noqa: E402
 
 ROOT = Path(r"F:\UmaAuto")
@@ -43,8 +44,8 @@ BOTTOM_BAR_Y = 1238         # y ≥ 这个值 **且 x ≤ 480** 的绿按钮是�
                             # ⚠️ 别用 1200：URA 決勝预赛的奖励页「繼續」在 (360,1204)、正中偏下
 BOTTOM_BAR_X = 480          # ⚠️ 不能只用 y 一刀切：赛后奖励页的「繼續」在 (512,1227)，
 #                             一刀切会把真按钮漏掉（2026-12-13 大阪盃那次 do_race 就卡死了）
-SETTLE = 2.2
-STEP = 1.6
+SETTLE = 0.35
+STEP = 0.22
 
 
 def is_continue(point: tuple[int, int] | None) -> bool:
@@ -76,25 +77,23 @@ def describe(p: Path) -> str:
 
 def wait_stage(adb: Adb, timeout: float) -> Path | None:
     """等大会舞台页出现（回合结算动画之后它才会淡入）。"""
-    end = time.time() + timeout
+    end = time.monotonic() + timeout
     while True:
         p = shot(adb, "uaf_stage.png")
         if uaf.festival_stage(p):
             return p
-        if time.time() >= end:
+        if time.monotonic() >= end:
             return None
-        time.sleep(1.5)
+        time.sleep(0.15)
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--go", action="store_true", help="真的点（否则只打印计划）")
-    ap.add_argument("--wait", type=float, default=0.0, help="先等这么多秒看大会舞台页弹出来")
-    ap.add_argument("--max-steps", type=int, default=80, help="最多轮询多少次（每次 1.6s）")
-    args = ap.parse_args(argv)
+def run_uaf(adb: Adb, *, go: bool = True, wait: float = 0.0, max_seconds: float = 130.0) -> int:
+    """进程内直调入口：执行一次 U.A.F. 大会（事件驱动 + 横屏演唱会跳过 + 安全快进）。"""
+    from app.core import events as _events
+    from app.core import frame_store
+    from app.core.strategy_config import load_strategy_config
 
-    adb = Adb(AdbConfig())
-    p = wait_stage(adb, args.wait) if args.wait > 0 else shot(adb, "uaf_stage.png")
+    p = wait_stage(adb, wait) if wait > 0 else shot(adb, "uaf_stage.png")
     if p is None:
         p = shot(adb, "uaf_stage.png")
     print(f"[0] 现在：{describe(p)}")
@@ -106,16 +105,32 @@ def main(argv: list[str] | None = None) -> int:
         print("[stop] 既不是大会舞台页、也不是主界面 —— 不认识这一页，不瞎点")
         return 1
 
-    if not args.go:
+    if not go:
         print("    （--go 才真的走：上場 → 繼續 × N → 關閉可商量 → 回主界面）")
         return 0
 
     print(f"[1] 大会舞台页 → 点「上場」{STAGE_BTN}")
-    adb.tap(*STAGE_BTN, settle=1.0)
+    adb.tap(*STAGE_BTN, settle=0.35)
 
     saw_continue = 0
-    for step in range(args.max_steps):
+    deadline = time.monotonic() + max_seconds
+    last_ff = 0.0
+    step = 0
+    while time.monotonic() < deadline:
+        step += 1
         p = shot(adb, "uaf_step.png")
+        # 0) 横屏演唱会过场（例如第 5 场 U.A.F. 全胜后的胜利 Live）：呼出菜单点跳过
+        try:
+            rgb = frame_store.read_rgb(p)
+            h_img, w_img = rgb.shape[:2]
+            if w_img > h_img:
+                print(f"[{step}] 检测到横屏演唱会画面 ({w_img}x{h_img}) → 呼出右下菜单并点「跳過」")
+                adb.tap(w_img // 2, h_img // 2, settle=0.45)
+                adb.tap(int(w_img * 0.946), int(h_img * 0.910), settle=0.60)
+                adb.tap(int(w_img * 0.940), int(h_img * 0.579), settle=1.20)
+                continue
+        except Exception:  # noqa: BLE001
+            pass
         # 1) 回到育成主界面 = 走完了
         if uaf.at_home(p):
             print(f"[ok] 大会结束，已回主界面（点了 {saw_continue} 次「繼續」）")
@@ -128,43 +143,59 @@ def main(argv: list[str] | None = None) -> int:
         # 3) 还在舞台页（上場没点成功/演出还没开始）：再点一次
         if uaf.festival_stage(p):
             print(f"[{step}] 仍在舞台页 → 再点一次「上場」")
-            adb.tap(*STAGE_BTN, settle=1.0)
-            time.sleep(1.0)
+            adb.tap(*STAGE_BTN, settle=0.45)
             continue
-        # 3.5) **事件对话框**：大会结束后经常夹一个剧情/事件（例如「新年抱負」三选一），
-        #     它没有绿色按钮 → 老逻辑会干等到 80 次轮询超时（2026-12-14 实测）。
+        # 3.5) 事件对话框（走策略引擎）
         try:
-            from app.core import events as _events
-
             info = _events.parse_event(p)
             if info.get("is_event"):
                 opts = info.get("options") or []
                 if opts:
-                    x, y = opts[0]["center"]
-                    print(f"[{step}] 事件「{info.get('title')}」→ 选第一个 @({x},{y})")
+                    d = _events.decide_with_strategy(info, context={}, strategy=load_strategy_config())
+                    if d.get("action") == "pause":
+                        print(f"[stop] 大会后事件触发暂停策略：{d.get('reason')}")
+                        return 1
+                    pick = int(d.get("pick") or 1)
+                    idx = max(0, min(len(opts) - 1, pick - 1))
+                    x, y = opts[idx]["center"]
+                    print(f"[{step}] 事件「{info.get('title')}」→ 选第 {idx + 1} 项 [{d.get('source')}] @({x},{y})")
                     adb.tap(x, y, settle=SETTLE)
                 else:
-                    print(f"[{step}] 无选项剧情「{info.get('title')}」→ 点继续箭头")
-                    adb.tap(655, 1215, settle=1.6)
+                    adb_mod.fast_tap(adb, 360, 420)
+                    last_ff = time.monotonic()
                 continue
         except Exception:  # noqa: BLE001
             pass
-        # 4) 绿色「繼續」：只接受 y < 1200 的（底栏 SKIP / 縮短版 也是绿的）
+        # 4) 绿色「繼續」
         g = uaf.find_green_button(p)
         if is_continue(g):
             print(f"[{step}] 继续按钮 {g} → 点它")
             adb.tap(*g, settle=SETTLE)
             saw_continue += 1
+            last_ff = time.monotonic()
             continue
         skip_pt = uaf.find_race_skip_button(p)
         if skip_pt is not None:
             print(f"[{step}] 右下角双箭头跳过 {skip_pt} → 点它")
             adb.tap(*skip_pt, settle=SETTLE)
+            last_ff = time.monotonic()
             continue
+        if time.monotonic() - last_ff >= 0.55:
+            adb_mod.fast_tap(adb, 360, 420)
+            last_ff = time.monotonic()
         time.sleep(STEP)
 
-    print(f"[stop] 轮询 {args.max_steps} 次还没回到主界面，停手（最后页面：{describe(p)}）")
+    print(f"[stop] 轮询超时 ({max_seconds:.0f}s) 还没回到主界面，停手（最后页面：{describe(p)}）")
     return 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--go", action="store_true", help="真的点（否则只打印计划）")
+    ap.add_argument("--wait", type=float, default=0.0, help="先等这么多秒看大会舞台页弹出来")
+    ap.add_argument("--max-steps", type=int, default=80, help="最多轮询步数（兼容旧参数）")
+    args = ap.parse_args(argv)
+    return run_uaf(Adb(AdbConfig()), go=bool(args.go), wait=float(args.wait), max_seconds=max(60.0, args.max_steps * 1.6))
 
 
 if __name__ == "__main__":

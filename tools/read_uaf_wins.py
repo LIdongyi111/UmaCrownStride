@@ -105,7 +105,8 @@ def event_index_from_date(text: str | None) -> tuple[int, int] | None:
 
 def bar_color(shot: Path) -> str | None:
     """看「X類的優勝次數」横条的颜色，返回 blue/red/yellow（认不出给 None）。"""
-    rgb = np.asarray(Image.open(shot).convert("RGB")).astype(int)
+    from app.core import frame_store
+    rgb = frame_store.read_rgb(shot).astype(int)
     x0, y0, x1, y1 = BAR_BOX
     crop = rgb[y0:y1, x0:x1]
     hsv = cv2.cvtColor(crop.astype(np.uint8), cv2.COLOR_RGB2HSV)

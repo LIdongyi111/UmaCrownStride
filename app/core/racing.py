@@ -27,7 +27,8 @@ from PIL import Image
 
 
 def _hsv(shot: str | Path) -> np.ndarray:
-    rgb = np.asarray(Image.open(shot).convert("RGB"))
+    from app.core import frame_store
+    rgb = frame_store.read_rgb(shot)
     if rgb.shape[:2] != (1280, 720):
         rgb = cv2.resize(rgb, (720, 1280), interpolation=cv2.INTER_AREA)
     return cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)

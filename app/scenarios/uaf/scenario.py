@@ -73,7 +73,16 @@ class UafScenario(Scenario):
         state["uaf_phase"] = None
         state["uaf_winCounts"] = []
         state["uaf_winHistory"] = [False] * 75
+        state["uaf_rankGainIncreased"] = False
+        state["uaf_trainingLevel"] = [1] * 15
+        state["uaf_trainingColor"] = [1, 1, 1, 1, 1]
+        state["uaf_buffActivated"] = [0, 0, 0]
+        state["uaf_buffNum"] = [0, 0, 0]
+        state["uaf_xiangtanRemain"] = 3
+        state["uafRemain"] = 23
         state["lianghua_outgoingUsed"] = 0
+        state["lianghua_outgoingStage"] = 0
+        consult.reset()
 
     # ------------------------------------------------------------ 2. 特有页面与拦截处理
     def is_non_training_page(self, shot: str | Path) -> bool:
@@ -114,6 +123,15 @@ class UafScenario(Scenario):
             adb.tap(360, 835, settle=2.0)
             return True, "retry", "consultable_popup"
         if uaf_vision.festival_stage(shot):
+            from app.core.strategy_config import load_strategy_config
+
+            scfg = load_strategy_config()
+            if scfg.get("skill_pt_mode") == "manual_pause":
+                print("[stop] 检测到 U.A.F. 大会舞台页，已开启「每场大会前暂停」，停手供你手动加技能")
+                return True, "stop", "uaf_manual_pause"
+            if not scfg.get("auto_blockers", True):
+                print("[stop] 检测到 U.A.F. 大会舞台页，但已关闭「自动处理大会与继承」，安全停手")
+                return True, "stop", "auto_blockers_disabled"
             print("[uaf] 检测到 U.A.F. 大会舞台页 → 调 do_uaf.py --go（不消耗回合）")
             rc = _run([py, str(ROOT / "tools" / "do_uaf.py"), "--go"], timeout=360)
             if rc != 0:
@@ -181,6 +199,7 @@ class UafScenario(Scenario):
             return out
 
         # 1) 15 个竞技等级（点 ⓘ → 读 → 關閉）
+        active_shot = shot
         if not no_levels:
             lv_shot = img_dir / "uaf_levels.png"
             levels = uaf_vision.read_levels_live(adb, lv_shot)
@@ -201,26 +220,35 @@ class UafScenario(Scenario):
                 print(f"[warn] 三色等级没读全（保持原值）：{detail}")
 
             back = img_dir / "place_back.png"
-            adb.screenshot(back)
-            ev_back = core_screen.training_screen_evidence(
-                back,
-                extra_evidence=self.training_tile_evidence,
-                extra_non_training=self.is_non_training_page,
-            )
-            if not (ev_back["is_training"] or core_screen.at_home(back)):
-                print("[stop] 读完等级没回到训练界面，上层别乱点")
-                out["ok"] = False
-                return out
+            ev_back = {"is_training": False}
+            deadline = time.monotonic() + 2.2
+            while True:
+                adb.screenshot(back)
+                ev_back = core_screen.training_screen_evidence(
+                    back,
+                    extra_evidence=self.training_tile_evidence,
+                    extra_non_training=self.is_non_training_page,
+                )
+                if ev_back["is_training"] or core_screen.at_home(back):
+                    break
+                if time.monotonic() >= deadline:
+                    print("[stop] 读完等级没回到训练界面，上层别乱点")
+                    out["ok"] = False
+                    return out
+                time.sleep(0.06)
+            active_shot = back
 
-        # 2) 商量角标（读不到重拍最多 4 帧）
-        badge_shot = img_dir / "place_back.png"
-        badge = {"ok": False, "value": None, "rect": None, "score": 0.0}
-        for _ in range(4):
-            adb.screenshot(badge_shot)
-            badge = uaf_vision.read_consult_times(badge_shot)
-            if badge["ok"]:
-                break
-            time.sleep(0.6)
+        # 2) 商量角标（优先直接复用同一帧，读不到再快速补拍最多 3 帧）
+        badge = uaf_vision.read_consult_times(active_shot)
+        if not badge["ok"]:
+            badge_shot = img_dir / "place_back.png"
+            for _ in range(3):
+                time.sleep(0.12)
+                adb.screenshot(badge_shot)
+                badge = uaf_vision.read_consult_times(badge_shot)
+                if badge["ok"]:
+                    active_shot = badge_shot
+                    break
         if badge["ok"] and badge["value"] is not None:
             consult.adopt(badge["value"])
             state["uaf_xiangtanRemain"] = badge["value"]
@@ -230,10 +258,8 @@ class UafScenario(Scenario):
             print(f"[warn] 商量角标没读出来（rect={badge['rect']}），沿用账本值 {consult.remaining()}")
         out["consult"] = badge
 
-        # 3) 3 色激化（buff）
-        buff_shot = img_dir / "place_buff.png"
-        adb.screenshot(buff_shot)
-        buffs = uaf_vision.read_buffs(buff_shot)
+        # 3) 3 色激化（buff：直接复用同一帧，不再重拍）
+        buffs = uaf_vision.read_buffs(active_shot)
         anchors = buffs.get("_anchors", {})
         buff_activated = [1 if buffs[c]["active"] else 0 for c in uaf_vision.COLORS]
         buff_num = [int(buffs[c]["num"] or 0) for c in uaf_vision.COLORS]
@@ -251,6 +277,7 @@ class UafScenario(Scenario):
         state["uaf_buffActivated"] = buff_activated
         state["uaf_buffNum"] = buff_num
         out["buffs"] = {"activated": buff_activated, "num": buff_num}
+        out["last_shot"] = active_shot
         return out
 
     def read_before_decision(self, shot: str | Path, state: dict[str, Any]) -> dict[str, Any]:
@@ -267,9 +294,17 @@ class UafScenario(Scenario):
         return {"buffs": buffs, "activated": activated, "nums": nums, "consult_left": state["uaf_xiangtanRemain"]}
 
     # ------------------------------------------------------------ 5. 决策与训练前动作（相谈）
-    def decide_pre_action(self, panels: list[Any], action: str | None, state: dict[str, Any]) -> dict[str, Any]:
+    def decide_pre_action(
+        self,
+        panels: list[Any],
+        action: str | None,
+        state: dict[str, Any],
+        *,
+        margin: int | None = None,
+    ) -> dict[str, Any]:
         left = consult.remaining()
-        decision = consult_choice.decide(panels, action, left=left)
+        use_margin = consult_choice.MARGIN if margin is None else int(margin)
+        decision = consult_choice.decide(panels, action, margin=use_margin, left=left)
         spec = decision.get("consult", "无")
         pairs = consult_pairs(spec)
         return {
@@ -281,17 +316,24 @@ class UafScenario(Scenario):
             "scores": decision.get("scores", {}),
         }
 
-    def execute_pre_action(self, plan: dict[str, Any], state: dict[str, Any], py: str) -> tuple[bool, str | None]:
+    def execute_pre_action(
+        self, plan: dict[str, Any], state: dict[str, Any], py: str, *, adb: Any = None
+    ) -> tuple[bool, str | None]:
         pairs = plan.get("pairs") or []
         if not pairs:
             return True, None
         for src, dst in pairs:
             before = consult.remaining()
             print(f"  商量：{COLOR_CN[src]} → {COLOR_CN[dst]}")
-            rc, _ = tool_runner.run_tool(
-                [py, str(ROOT / "tools" / "do_consult.py"), "--from", COLOR_CN[src], "--to", COLOR_CN[dst], "--go"],
-                timeout=90,
-            )
+            if adb is not None:
+                from tools import do_consult as _do_consult
+
+                rc = _do_consult.run_consult(adb, src_name=COLOR_CN[src], dst_name=COLOR_CN[dst], go=True)
+            else:
+                rc, _ = tool_runner.run_tool(
+                    [py, str(ROOT / "tools" / "do_consult.py"), "--from", COLOR_CN[src], "--to", COLOR_CN[dst], "--go"],
+                    timeout=90,
+                )
             after = consult.remaining()
             if rc != 0 or after >= before:
                 msg = f"商量没生效（do_consult rc={rc}，商量剩 {before}→{after}）"

@@ -53,9 +53,9 @@ def _ocr_warm_binary(shot: str | Path, box: tuple[int, int, int, int], maximum: 
     import cv2
     from PIL import Image
 
-    from app.core import ocr
+    from app.core import frame_store, ocr
 
-    rgb = np.asarray(Image.open(shot).convert("RGB"))
+    rgb = frame_store.read_rgb(shot)
     x0, y0, x1, y1 = box
     crop = rgb[y0:y1, x0:x1]
     if crop.size == 0:
@@ -79,13 +79,12 @@ def _ocr_warm_binary(shot: str | Path, box: tuple[int, int, int, int], maximum: 
     canvas = np.full((clean_mask.shape[0] + pad * 2, clean_mask.shape[1] + pad * 2), 255, dtype=np.uint8)
     canvas[pad : pad + clean_mask.shape[0], pad : pad + clean_mask.shape[1]] = np.where(clean_mask > 0, 0, 255)
     im = Image.fromarray(canvas, mode="L").convert("RGB")
-    tmp = Path(tempfile.gettempdir()) / "umaauto_ocr_bin.png"
     clean_out: list[int] = []
     noisy_out: list[int] = []
     for scale in (2, 3, 4):
-        im.resize((im.width * scale, im.height * scale), Image.LANCZOS).save(tmp)
+        scaled = im.resize((im.width * scale, im.height * scale), Image.LANCZOS)
         try:
-            lines = ocr.ocr_image(tmp)
+            lines = ocr.ocr_pil(scaled)
         except Exception:  # noqa: BLE001
             continue
         toks = [t for ln in lines for t in re.findall(r"\d{1,6}", ln.text)]
@@ -191,7 +190,8 @@ def vital(shot: str | Path) -> dict:
     import numpy as np
     from PIL import Image
 
-    rgb = np.asarray(Image.open(shot).convert("RGB"))
+    from app.core import frame_store
+    rgb = frame_store.read_rgb(shot)
     if rgb.shape[:2] != (1280, 720):
         return {"value": None, "after": None, "max": None, "ok": False, "why": "not_720x1280"}
     bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
@@ -300,7 +300,8 @@ def remaining_turns(shot: str | Path) -> int | None:
 
     from app.core import glyphs
 
-    img = np.asarray(Image.open(shot).convert("RGB")).astype(int)
+    from app.core import frame_store
+    img = frame_store.read_rgb(shot).astype(int)
     # 全屏截图用 (42,68)-(112,140)；runtime/glyphs_capture 里存的样本是从 (20,45) 开始裁的 130×110，
     # 所以小图要换算成相对坐标 (22,23)-(92,95)
     box = (22, 23, 100, 95) if img.shape[1] <= 200 else (22, 60, 120, 142)
@@ -349,7 +350,8 @@ def motivation(shot: str | Path) -> dict:
     import numpy as np
     from PIL import Image
 
-    rgb = np.asarray(Image.open(shot).convert("RGB"))
+    from app.core import frame_store
+    rgb = frame_store.read_rgb(shot)
     x0, y0, x1, y1 = MOTIV_BOX
     crop = rgb[y0:y1, x0:x1]
     if crop.size == 0:

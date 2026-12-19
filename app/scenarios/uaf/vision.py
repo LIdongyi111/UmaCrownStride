@@ -53,7 +53,8 @@ def _read_level_slot_glyph(shot: str | Path, cx: int, y: int) -> int | None:
 
     from app.core import glyphs as _g
 
-    img = np.asarray(Image.open(shot).convert("RGB")).astype(int)
+    from app.core import frame_store
+    img = frame_store.read_rgb(shot).astype(int)
     y0, y1 = max(0, y - 16), min(img.shape[0], y + 20)
     x0, x1 = max(0, cx - 32), min(img.shape[1], cx + 34)
     box = img[y0:y1, x0:x1]
@@ -147,13 +148,24 @@ def flatten(levels: dict) -> list[int]:
 
 
 def read_levels_live(adb, save: Path) -> dict:
-    """点 i 按钮 → 截图 → 读 15 级 → 關閉，回训练界面。"""
-    adb.tap(*PANEL_I, settle=1.0)
+    """点 i 按钮 → 事件驱动高频轮询弹窗出现并读 15 级 → 關閉，回训练界面。"""
+    import time
+
+    adb.tap(*PANEL_I, settle=0.10)
+    last_res: dict = {c: {"levels": [], "ok": False} for c in COLORS}
     try:
-        adb.screenshot(save)
-        return read_levels(save)
+        deadline = time.monotonic() + 2.2
+        while True:
+            adb.screenshot(save)
+            res = read_levels(save)
+            last_res = res
+            if all(res[c]["ok"] for c in COLORS):
+                return res
+            if time.monotonic() >= deadline:
+                return last_res
+            time.sleep(0.06)
     finally:
-        adb.tap(*PANEL_CLOSE, settle=0.8)
+        adb.tap(*PANEL_CLOSE, settle=0.10)
 
 
 # ---------------------------------------------------------------- 红黄蓝训练格颜色
@@ -188,7 +200,8 @@ def read_selected_color(shot: str | Path) -> str | None:
     import numpy as np
     from PIL import Image
 
-    im = np.asarray(Image.open(shot).convert("RGB")).astype(int)
+    from app.core import frame_store
+    im = frame_store.read_rgb(shot).astype(int)
     x0, x1, y0, y1 = BANNER_SCAN
     runs: list[tuple[str, int]] = []
     for y in range(y0, min(y1, im.shape[0])):
@@ -217,7 +230,8 @@ def read_tile_colors(shot: str | Path, selected: int | None = None) -> list[str 
     import numpy as np
     from PIL import Image
 
-    im = np.asarray(Image.open(shot).convert("RGB")).astype(int)
+    from app.core import frame_store
+    im = frame_store.read_rgb(shot).astype(int)
     out: list[str | None] = []
     for c in TILE_CENTERS:
         l, t, r, b = EMBLEM_REL
@@ -248,7 +262,8 @@ def find_consult_badge(shot: str | Path, region: tuple[int, int, int, int] | Non
     from PIL import Image
 
     x0, y0, x1, y1 = region or CONSULT_BADGE_SCAN
-    im = np.asarray(Image.open(shot).convert("RGB")).astype(int)
+    from app.core import frame_store
+    im = frame_store.read_rgb(shot).astype(int)
     region_rgb = im[y0:y1, x0:x1]
     r, g, b = region_rgb[:, :, 0], region_rgb[:, :, 1], region_rgb[:, :, 2]
     pink = ((r > 190) & (g < 130) & (b > 80) & (b < 200)).astype(np.uint8)
@@ -442,7 +457,8 @@ def read_buffs(shot: str | Path) -> dict:
     import numpy as np
     from PIL import Image
 
-    img = np.asarray(Image.open(shot).convert("RGB"))
+    from app.core import frame_store
+    img = frame_store.read_rgb(shot)
     hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
     anchors = _row_anchors(hsv, cv2)
     out = {c: {"active": False, "num": 0} for c in ("blue", "red", "yellow")}
@@ -506,7 +522,8 @@ def read_levels_detail(shot: str | Path) -> dict | None:
 
     from app.core import glyphs as _g
 
-    img = np.asarray(Image.open(shot).convert("RGB")).astype(int)
+    from app.core import frame_store
+    img = frame_store.read_rgb(shot).astype(int)
     bank = _g.bank()
     x_centers = (300, 385, 465, 545, 630)
     out: dict = {}

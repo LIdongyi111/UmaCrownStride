@@ -103,7 +103,8 @@ def cancel_point(shot: Path) -> tuple[int, int] | None:
     try:
         from PIL import Image
 
-        width = Image.open(shot).width
+        from app.core import frame_store
+        width = frame_store.read_rgb(shot).shape[1]
     except Exception:  # noqa: BLE001
         width = 720
     return int(round(width * CANCEL_X_RATIO)), int(green[1])

@@ -1,32 +1,40 @@
-"""从游戏大厅自动开局（U.A.F. 剧本）并进入育成主界面的状态机。
+"""从游戏大厅自动开局（台服繁中 + 国服简中通用）并进入育成主界面的状态机。
 
-页面识别基于台服 720×1280 实测锚点，并借鉴 MaaUma-Base (GNU GPL v3) 的
-`career_start_perception.py` / `career_setup_perception.py` / `cut_tp_refill.py` 思路：
-  - 大厅 (lobby_home) → 点右下角绿色「培育」(537, 1103)
-  - 剧本选择 (scenario_select) → 确认选中 U.A.F.（否則点右侧箭头切换）→ 点「繼續」(360, 1083)
-  - 马娘选择 (uma_select) → 沿用当前默认选中马娘 → 点「繼續」(360, 1083)
-  - 种马选择 (legacy_select) → 沿用当前默认种马 → 点「繼續」(360, 1083)；若置灰则停手
-  - 支援卡编成 (deck_select) → 切到目标卡组（默认 牌組1）；好友槽空则点 (560, 670) 选第 1 位；
-    否则点「開始培育！」(360, 1083)
-  - 開始培育確認弹窗 (start_confirm) → 点绿色「開始培育！」确认按钮
-  - TP 恢复弹窗 (tp_popup) → **仅允许使用 TP 恢复道具（精力/能量飲料30），严禁点击宝石/蘿蔔**；
-    无道具或未确认道具行立即安全停手
-  - 开场动画/确认页 (opening_scene) → 点右下跳过/继续直到 `uaf.at_home()` 成立
+借鉴 MaaUma-Base 0.4.25 (GNU GPL v3) 的 `career_start_perception.py` /
+`career_setup_perception.py` / `career_setup_friend_support.py` / `cut_tp_refill.py` 思路：
+  - 大厅 (lobby_home) → （可选先测一次主动补 TP）→ 点右下角绿色「培育」(537, 1103)
+  - 剧本选择 (scenario_select) → 确认目标剧本（否则点右侧箭头切换）→ 点「繼續」(360, 1083)
+  - 马娘选择 (uma_select) → 若指定了 `target_uma_id`，自动头像匹配选中（支持滚动翻页）；否则沿用默认 → 点「繼續」
+  - 种马选择 (legacy_select) → 暂不管选种马，沿用当前默认种马 → 点「繼續」(360, 1083)；置灰则安全停手
+  - 支援卡编成 (deck_select) → 切到目标卡组（1~10）→ 核对第 6 格借用卡：
+      · 已是目标借用卡 `borrow_card_id` → 直接点「開始培育！」(360, 1083)
+      · 空槽或不是目标卡 → 点借用槽 (560, 670) 进入好友选择页
+  - 好友借用选择 (friend_picker) → 按卡面模板 + ORB 特征匹配目标 `borrow_card_id`（支持翻页 + 点刷新按钮），
+      未指定目标时选第 1 位
+  - 開始培育確認弹窗 (start_confirm) → 点绿色确认按钮
+  - TP 恢复弹窗 (tp_popup) → 交由 `app/core/tp_refill.py` 按 3 档策略（不补/体力药/体力药+萝卜上限）处理
+  - 开场动画/确认页 (opening_scene) → 点跳过/继续直到 `screen.at_home()` 成立
 """
 
 from __future__ import annotations
 
-import re
+import json
 import time
 from pathlib import Path
+from typing import Any
 
 import cv2
 import numpy as np
 from PIL import Image
 
-from app.core import ocr, screen, vision
+from app.core import cards as cards_mod
+from app.core import locale_rules as lr
+from app.core import ocr, screen, tp_refill, uma_avatar, vision
 
-TPL_DIR = Path(r"F:\UmaAuto\data\templates")
+ROOT = Path(__file__).resolve().parents[2]
+TPL_DIR = ROOT / "data" / "templates"
+UMA_ICONS_DIR = ROOT / "data" / "uma_icons"
+CN_UMAS_JSON = ROOT / "data" / "cn_umas.json"
 LOBBY_CAREER_TPL = TPL_DIR / "lobby_career_btn.png"
 UAF_BANNER_TPL = TPL_DIR / "scenario_uaf_banner.png"
 
@@ -34,25 +42,49 @@ UAF_BANNER_TPL = TPL_DIR / "scenario_uaf_banner.png"
 LOBBY_CAREER_BTN = (537, 1103)
 CONTINUE_BTN = (360, 1083)
 SCENARIO_NEXT_ARROW = (675, 580)
+DECK_PREV_ARROW = (190, 230)
 DECK_NEXT_ARROW = (530, 230)
 FRIEND_SLOT_POS = (560, 670)
 FRIEND_FIRST_ROW = (360, 420)
 OPENING_SKIP_POS = (652, 1200)
 
-_RE_DECK_NUM = re.compile(r"牌[組组]\s*(\d+)")
-_RE_TP_DRINK = re.compile(r"(?:精力|能量|體力|体力)[飲饮]料|TP[回恢]復[藥药]|30")
-_FORBIDDEN_TP_WORDS = ("寶石", "宝石", "蘿蔔", "萝卜", "購買", "购买", "付費", "付费")
+# 兼容 UI 旧预设马娘短 ID → 6 位标准服装 ID
+_LEGACY_UMA_ID_MAP: dict[str, str] = {
+    "kitasan": "106801",
+    "oguri": "100601",
+    "duramente": "110801",
+    "condor": "101401",
+    "cafe": "102501",
+    "teio": "100301",
+    "mcqueen": "101301",
+    "spe": "100101",
+    "suzuka": "100201",
+    "golshi": "100701",
+}
+
+# 好友借用列表默认 5 行左侧卡面框（参考 MaaUma career_setup_friend_support.py）
+FRIEND_CARD_BBOXES: tuple[tuple[int, int, int, int], ...] = tuple(
+    (28, y, 152, y + 150) for y in (220, 395, 570, 745, 920)
+)
+# 支援卡编成页第 6 格（借用槽）卡面区域（2 行 × 3 列右下格）
+DECK_BORROW_SLOT_ROI = (462, 540, 658, 815)
+
+
+def _imread_bgr(path: str | Path) -> np.ndarray | None:
+    from app.core import frame_store
+    return frame_store.read_bgr(path)
 
 
 def _green_ratio(shot: str | Path, box: tuple[int, int, int, int]) -> float:
-    rgb = np.asarray(Image.open(shot).convert("RGB"))
+    from app.core import frame_store
+    rgb = frame_store.read_rgb(shot)
     x0, y0, x1, y1 = box
     crop = rgb[y0:y1, x0:x1]
     if crop.size == 0:
         return 0.0
     hsv = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
     h, s, v = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
-    return float(((h >= 32) & (h <= 65) & (s >= 110) & (v >= 140)).mean())
+    return float(((h >= 32) & (h <= 85) & (s >= 100) & (v >= 120)).mean())
 
 
 def _tpl_score(shot: str | Path, tpl_path: Path, roi: tuple[int, int, int, int] | None = None) -> float:
@@ -69,52 +101,283 @@ def _tpl_score(shot: str | Path, tpl_path: Path, roi: tuple[int, int, int, int] 
     return float(res.max())
 
 
-def _ocr_text(shot: str | Path, box: tuple[int, int, int, int], scale: int = 2) -> str:
+def _ocr_lines(shot: str | Path, box: tuple[int, int, int, int], scale: int = 2) -> list[Any]:
     try:
-        return " ".join(ln.text for ln in ocr.ocr_region(shot, box, scale=scale))
+        return ocr.ocr_region(shot, box, scale=scale)
     except Exception:  # noqa: BLE001
+        return []
+
+
+def _ocr_text(shot: str | Path, box: tuple[int, int, int, int], scale: int = 2) -> str:
+    return " ".join(ln.text for ln in _ocr_lines(shot, box, scale=scale))
+
+
+# ------------------------------------------------------------ 马娘识别与挑选
+
+def resolve_uma_id(uma_id: str | None) -> str:
+    """将 UI 传入的马娘 ID（可能是旧短名如 kitasan，或 6 位服装 ID）统一成 6 位数字 ID。"""
+    raw = str(uma_id or "").strip()
+    if not raw:
         return ""
+    if raw.isdigit():
+        return raw
+    if raw.lower() in _LEGACY_UMA_ID_MAP:
+        return _LEGACY_UMA_ID_MAP[raw.lower()]
+    if CN_UMAS_JSON.is_file():
+        try:
+            items = json.loads(CN_UMAS_JSON.read_text(encoding="utf-8")).get("items") or []
+            for it in items:
+                if str(it.get("id")) == raw or it.get("name") == raw or it.get("full_name") == raw:
+                    return str(it.get("id") or "")
+        except Exception:  # noqa: BLE001
+            pass
+    return ""
 
 
-def _detect_tp_popup(shot: str | Path) -> dict | None:
-    """识别 TP 不足/回復弹窗；仅定位 TP 恢复道具行，绝不触碰宝石。"""
-    title_txt = _ocr_text(shot, (40, 200, 680, 420), scale=2)
-    if not any(k in title_txt for k in ("回復TP", "恢復TP", "恢复TP", "回復訓練值", "TP不足")):
-        return None
-    # 扫描弹窗中部列表行，找明确含体力药/精力饮料关键词且不含宝石词的行
-    lines = ocr.ocr_region(shot, (40, 420, 680, 960), scale=2)
-    drink_y: int | None = None
-    for ln in lines:
-        if any(bad in ln.text for bad in _FORBIDDEN_TP_WORDS):
+def _load_uma_template_bgr(uma_id: str) -> np.ndarray | None:
+    """加载目标马娘 200x200 本地头像（优先 data/uma_icons/<id>.png），返回内缩插画主体。"""
+    icon = UMA_ICONS_DIR / f"{uma_id}.png"
+    if icon.is_file():
+        im = _imread_bgr(icon)
+        if im is not None and im.size:
+            h, w = im.shape[:2]
+            return im[int(h * 0.14) : int(h * 0.80), int(w * 0.14) : int(w * 0.86)]
+    return None
+
+
+def _current_selected_uma_matches(shot: str | Path, target_uid: str, target_name: str = "") -> tuple[bool, dict[str, Any]]:
+    """检查「選擇培育賽馬娘」页顶部当前已选中的角色是不是目标马娘。"""
+    # 1) 用 uma_avatar 模板库识别左上选中头像（实测框支持多个微调区域）
+    for box in ((34, 175, 194, 335), (42, 185, 186, 329), (30, 165, 200, 335)):
+        res = uma_avatar.read_avatar(shot, box=box)
+        if res.get("ok") and str(res.get("uma_id") or "") == target_uid:
+            return True, {"via": "uma_avatar", "uma_id": res["uma_id"], "score": res["score"]}
+
+    # 2) 用 data/uma_icons/<id>.png 直接多尺度匹配顶部左半区域（支持 159 只全部国服/新衣装）
+    tpl = _load_uma_template_bgr(target_uid)
+    img = _imread_bgr(shot)
+    if tpl is not None and img is not None:
+        roi = img[155:365, 18:225]
+        best_sc = 0.0
+        for sz in (76, 88, 100, 114, 128):
+            t_rs = cv2.resize(tpl, (sz, sz), interpolation=cv2.INTER_AREA)
+            if roi.shape[0] >= sz and roi.shape[1] >= sz:
+                sc = float(cv2.matchTemplate(roi, t_rs, cv2.TM_CCOEFF_NORMED).max())
+                if sc > best_sc:
+                    best_sc = sc
+        if best_sc >= 0.72:
+            return True, {"via": "icon_top_match", "uma_id": target_uid, "score": round(best_sc, 4)}
+
+    # 3) 辅助名称核对（当且仅当用户只给了原皮且上方名字清晰一致时作为弱校验）
+    if target_name:
+        top_name_txt = lr.compact(_ocr_text(shot, (190, 165, 620, 310), scale=2))
+        if lr.compact(target_name) and lr.compact(target_name) in top_name_txt and best_sc >= 0.58 if tpl is not None else False:
+            return True, {"via": "icon_and_name", "uma_id": target_uid, "score": round(best_sc, 4)}
+
+    return False, {"via": "none", "best_icon_score": round(best_sc, 4) if (tpl is not None and img is not None) else 0.0}
+
+
+def _find_uma_in_grid(shot: str | Path, target_uid: str) -> tuple[tuple[int, int] | None, float]:
+    """在「選擇培育賽馬娘」下方头像网格（y=590..1040）中搜寻目标马娘头像，返回点击中心与置信分。"""
+    tpl = _load_uma_template_bgr(target_uid)
+    img = _imread_bgr(shot)
+    if tpl is None or img is None:
+        return None, 0.0
+    y0, y1, x0, x1 = 590, 1040, 16, 704
+    roi = img[y0:y1, x0:x1]
+    if roi.size == 0:
+        return None, 0.0
+
+    best_score = 0.0
+    best_pt: tuple[int, int] | None = None
+    for sz in (74, 86, 98, 110, 124):
+        if roi.shape[0] < sz or roi.shape[1] < sz:
             continue
-        if _RE_TP_DRINK.search(ln.text):
-            drink_y = ln.cy
-            break
-    # 在道具行右侧寻找亮绿色「使用」按钮
-    use_btn: tuple[int, int] | None = None
-    if drink_y is not None:
-        y0, y1 = max(420, drink_y - 45), min(960, drink_y + 45)
-        if _green_ratio(shot, (470, y0, 660, y1)) >= 0.25:
-            use_btn = (565, (y0 + y1) // 2)
-    # 若已经是二次确认弹窗（「使用」确定），找下半屏绿按钮（排除含宝石字样）
-    confirm_btn: tuple[int, int] | None = None
-    full_txt = _ocr_text(shot, (40, 350, 680, 960), scale=2)
-    if use_btn is None and not any(bad in full_txt for bad in _FORBIDDEN_TP_WORDS):
-        if any(k in full_txt for k in ("精力", "能量", "恢復", "回復")) and _green_ratio(shot, (380, 760, 650, 960)) >= 0.25:
-            gb = screen.find_green_button(shot)
-            if gb and 760 <= gb[1] <= 980 and gb[0] >= 380:
-                confirm_btn = gb
-    return {
-        "page": "tp_popup",
-        "drink_y": drink_y,
-        "use_btn": use_btn,
-        "confirm_btn": confirm_btn,
-        "has_item": (use_btn is not None) or (confirm_btn is not None),
-    }
+        t_rs = cv2.resize(tpl, (sz, sz), interpolation=cv2.INTER_AREA)
+        res = cv2.matchTemplate(roi, t_rs, cv2.TM_CCOEFF_NORMED)
+        _, mx, _, loc = cv2.minMaxLoc(res)
+        if float(mx) > best_score:
+            best_score = float(mx)
+            best_pt = (x0 + int(loc[0]) + sz // 2, y0 + int(loc[1]) + sz // 2)
+
+    if best_pt is not None and best_score >= 0.72:
+        return best_pt, round(best_score, 4)
+    return None, round(best_score, 4)
 
 
-def classify_start_page(shot: str | Path, scenario=None) -> dict:
-    """对当前截图做开局链路页面分类（剧本判定通过 `scenario` 插件解耦）。"""
+# ------------------------------------------------------------ 借用支援卡识别与挑选
+
+def match_card_in_crop(crop_bgr: np.ndarray, *, target_card_id: str | None = None) -> dict[str, Any]:
+    """用 `cards.py` 的插画模板索引 + 可选 ORB 局部特征识别单张支援卡卡面。"""
+    out: dict[str, Any] = {"card_id": None, "score": 0.0, "margin": 0.0, "target_score": 0.0, "matched_target": False}
+    if crop_bgr is None or crop_bgr.size == 0:
+        return out
+    q = cards_mod.query_patch(crop_bgr)
+    if q is None:
+        return out
+    templates = cards_mod.load_index()
+    scores = [
+        (cid, float(cv2.matchTemplate(tpl, q, cv2.TM_CCOEFF_NORMED).max()))
+        for cid, tpl in templates.items()
+    ]
+    if not scores:
+        return out
+    scores.sort(key=lambda kv: kv[1], reverse=True)
+    best_id, best = scores[0]
+    second = scores[1][1] if len(scores) > 1 else 0.0
+    margin = best - second
+    out["score"] = round(best, 4)
+    out["margin"] = round(margin, 4)
+    if best >= 0.45 and margin >= 0.06:
+        out["card_id"] = str(best_id)
+
+    if target_card_id:
+        tgt = str(target_card_id).strip()
+        tgt_score = next((s for cid, s in scores if str(cid) == tgt), 0.0)
+        out["target_score"] = round(tgt_score, 4)
+        # 模板直接头名命中，或与头名极接近且绝对分高
+        if str(best_id) == tgt and best >= 0.48 and margin >= 0.06:
+            out["matched_target"] = True
+            out["card_id"] = tgt
+        elif tgt_score >= 0.56 and (best - tgt_score) <= 0.03:
+            # 用 ORB 关键点做二次复核（参考 MaaUma career_setup_friend_support.py）
+            tpl_file = cards_mod.CARDS / f"{tgt}.png"
+            if tpl_file.is_file():
+                tpl_full = _imread_bgr(tpl_file)
+                if tpl_full is not None and _orb_card_verify(tpl_full, crop_bgr):
+                    out["matched_target"] = True
+                    out["card_id"] = tgt
+    return out
+
+
+def _orb_card_verify(template_bgr: np.ndarray, crop_bgr: np.ndarray) -> bool:
+    """轻量 ORB 特征比对复核，避免卡面极相似时误认（参考 MaaUma career_setup_friend_support）。"""
+    try:
+        g1 = cv2.cvtColor(template_bgr, cv2.COLOR_BGR2GRAY)
+        g2 = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2GRAY)
+        orb = cv2.ORB_create(nfeatures=500)
+        kp1, d1 = orb.detectAndCompute(g1, None)
+        kp2, d2 = orb.detectAndCompute(g2, None)
+        if d1 is None or d2 is None or len(kp1) < 12 or len(kp2) < 12:
+            return False
+        good = []
+        for pair in cv2.BFMatcher(cv2.NORM_HAMMING).knnMatch(d1, d2, k=2):
+            if len(pair) == 2 and pair[0].distance < 0.75 * pair[1].distance:
+                good.append(pair[0])
+        return len(good) >= 18
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def check_deck_borrow_slot(shot: str | Path, target_card_id: str) -> dict[str, Any]:
+    """检查「編組支援卡片」页第 6 格（借用位）是否已经是目标借用卡。"""
+    img = _imread_bgr(shot)
+    if img is None:
+        return {"matched_target": False, "card_id": None, "score": 0.0}
+    # 尝试 3 个稍微偏移的裁切框，适配台服/国服微小的边框差异
+    best_res: dict[str, Any] = {"matched_target": False, "card_id": None, "score": 0.0, "target_score": 0.0}
+    for box in (
+        (482, 560, 646, 785),
+        (472, 548, 654, 795),
+        (488, 578, 640, 778),
+    ):
+        x0, y0, x1, y1 = box
+        res = match_card_in_crop(img[y0:y1, x0:x1], target_card_id=target_card_id)
+        if res.get("matched_target"):
+            return res
+        if res.get("target_score", 0.0) > best_res.get("target_score", 0.0):
+            best_res = res
+    return best_res
+
+
+def find_borrow_card_in_friend_picker(shot: str | Path, target_card_id: str) -> dict[str, Any]:
+    """在「選擇好友」列表页扫描所有可见好友卡面，找目标 `target_card_id` 的点击坐标。"""
+    img = _imread_bgr(shot)
+    if img is None:
+        return {"found": False, "tap": None, "candidates": []}
+
+    h, w = img.shape[:2]
+    # 1) 扫描固定 5 行候选框 + 滑动步长扫描左侧卡面列（适配列表任意滚动位置！）
+    boxes: list[tuple[int, int, int, int]] = list(FRIEND_CARD_BBOXES)
+    # 动态定位左侧卡面列（x=28..152）里高饱和度连续纵向色带，兼容滚动后错位的卡片行
+    col = img[170:1080, 32:148]
+    if col.size > 0:
+        hsv = cv2.cvtColor(col, cv2.COLOR_BGR2HSV)
+        row_sat = ((hsv[:, :, 1] > 55) & (hsv[:, :, 2] > 60)).mean(axis=1)
+        in_band = False
+        start = 0
+        for idx, val in enumerate(row_sat):
+            if val > 0.30 and not in_band:
+                start = idx
+                in_band = True
+            elif val <= 0.30 and in_band:
+                if idx - start >= 95:
+                    boxes.append((28, 170 + start, 152, min(h, 170 + idx)))
+                in_band = False
+        if in_band and len(row_sat) - start >= 95:
+            boxes.append((28, 170 + start, 152, min(h, 170 + len(row_sat))))
+
+    # 去重接近的 y 框
+    dedup_boxes: list[tuple[int, int, int, int]] = []
+    for b in boxes:
+        if b[3] - b[1] < 80 or b[3] > 1100:
+            continue
+        if not any(abs(b[1] - prev[1]) <= 24 for prev in dedup_boxes):
+            dedup_boxes.append(b)
+
+    candidates: list[dict[str, Any]] = []
+    best_hit: dict[str, Any] | None = None
+    for b in dedup_boxes:
+        x0, y0, x1, y1 = b
+        res = match_card_in_crop(img[y0:y1, x0:x1], target_card_id=target_card_id)
+        entry = {"bbox": b, "cy": (y0 + y1) // 2, **res}
+        candidates.append(entry)
+        if res.get("matched_target"):
+            if best_hit is None or res["target_score"] > best_hit["target_score"]:
+                best_hit = entry
+
+    if best_hit is not None:
+        return {
+            "found": True,
+            "tap": (360, int(best_hit["cy"])),
+            "match": best_hit,
+            "candidates": candidates,
+        }
+    return {"found": False, "tap": None, "candidates": candidates}
+
+
+def _find_refresh_button(shot: str | Path) -> tuple[int, int]:
+    """在好友列表页定位「更新 / 刷新」按钮。"""
+    lines = _ocr_lines(shot, (440, 920, 710, 1240), scale=2)
+    for ln in lines:
+        txt = lr.compact(ln.text)
+        if any(lbl in txt for lbl in lr.REFRESH_LABELS):
+            return (int(ln.cx), int(ln.cy))
+    return (648, 1005)
+
+
+def _detect_tp_popup(
+    shot: str | Path,
+    *,
+    mode: str = "bottle",
+    jewel_used: int = 0,
+    jewel_cap: int = 3,
+) -> dict[str, Any] | None:
+    """识别 TP 恢复弹窗（兼容旧调用与单元测试 patch 点）。"""
+    return tp_refill.analyze_tp_popup(shot, mode=mode, jewel_used=jewel_used, jewel_cap=jewel_cap)
+
+
+# ------------------------------------------------------------ 页面分类主入口
+
+def classify_start_page(
+    shot: str | Path,
+    scenario=None,
+    *,
+    tp_mode: str = "bottle",
+    jewel_used: int = 0,
+    jewel_cap: int = 3,
+) -> dict[str, Any]:
+    """对当前截图做开局链路页面分类（支持台服 + 国服双服，剧本判定通过 `scenario` 插件解耦）。"""
     if scenario is None:
         from app.scenarios import get_scenario
 
@@ -124,18 +387,21 @@ def classify_start_page(shot: str | Path, scenario=None) -> dict:
         return {"page": "career_home"}
 
     # 1. 优先识别 TP 恢复弹窗（防止遮挡背景被误判成卡组页）
-    tp = _detect_tp_popup(shot)
+    try:
+        tp = _detect_tp_popup(shot, mode=tp_mode, jewel_used=jewel_used, jewel_cap=jewel_cap)
+    except TypeError:
+        tp = _detect_tp_popup(shot)
     if tp is not None:
         return tp
 
-    # 2. 顶部标题区 OCR（y=120..260）
+    # 2. 顶部标题区与底部按钮区 OCR
     top_txt = _ocr_text(shot, (0, 120, 720, 265), scale=2)
     bot_txt = _ocr_text(shot, (0, 940, 720, 1140), scale=2)
-    continue_green = _green_ratio(shot, (220, 1045, 500, 1118)) >= 0.30
+    continue_green = _green_ratio(shot, (220, 1045, 500, 1118)) >= 0.28
 
-    if "選擇劇本" in top_txt or "选择剧本" in top_txt:
+    if lr.contains_any(top_txt, lr.SCENARIO_SELECT_TITLES):
         matched, extra = scenario.match_scenario_select(shot, bot_txt)
-        res = {
+        res: dict[str, Any] = {
             "page": "scenario_select",
             "matched": matched,
             "scenario": scenario.name,
@@ -144,16 +410,15 @@ def classify_start_page(shot: str | Path, scenario=None) -> dict:
         res.update(extra)
         return res
 
-    if "選擇培育" in top_txt or "选择培育" in top_txt:
+    if lr.contains_any(top_txt, lr.UMA_SELECT_TITLES):
         return {"page": "uma_select", "can_continue": continue_green}
 
-    if "選擇繼承" in top_txt or "选择继承" in top_txt:
+    if lr.contains_any(top_txt, lr.LEGACY_SELECT_TITLES):
         return {"page": "legacy_select", "can_continue": continue_green}
 
-    if "編組支援" in top_txt or "编组支援" in top_txt:
-        m = _RE_DECK_NUM.search(top_txt)
+    if lr.contains_any(top_txt, lr.DECK_SELECT_TITLES):
+        m = lr.RE_DECK_NUM.search(top_txt)
         deck_num = int(m.group(1)) if m else None
-        # 好友槽若为空，開始培育按钮会变灰（green_ratio < 0.30）
         return {
             "page": "deck_select",
             "deck_num": deck_num,
@@ -161,23 +426,32 @@ def classify_start_page(shot: str | Path, scenario=None) -> dict:
             "friend_empty": not continue_green,
         }
 
-    if "選擇好友" in top_txt or "选择好友" in top_txt or "租借" in top_txt:
+    if lr.contains_any(top_txt, lr.FRIEND_PICKER_TITLES):
         return {"page": "friend_picker"}
 
-    # 3. 開始培育確認弹窗（有「開始培育」或「消費TP」字样 + 绿按钮）
-    modal_txt = _ocr_text(shot, (60, 260, 660, 980), scale=2)
-    if any(k in modal_txt for k in ("開始培育", "开始培育", "培育開始確認", "消費TP", "消耗TP")):
-        if not any(bad in modal_txt for bad in _FORBIDDEN_TP_WORDS):
+    # 3. 開始培育確認弹窗（有「開始培育/最终确认/消費TP」字样 + 绿按钮，排除商城词）
+    modal_txt = _ocr_text(shot, (40, 240, 680, 1020), scale=2)
+    if lr.contains_any(modal_txt, lr.START_CONFIRM_KEYWORDS):
+        if not lr.contains_any(modal_txt, lr.FORBIDDEN_SHOP_WORDS):
             gb = screen.find_green_button(shot)
-            if gb and 760 <= gb[1] <= 1160:
+            if gb and 740 <= gb[1] <= 1180:
                 return {"page": "start_confirm", "confirm_btn": gb}
 
-    # 4. 大厅主界面（右下角绿色「培育」模板 + 底部导航）
+    # 4. 大厅常见公告/活动确认/通行证续费提示/误入一并编组页 → 安全点取消/关闭
+    if lr.contains_any(top_txt + modal_txt, ("一併編組支援", "一供編組支援", "一并编组支援", "編組中的支援卡片")):
+        return {"page": "dismiss_popup", "tap": (180, 1184)}
+    if lr.contains_any(modal_txt, lr.DISMISSIBLE_LOBBY_POPUP_WORDS) and not lr.contains_any(modal_txt, lr.FORBIDDEN_SHOP_WORDS):
+        lines = _ocr_lines(shot, (40, 600, 680, 1180), scale=2)
+        for ln in lines:
+            if lr.compact(ln.text) in lr.TP_CLOSE_LABELS:
+                return {"page": "dismiss_popup", "tap": (int(ln.cx), int(ln.cy))}
+
+    # 5. 大厅主界面（右下角绿色「培育」模板）
     lobby_score = _tpl_score(shot, LOBBY_CAREER_TPL, (440, 1040, 640, 1160))
     if lobby_score >= 0.78:
         return {"page": "lobby_home", "lobby_score": round(lobby_score, 3)}
 
-    # 5. 开场动画/跳过/确认页/开场剧情对话/剧本开局特有弹窗
+    # 6. 开场动画/跳过/确认页/开场剧情对话/剧本开局特有弹窗
     popup_tap = scenario.opening_popup_tap(shot)
     if popup_tap is not None:
         return {"page": "opening_scene", "tap": popup_tap}
@@ -186,22 +460,32 @@ def classify_start_page(shot: str | Path, scenario=None) -> dict:
         return {"page": "opening_scene", "tap": skip}
     gb = screen.find_green_button(shot)
     if gb is not None and 760 <= gb[1] < 1200:
-        return {"page": "opening_scene", "tap": gb}
-    if any(k in bot_txt for k in ("繼承完畢", "靈感Lv", "測試大會", "收穫", "開始")) or ("舉辦剩餘" in top_txt):
+        # 防误点：跳过牌组页右侧「自動編組」(571,929) 与一并编组页「決定」(515,1187)
+        if not (abs(gb[0] - 571) <= 40 and abs(gb[1] - 929) <= 35) and not (abs(gb[0] - 515) <= 40 and abs(gb[1] - 1185) <= 35):
+            return {"page": "opening_scene", "tap": gb}
+    if any(k in bot_txt for k in ("繼承完畢", "继承完毕", "靈感Lv", "灵感Lv", "測試大會", "测试大会", "收穫", "收获", "開始", "开始")) or ("舉辦剩餘" in top_txt or "举办剩余" in top_txt):
         return {"page": "opening_scene", "tap": (360, 900)}
 
     return {"page": "unknown", "top": top_txt[:60], "bot": bot_txt[:60]}
 
 
+# ------------------------------------------------------------ 自动开局执行主循环
+
 def run_start_career(
     adb,
     *,
     deck_index: int = 1,
+    target_uma_id: str = "",
+    target_uma_name: str = "",
+    borrow_card_id: str = "",
+    tp_refill_mode: str = "bottle",
+    tp_jewel_cap: int = 3,
+    force_refill_once: bool = False,
     dry: bool = False,
-    max_steps: int = 35,
+    max_steps: int = 60,
     shot_dir: Path | None = None,
     scenario=None,
-) -> dict:
+) -> dict[str, Any]:
     """从大厅自动进入目标剧本培育，直到到达育成主界面 (`screen.at_home == True`)。"""
     explicit_scenario = scenario is not None
     if scenario is None:
@@ -212,86 +496,215 @@ def run_start_career(
     save_dir = shot_dir or Path(r"F:\UmaAuto\runtime\img")
     save_dir.mkdir(parents=True, exist_ok=True)
 
+    target_uid = resolve_uma_id(target_uma_id)
+    borrow_cid = str(borrow_card_id or "").strip()
+    if borrow_cid and not borrow_cid.isdigit():
+        borrow_cid = ""
+
+    jewel_used = 0
+    did_force_refill = False
+    uma_scrolls = 0
+    uma_verified = not bool(target_uid)
+    friend_scrolls = 0
+    friend_refreshes = 0
+    borrow_verified = not bool(borrow_cid)
+
     last_page: str | None = None
     same_count = 0
     unknown_count = 0
+    started_career = False
 
     for step in range(1, max_steps + 1):
         shot = save_dir / f"career_start_{step:02d}.png"
         adb.screenshot(shot)
-        info = classify_start_page(shot, scenario=scenario) if explicit_scenario else classify_start_page(shot)
+        try:
+            info = (
+                classify_start_page(shot, scenario=scenario, tp_mode=tp_refill_mode, jewel_used=jewel_used, jewel_cap=tp_jewel_cap)
+                if explicit_scenario
+                else classify_start_page(shot, tp_mode=tp_refill_mode, jewel_used=jewel_used, jewel_cap=tp_jewel_cap)
+            )
+        except TypeError:
+            info = classify_start_page(shot, scenario=scenario) if explicit_scenario else classify_start_page(shot)
         page = info["page"]
         print(f"[start {step:02d}] page={page} info={info}")
 
         if page == "career_home":
             print("[start] 已进入育成主界面")
-            return {"ok": True, "steps": step}
+            return {"ok": True, "steps": step, "jewel_used": jewel_used}
+
+        if started_career and page in ("uma_select", "legacy_select", "scenario_select"):
+            # 已点过開始培育进入开场演出，开场横幅里的「培育賽馬娘」字样不能误判为选马页
+            page = "opening_scene"
+            info = {"page": "opening_scene", "tap": (360, 900)}
 
         if dry:
             return {"ok": True, "dry": True, "info": info}
 
-        if page == last_page and page not in ("scenario_select", "deck_select", "opening_scene", "unknown"):
+        if page == last_page and page not in (
+            "scenario_select", "uma_select", "deck_select", "friend_picker", "tp_popup", "opening_scene", "unknown"
+        ):
             same_count += 1
-            if same_count >= 4:
+            if same_count >= 5:
                 return {"ok": False, "reason": f"页面 {page} 连续停滞无进展"}
         else:
             same_count = 0
             last_page = page
 
-        if page == "lobby_home":
+        if page == "dismiss_popup":
             unknown_count = 0
-            adb.tap(*LOBBY_CAREER_BTN, settle=2.0)
+            adb.tap(*info["tap"], settle=1.5)
+
+        elif page == "lobby_home":
+            unknown_count = 0
+            if force_refill_once and not did_force_refill:
+                did_force_refill = True
+                refill_mode = tp_refill_mode if tp_refill_mode in ("bottle", "jewel") else "jewel"
+                print(f"[start] 按实测要求在大厅主动补 1 次体力（mode={refill_mode}, cap={tp_jewel_cap}）…")
+                rf = tp_refill.run_tp_refill_once(
+                    adb,
+                    mode=refill_mode,
+                    jewel_used=jewel_used,
+                    jewel_cap=max(1, tp_jewel_cap),
+                    open_from_top_bar=True,
+                    shot_dir=save_dir,
+                )
+                jewel_used = int(rf.get("jewel_used", jewel_used))
+                if not rf.get("ok"):
+                    return {"ok": False, "reason": f"主动补体力测试未完成：{rf.get('reason')}"}
+                print(f"[start] 主动补体力完成（方式={rf.get('kind')}，萝卜已用={jewel_used}），继续点培育")
+                continue
+            adb.tap(*LOBBY_CAREER_BTN, settle=1.2)
+
         elif page == "scenario_select":
             unknown_count = 0
             if info.get("matched", info.get("is_uaf")):
                 if not info.get("can_continue"):
                     return {"ok": False, "reason": f"{scenario.display_name} 剧本页「繼續」按钮不可用"}
-                adb.tap(*CONTINUE_BTN, settle=2.0)
+                adb.tap(*CONTINUE_BTN, settle=1.2)
             else:
-                adb.tap(*SCENARIO_NEXT_ARROW, settle=1.0)
+                adb.tap(*SCENARIO_NEXT_ARROW, settle=0.7)
+
         elif page == "uma_select":
             unknown_count = 0
+            if target_uid and not uma_verified:
+                matched, detail = _current_selected_uma_matches(shot, target_uid, target_uma_name)
+                if matched:
+                    uma_verified = True
+                    print(f"[start] 当前已选中目标马娘 {target_uid} ({detail}) → 点繼續")
+                else:
+                    pt, sc = _find_uma_in_grid(shot, target_uid)
+                    if pt is not None:
+                        print(f"[start] 在列表找到目标马娘 {target_uid} (score={sc}) → 点 {pt}")
+                        adb.tap(*pt, settle=0.9)
+                        uma_verified = True
+                        continue
+                    if uma_scrolls < 10:
+                        uma_scrolls += 1
+                        print(f"[start] 当前屏未找到目标马娘 {target_uid} (best={sc})，向下滑动第 {uma_scrolls}/10 次")
+                        adb.swipe(360, 960, 360, 660, ms=420)
+                        time.sleep(1.1)
+                        continue
+                    return {"ok": False, "reason": f"翻页 10 次仍未在马娘列表找到目标马娘 {target_uid}（{target_uma_name}）"}
             if not info.get("can_continue"):
                 return {"ok": False, "reason": "马娘选择页「繼續」按钮不可用"}
-            adb.tap(*CONTINUE_BTN, settle=2.0)
+            adb.tap(*CONTINUE_BTN, settle=1.3)
+
         elif page == "legacy_select":
             unknown_count = 0
             if not info.get("can_continue"):
                 return {"ok": False, "reason": "种马选择页存在空槽或借用次数耗尽，安全停手"}
-            adb.tap(*CONTINUE_BTN, settle=2.0)
+            adb.tap(*CONTINUE_BTN, settle=1.3)
+
         elif page == "deck_select":
             unknown_count = 0
             cur_deck = info.get("deck_num")
             if cur_deck is not None and cur_deck != deck_index:
-                adb.tap(*DECK_NEXT_ARROW, settle=1.0)
-            elif info.get("friend_empty"):
-                adb.tap(*FRIEND_SLOT_POS, settle=1.5)
-            else:
-                adb.tap(*CONTINUE_BTN, settle=2.0)
+                arrow = DECK_PREV_ARROW if cur_deck > deck_index else DECK_NEXT_ARROW
+                adb.tap(*arrow, settle=1.0)
+                continue
+            if info.get("friend_empty"):
+                borrow_verified = not bool(borrow_cid)
+                adb.tap(*FRIEND_SLOT_POS, settle=1.6)
+                continue
+            if borrow_cid and not borrow_verified:
+                slot_res = check_deck_borrow_slot(shot, borrow_cid)
+                print(f"[start] 核对借用槽：目标={borrow_cid} 识别={slot_res}")
+                if slot_res.get("matched_target"):
+                    borrow_verified = True
+                    print(f"[start] 第 6 格借用位已是目标卡 {borrow_cid}，直接开始培育！")
+                else:
+                    print(f"[start] 第 6 格不是目标卡 {borrow_cid}（当前识别={slot_res.get('card_id')}），点开好友列表换卡")
+                    adb.tap(*FRIEND_SLOT_POS, settle=1.6)
+                    continue
+            adb.tap(*CONTINUE_BTN, settle=2.0)
+
         elif page == "friend_picker":
             unknown_count = 0
-            adb.tap(*FRIEND_FIRST_ROW, settle=1.5)
+            if not borrow_cid:
+                adb.tap(*FRIEND_FIRST_ROW, settle=1.5)
+                continue
+            res = find_borrow_card_in_friend_picker(shot, borrow_cid)
+            if res.get("found") and res.get("tap"):
+                print(f"[start] 好友列表找到目标借用卡 {borrow_cid} (score={res['match']['target_score']}) → 点 {res['tap']}")
+                borrow_verified = True
+                friend_scrolls = 0
+                adb.tap(*res["tap"], settle=1.6)
+                continue
+            if friend_scrolls < 3:
+                friend_scrolls += 1
+                print(f"[start] 好友列表当前屏未见目标卡 {borrow_cid}，下滑翻页第 {friend_scrolls}/3 次")
+                adb.swipe(360, 920, 360, 380, ms=450)
+                time.sleep(1.2)
+                continue
+            if friend_refreshes < 5:
+                friend_refreshes += 1
+                friend_scrolls = 0
+                rbtn = _find_refresh_button(shot)
+                print(f"[start] 翻到底未找到目标卡 {borrow_cid}，点刷新按钮 {rbtn}（第 {friend_refreshes}/5 次）")
+                adb.tap(*rbtn, settle=2.0)
+                continue
+            return {"ok": False, "reason": f"好友列表翻页并刷新 5 次仍未找到目标借用支援卡 {borrow_cid}，安全停手"}
+
         elif page == "start_confirm":
             unknown_count = 0
             btn = info.get("confirm_btn")
             if not btn:
                 return {"ok": False, "reason": "開始培育確認弹窗未找到绿色按钮"}
-            adb.tap(*btn, settle=2.5)
+            started_career = True
+            adb.tap(*btn, settle=2.0)
+
         elif page == "tp_popup":
             unknown_count = 0
-            if not info.get("has_item"):
-                return {"ok": False, "reason": "TP 不足且未检测到可用 TP 恢复道具（严禁使用宝石），安全停手"}
-            btn = info.get("use_btn") or info.get("confirm_btn")
-            adb.tap(*btn, settle=1.8)
+            # 兼容旧结构 mock（含 has_item / use_btn / confirm_btn）
+            if "has_item" in info:
+                if not info.get("has_item"):
+                    return {"ok": False, "reason": "TP 不足且未检测到可用 TP 恢复道具，安全停手"}
+                btn = info.get("use_btn") or info.get("confirm_btn")
+                if btn:
+                    adb.tap(*btn, settle=1.8)
+                continue
+            rf = tp_refill.run_tp_refill_once(
+                adb,
+                mode=tp_refill_mode,
+                jewel_used=jewel_used,
+                jewel_cap=tp_jewel_cap,
+                open_from_top_bar=False,
+                shot_dir=save_dir,
+            )
+            jewel_used = int(rf.get("jewel_used", jewel_used))
+            if not rf.get("ok"):
+                return {"ok": False, "reason": rf.get("reason") or "TP 不足恢复失败，安全停手"}
+            print(f"[start] TP 恢复成功（方式={rf.get('kind')}，萝卜已用={jewel_used}/{tp_jewel_cap}）")
+
         elif page == "opening_scene":
             unknown_count = 0
             tap = info.get("tap") or OPENING_SKIP_POS
-            adb.tap(*tap, settle=1.5)
+            adb.tap(*tap, settle=0.5)
+
         else:
             unknown_count += 1
-            if unknown_count >= 12:
+            if unknown_count >= 25:
                 return {"ok": False, "reason": f"连续 {unknown_count} 帧未知页面，安全停手：{info}"}
-            # 过场加载/开场继承演出期间短暂等待，不瞎点
-            time.sleep(2.0)
+            time.sleep(0.5)
 
     return {"ok": False, "reason": f"超过最大步数 {max_steps} 仍未进入育成主界面"}

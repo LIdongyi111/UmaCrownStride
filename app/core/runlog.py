@@ -129,11 +129,16 @@ class RunLog:
         return str(path.relative_to(self.dir))
 
     def shot(self, turn: int, src: str | Path, tag: str) -> str | None:
-        """把 runtime/img 里的截图复制进 shots/，返回相对路径（源不存在就返回 None）。"""
+        """把 runtime/img 或内存帧复制进 shots/，返回相对路径（源不存在就返回 None）。"""
+        from app.core import frame_store
+
         src = Path(src)
+        dst = self.dir / "shots" / f"t{int(turn):03d}_{tag}.png"
+        if frame_store.has_frame(src):
+            saved = frame_store.save_png(src, dst)
+            return str(saved.relative_to(self.dir)) if saved is not None else None
         if not src.exists():
             return None
-        dst = self.dir / "shots" / f"t{int(turn):03d}_{tag}.png"
         try:
             shutil.copy2(src, dst)
         except OSError:

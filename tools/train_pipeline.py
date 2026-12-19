@@ -72,6 +72,7 @@ def run_selfplay(
     samples_per_file: int,
     search_n: int,
     max_depth_full_prob: float = 1.0,
+    card_rand_type: int = 2,
 ) -> Path:
     if not SELFPLAY_EXE.exists():
         raise FileNotFoundError(
@@ -92,7 +93,7 @@ def run_selfplay(
         "searchCpuct": 1.0,
         "policyDelta": 100.0,
         "maxDepth_fullProb": max_depth_full_prob,
-        "cardRandType": 2,
+        "cardRandType": card_rand_type,
     }
     sp_cfg.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"[selfplay] 写入配置 → {sp_cfg}")
@@ -173,12 +174,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--modelparam", nargs="+", type=int, default=[1, 64, 1, 128, 128], help="模型维度参数")
     ap.add_argument("--steps", type=int, default=200, help="训练步数（--maxstep）")
     ap.add_argument("--batchsize", type=int, default=128, help="训练 batchsize")
+    ap.add_argument("--lrscale", type=float, default=1.0, help="学习率倍率（默认 1.0）")
+    ap.add_argument("--wdscale", type=float, default=1.0, help="权重衰减防过拟合倍率（默认 1.0）")
     ap.add_argument("--gpu", type=int, default=0, help="GPU 编号（-1 表示 CPU）")
     ap.add_argument("--new", action="store_true", help="从头新建权重而非续训")
     ap.add_argument("--threads", type=int, default=4, help="Selfplay 线程数")
     ap.add_argument("--max-files", type=int, default=2, help="Selfplay 生成文件数")
     ap.add_argument("--samples-per-file", type=int, default=64, help="每个 .npz 文件的样本数")
     ap.add_argument("--search-n", type=int, default=256, help="Selfplay 每步搜索次数")
+    ap.add_argument("--max-depth-full-prob", type=float, default=1.0, help="Selfplay 推演到底概率（0~1）")
+    ap.add_argument("--card-rand-type", type=int, default=2, help="Selfplay 卡组随机方式（0~3）")
     ap.add_argument("--deploy", action="store_true", help="将导出的 model.onnx 部署到 runtime/umaai_bin/db/model.onnx")
     ap.add_argument("--verify-engine", action="store_true", help="用 UmaAi.exe 沙盒实测加载导出后的 model.onnx")
     args = ap.parse_args(argv)
@@ -205,6 +210,7 @@ def main(argv: list[str] | None = None) -> int:
     # 1. 数据准备
     data_path: Path
     if args.selfplay or (args.smoke and SELFPLAY_EXE.exists() and not args.data):
+        print("[stage 1/4] AI 自我对练攒题中…", flush=True)
         sp_out = ROOT / "runtime" / "selfplay" / savename
         data_path = run_selfplay(
             sp_out,
@@ -212,11 +218,14 @@ def main(argv: list[str] | None = None) -> int:
             max_files=2 if args.smoke else args.max_files,
             samples_per_file=16 if args.smoke else args.samples_per_file,
             search_n=32 if args.smoke else args.search_n,
-            max_depth_full_prob=0.25 if args.smoke else 1.0,
+            max_depth_full_prob=0.25 if args.smoke else args.max_depth_full_prob,
+            card_rand_type=args.card_rand_type,
         )
     elif args.data:
+        print(f"[stage 1/4] 复用已有样本目录：{args.data}", flush=True)
         data_path = Path(args.data).resolve()
     elif args.smoke:
+        print("[stage 1/4] 生成冒烟验证样本…", flush=True)
         smoke_npz = ROOT / "runtime" / "selfplay" / savename / "smoke_synthetic.npz"
         data_path = _make_smoke_npz(py, smoke_npz, n_samples=64)
     else:
@@ -225,6 +234,7 @@ def main(argv: list[str] | None = None) -> int:
     val_path = Path(args.val_data).resolve() if args.val_data else data_path
 
     # 2. PyTorch 训练
+    print("[stage 2/4] 显卡学习神经网络中…", flush=True)
     train_cmd = [
         str(py),
         "train.py",
@@ -237,6 +247,8 @@ def main(argv: list[str] | None = None) -> int:
         "--savestep", str(max(1, steps)),
         "--infostep", str(max(1, min(steps, 100))),
         "--batchsize", str(batchsize),
+        "--lrscale", str(args.lrscale),
+        "--wdscale", str(args.wdscale),
         "--gpu", str(args.gpu),
     ]
     if new_flag:
@@ -244,6 +256,7 @@ def main(argv: list[str] | None = None) -> int:
     _run(train_cmd, cwd=TRAIN_DIR)
 
     # 3. 导出 ONNX 并数值验证
+    print("[stage 3/4] 打包导出 ONNX 脑子并做数值核验…", flush=True)
     ckpt_path = ROOT / "umaai_src" / "saved_models" / savename / "model.pth"
     onnx_out = ROOT / "runtime" / "models" / f"{savename}.onnx"
     _run(
@@ -256,7 +269,8 @@ def main(argv: list[str] | None = None) -> int:
         cwd=TRAIN_DIR,
     )
 
-    # 4. 可选沙盒推理验证
+    # 4. 可选沙盒推理验证与部署
+    print("[stage 4/4] 沙盒体检与部署脑子…", flush=True)
     if verify_engine:
         verify_with_umaai(onnx_out)
 

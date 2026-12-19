@@ -80,10 +80,11 @@ def find_confirm(shot: str | Path) -> tuple[int, int] | None:
     import numpy as np
     from PIL import Image
 
-    img = np.asarray(Image.open(shot).convert("RGB"))
-    hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
+    from app.core import frame_store
+    img = frame_store.read_rgb(shot)
     y0 = 1085
-    sub = hsv[y0 : min(hsv.shape[0], y0 + 160)]
+    sub_rgb = img[y0 : min(img.shape[0], y0 + 160)]
+    sub = cv2.cvtColor(sub_rgb, cv2.COLOR_RGB2HSV)
     mask = (
         (sub[:, :, 0] >= 20)
         & (sub[:, :, 0] <= 42)
@@ -140,7 +141,8 @@ def find_green_button(shot: str | Path) -> tuple[int, int] | None:
     import numpy as np
     from PIL import Image
 
-    img = np.asarray(Image.open(shot).convert("RGB"))
+    from app.core import frame_store
+    img = frame_store.read_rgb(shot)
     hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
     mask = (
         (hsv[:, :, 0] >= 40)
@@ -167,25 +169,29 @@ def find_green_button(shot: str | Path) -> tuple[int, int] | None:
 
 
 def outing_available(shot: str | Path) -> bool:
-    """主界面「外出」按钮右上角有没有红色小人标（= 友人外出已解锁）。"""
+    """主界面「外出」按钮右上角有没有红色小人标（= 友人外出已解锁）。
+
+    收紧到外出按钮右上角小窗 (315..395, 1030..1110) + 紧凑比例校验，避免背景人物衣服/橙色按钮边缘误判。
+    """
     import cv2
     import numpy as np
-    from PIL import Image
 
-    img = np.asarray(Image.open(shot).convert("RGB"))
-    hsv = cv2.cvtColor(img, cv2.COLOR_RGB2HSV)
-    sub = hsv[1020:1130, 260:400]
-    if sub.size == 0:
+    from app.core import frame_store
+    img = frame_store.read_rgb(shot)
+    crop = img[1030:1110, 315:395]
+    if crop.size == 0:
         return False
+    sub = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
     mask = (
-        ((sub[:, :, 0] >= 155) | (sub[:, :, 0] <= 10))
-        & (sub[:, :, 1] > 120)
-        & (sub[:, :, 2] > 150)
+        ((sub[:, :, 0] >= 158) | (sub[:, :, 0] <= 8))
+        & (sub[:, :, 1] > 135)
+        & (sub[:, :, 2] > 155)
     ).astype(np.uint8)
     n, _, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
     for i in range(1, n):
         w, h, area = int(stats[i][2]), int(stats[i][3]), int(stats[i][4])
-        if 25 <= w <= 55 and 25 <= h <= 55 and area >= 300:
+        ratio = w / max(h, 1)
+        if 22 <= w <= 56 and 22 <= h <= 56 and 0.55 <= ratio <= 1.75 and area >= 320:
             return True
     return False
 
@@ -236,5 +242,8 @@ def training_screen_evidence(
     if extra_non_training is not None and not non_training:
         non_training = bool(extra_non_training(shot))
     ev["count"] = sum(1 for k, v in ev.items() if k not in ("count", "ribbon", "home") and v)
-    ev["is_training"] = (ev["ribbon"] or bool(ev.get("tiles"))) and not non_training
+    # 严防单点黄色误判成训练页（如比赛日主界面/选单）：ribbon 或 tiles 必须搭配至少一项训练页辅助特征
+    has_ribbon_ctx = bool(ev["ribbon"]) and (bool(ev["stats"]) or bool(ev["tile_row"]) or bool(ev.get("tiles")) or bool(ev.get("banner")))
+    has_tiles_ctx = bool(ev.get("tiles")) and (bool(ev["stats"]) or bool(ev["tile_row"]) or bool(ev.get("banner")))
+    ev["is_training"] = (has_ribbon_ctx or has_tiles_ctx) and not non_training
     return ev

@@ -45,14 +45,14 @@ def date_for_turn(turn: int | None) -> dict | None:
     }
 
 
-def _g1_on(turn: int, aptitude: dict | None) -> list[dict]:
+def _g1_on(turn: int, aptitude: dict | None, *, floor: str = "C") -> list[dict]:
     if not aptitude:
         return []
     d = date_for_turn(turn)
     if not d:
         return []
     cands = races.for_date(**d)
-    ok = races.pick(cands, aptitude)          # 跳 OP、场地/距离都要 ≥C（资质缺一个就跳过）
+    ok = races.pick(cands, aptitude, floor=floor)          # 跳 OP、场地/距离都要 ≥ floor
     return [r for r in ok if r.get("grade") == "G1"]
 
 
@@ -68,8 +68,16 @@ def _race_brief(r: dict) -> dict:
     }
 
 
-def make_plan(turn, turns_left, train_score, aptitude, fan_goal) -> dict:
-    """返回可 JSON 序列化的计划/决策，供 execute_turn 落日志。"""
+def make_plan(turn, turns_left, train_score, aptitude, fan_goal, *, config: dict | None = None) -> dict:
+    """返回可 JSON 序列化的计划/决策，供 execute_turn 落日志（支持动态策略配置覆盖）。"""
+    cfg = config if isinstance(config, dict) else {}
+    fan_enabled = bool(cfg.get("fan_enabled", True))
+    g1_thresh = int(cfg.get("g1_thresh", 100))
+    fallback_thresh = int(cfg.get("fallback_thresh", 70))
+    last_turn_must = bool(cfg.get("last_turn_must", True))
+    last_turn_window = max(1, int(cfg.get("last_turn_window", 1)))
+    min_apt = str(cfg.get("min_apt") or "C").strip().upper()
+
     fg = fan_goal or {}
     target = fg.get("target")
     remaining = fg.get("remaining")
@@ -84,8 +92,11 @@ def make_plan(turn, turns_left, train_score, aptitude, fan_goal) -> dict:
         "turns_left": turns_left,
         "deadline_turn": None,
         "train_score": train_score,
-        "train_score_threshold_g1": 100,
-        "train_score_threshold_fallback": 70,
+        "train_score_threshold_g1": g1_thresh,
+        "train_score_threshold_fallback": fallback_thresh,
+        "last_turn_must": last_turn_must,
+        "last_turn_window": last_turn_window,
+        "min_apt": min_apt,
         "fan_goal": {"is_fan": is_fan, "target": target, "remaining": remaining},
         "g1_turns": [],
         "current_is_g1": False,
@@ -93,6 +104,9 @@ def make_plan(turn, turns_left, train_score, aptitude, fan_goal) -> dict:
         "race_rule": "fan_plan_v1",
     }
 
+    if not fan_enabled:
+        plan["reason"] = "粉丝策略已在配置中关闭"
+        return plan
     if not is_fan:
         plan["reason"] = "当前目标不是累积粉丝目标"
         return plan
@@ -119,7 +133,7 @@ def make_plan(turn, turns_left, train_score, aptitude, fan_goal) -> dict:
 
     g1_turns = []
     for t in range(int(turn), deadline + 1):
-        g1 = _g1_on(t, aptitude)
+        g1 = _g1_on(t, aptitude, floor=min_apt)
         if g1:
             g1_turns.append({
                 "turn": t,
@@ -132,33 +146,33 @@ def make_plan(turn, turns_left, train_score, aptitude, fan_goal) -> dict:
     plan["current_is_g1"] = current_is_g1
     plan["later_g1"] = later_g1
 
-    # 最后回合无条件跑（在粉丝未达标的前提下）
-    if tl == 1:
+    # 截止窗口内必跑（默认最后 1 回合无条件跑）
+    if last_turn_must and tl <= last_turn_window:
         plan.update(want_race=True, mode="last",
-                    reason="粉丝目标截止的最后一个回合，粉丝仍未达标 → 直接跑比赛")
+                    reason=f"处于粉丝目标截止窗口（剩余 {tl} ≤ {last_turn_window} 回合）且未达标 → 直接跑比赛")
         return plan
     if train_score is None:
         plan["reason"] = "训练分读不到 → 不跑，继续听 UmaAi"
         return plan
 
     if current_is_g1:
-        if train_score <= 100:
+        if train_score <= g1_thresh:
             plan.update(want_race=True, mode="g1",
-                        reason=f"本回合有可跑 G1，训练分 {train_score} ≤100 → 跑比赛")
+                        reason=f"本回合有可跑 G1，训练分 {train_score} ≤{g1_thresh} → 跑比赛")
         elif later_g1:
-            plan["reason"] = (f"本回合 G1 但训练分 {train_score} >100，后面还有 G1 → 等后面的 G1")
+            plan["reason"] = (f"本回合 G1 但训练分 {train_score} >{g1_thresh}，后面还有 G1 → 等后面的 G1")
         else:
-            plan["reason"] = (f"本回合 G1 但训练分 {train_score} >100，后面没有 G1 → "
-                              "进入 ≤70 兜底/最后回合")
+            plan["reason"] = (f"本回合 G1 但训练分 {train_score} >{g1_thresh}，后面没有 G1 → "
+                              f"进入 ≤{fallback_thresh} 兜底/最后回合")
         return plan
 
     if not g1_turns:
-        if train_score <= 70:
+        if train_score <= fallback_thresh:
             plan.update(want_race=True, mode="fallback",
-                        reason=f"窗口内没有可跑 G1，训练分 {train_score} ≤70 → 跑比赛")
+                        reason=f"窗口内没有可跑 G1，训练分 {train_score} ≤{fallback_thresh} → 跑比赛")
         else:
-            plan["reason"] = (f"窗口内没有可跑 G1，训练分 {train_score} >70 → "
-                              "等 ≤70 的回合/最后回合")
+            plan["reason"] = (f"窗口内没有可跑 G1，训练分 {train_score} >{fallback_thresh} → "
+                              f"等 ≤{fallback_thresh} 的回合/最后回合")
         return plan
 
     plan["reason"] = "窗口内还有 G1 回合 → 等 G1 回合"
