@@ -132,7 +132,24 @@
       threads: 6,
       search_n: 256,
       full_prob: 1.0,
+      card_rand_type: 2,
+      modeltype: "ems",
       steps: 2000,
+      batchsize: 256,
+      deploy: true,
+      verify_engine: true,
+      new_weights: true,
+    },
+    overnight_tf: {
+      label: "开始通宵专精大强脑训练 (tf · 固定卡组)",
+      max_files: 48,
+      samples_per_file: 256,
+      threads: 6,
+      search_n: 256,
+      full_prob: 1.0,
+      card_rand_type: 0,
+      modeltype: "tf",
+      steps: 6000,
       batchsize: 256,
       deploy: true,
       verify_engine: true,
@@ -154,6 +171,59 @@
   };
 
   let weightConfig = JSON.parse(JSON.stringify(BUILTIN_PRESETS[0].weights));
+  let skillConfig = {
+    enabled: true,
+    buy_at_end: true,
+    dry_run: false,
+    mid_career_enabled: false,
+    mid_career_turns: [12, 36, 60],
+    mid_career_before_race_pt: 600,
+    mid_career_min_discount: 20,
+    mid_career_reserve_pt: 150,
+    max_mid_buys_per_trigger: 3,
+    must_buy: [],
+    priority_buy: [],
+    blacklist: [],
+    priority_sort_mode: "manual",
+    auto_fill_mode: "value_per_pt",
+    bundle_lower_for_upper: true,
+    filter_by_aptitude: true,
+    preferred_distances: [],
+    preferred_styles: [],
+    min_eval_value_ratio: 0.0,
+  };
+  let skillCatalog = [];
+  let skillCatalogByName = {};
+  let skillCatalogLoaded = false;
+  let cnCatalogCache = null;
+  const fixedDeckState = {
+    umaId: 0,
+    umaStars: 5,
+    cards: [
+      { id: 0, lb: 4 },
+      { id: 0, lb: 4 },
+      { id: 0, lb: 4 },
+      { id: 0, lb: 4 },
+      { id: 0, lb: 4 },
+      { id: 0, lb: 4 },
+    ],
+    blue: [18, 0, 0, 0, 0],
+  };
+  const FP_CARD_ALIASES = {
+    "鸣声雷动": "大鸣大放 大鸣 速大鸣 耐大鸣 duramente",
+    "万籁争鸣": "耐万籁 万籁 sounds of earth",
+    "黄金巨匠": "根巨匠 根黄金 巨匠 orfevre",
+    "都留岐凉花": "凉花 友人凉花 ryoka",
+    "神鹰": "速神鹰 酱鹰",
+    "曼城茶座": "智茶座 茶座 咖啡",
+    "目白麦昆": "智麦昆 麦昆",
+    "北部玄驹": "小北 北黑 速北黑 根小北",
+    "超级小海湾": "小溪 小海湾 耐小海湾",
+    "美妙姿势": "美妙 智美妙",
+    "佐岳鸣": "佐岳五月 佐岳",
+    "目白拉莫娜": "目白高峰 高峰",
+  };
+  const skFilterState = { rarity: "", cat: "", dist: "", style: "" };
   let customPresets = [];
   let modelsList = [];
   let datasetsList = [];
@@ -215,19 +285,19 @@
     const grid = byId("aiFiveStatWeightsGrid");
     if (!grid) return;
     grid.innerHTML = STAT_META.map((m, i) => `
-      <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 grid grid-cols-12 items-center gap-2">
-        <span class="col-span-2 text-center text-[11px] font-bold px-1.5 py-1 rounded border ${m.cls}">${m.name}</span>
+      <div class="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80 grid grid-cols-12 items-center gap-1.5">
+        <span class="col-span-2 text-center text-[11px] font-bold px-1 py-0.5 rounded border ${m.cls}">${m.name}</span>
         <div class="col-span-4 flex items-center gap-1.5" title="重要性倍率（默认 1.0，调高更爱练该项）">
           <input data-w-range="${i}" type="range" min="0" max="3" step="0.05" value="${weightConfig.fiveStatusWeight[i]}" class="w-full accent-indigo-600" />
-          <input data-w-num="${i}" type="number" min="0" max="5" step="0.05" value="${weightConfig.fiveStatusWeight[i]}" class="w-14 text-right font-mono font-bold bg-white border border-slate-300 rounded px-1 py-0.5 text-[11px]" />
+          <input data-w-num="${i}" type="number" min="0" max="5" step="0.05" value="${weightConfig.fiveStatusWeight[i]}" class="w-13 text-right font-mono font-bold bg-white border border-slate-300 rounded px-1 py-0.5 text-[11px]" />
         </div>
         <div class="col-span-3 flex items-center justify-end gap-1" title="最低保底目标值（填 0 表示不设下限）">
           <span class="text-[10px] text-slate-500">保底</span>
-          <input data-w-target="${i}" type="number" min="0" max="2500" step="50" value="${weightConfig.fiveStatusTarget[i]}" class="w-16 text-right font-mono font-bold bg-white border border-slate-300 rounded px-1 py-0.5 text-[11px]" />
+          <input data-w-target="${i}" type="number" min="0" max="2500" step="50" value="${weightConfig.fiveStatusTarget[i]}" class="w-15 text-right font-mono font-bold bg-white border border-slate-300 rounded px-1 py-0.5 text-[11px]" />
         </div>
         <div class="col-span-3 flex items-center justify-end gap-1" title="低于保底目标时，每少 1 点扣多少分">
           <span class="text-[10px] text-slate-500">扣分</span>
-          <input data-w-pen="${i}" type="number" min="0" max="50" step="0.5" value="${weightConfig.fiveStatusBelowTargetPenalty[i]}" class="w-14 text-right font-mono font-bold bg-white border border-rose-200 text-rose-700 rounded px-1 py-0.5 text-[11px]" />
+          <input data-w-pen="${i}" type="number" min="0" max="50" step="0.5" value="${weightConfig.fiveStatusBelowTargetPenalty[i]}" class="w-13 text-right font-mono font-bold bg-white border border-rose-200 text-rose-700 rounded px-1 py-0.5 text-[11px]" />
         </div>
       </div>
     `).join("");
@@ -393,7 +463,13 @@
         if (!p || !p.weights) return;
         weightConfig = normalizeWeightConfig(p.weights);
         renderWeightControlsUI();
-        showToast(`已载入配方「${p.name}」，点「保存并立即生效」即可写入引擎`);
+        let extra = "";
+        if (p.skill_config && typeof p.skill_config === "object") {
+          skillConfig = normalizeSkillConfig(p.skill_config);
+          renderSkillConfigUI();
+          extra = "（含绑定的点技能清单）";
+        }
+        showToast(`已载入配方「${p.name}」${extra}，点「保存并立即生效」即可写入引擎`);
       });
     });
     cbar.querySelectorAll("[data-del-custom]").forEach((btn) => {
@@ -477,14 +553,228 @@
     if (prev && datasetsList.some((d) => d.path === prev)) sel.value = prev;
   }
 
+  function parseLeadingId(raw) {
+    const m = String(raw || "").trim().match(/(\d{5,6})/);
+    return m ? Number(m[1]) : 0;
+  }
+
+  function formatCatalogLabel(id, list) {
+    const n = Number(id) || 0;
+    if (!n) return "点击选择";
+    const hit = Array.isArray(list) ? list.find((x) => Number(x.id) === n) : null;
+    if (!hit) return String(n);
+    return hit.full_name ? `${hit.full_name} (${n})` : `${hit.name} (${n})`;
+  }
+
+  let fixedPickerMode = "uma"; // "uma" | "card"
+  let fixedPickerSlot = 0;
+  let fixedPickerCardType = "";
+
+  async function ensureCnCatalogForFixedDeck() {
+    if (cnCatalogCache && (cnCatalogCache.umas.length || cnCatalogCache.cards.length)) return cnCatalogCache;
+    if (!window.CrownApi) return null;
+    try {
+      const res = await window.CrownApi.get("/api/catalog");
+      cnCatalogCache = { umas: res?.umas || [], cards: res?.cards || [] };
+      renderFixedDeckUI();
+    } catch (_e) {
+      cnCatalogCache = null;
+    }
+    return cnCatalogCache;
+  }
+
+  function renderFixedPickerList() {
+    const box = byId("fixedPickerList");
+    const cnt = byId("fixedPickerCount");
+    if (!box) return;
+    if (!cnCatalogCache) {
+      box.innerHTML = `<div class="p-6 text-center text-[11px] text-slate-400">正在加载马娘与协助卡目录…</div>`;
+      return;
+    }
+    const q = (byId("fixedPickerSearch")?.value || "").trim().toLowerCase();
+    const isUma = fixedPickerMode === "uma";
+    const rawList = isUma ? cnCatalogCache.umas : cnCatalogCache.cards;
+    const curId = isUma ? Number(fixedDeckState.umaId) : Number(fixedDeckState.cards[fixedPickerSlot]?.id || 0);
+
+    const matched = [];
+    for (let i = 0; i < rawList.length; i++) {
+      const it = rawList[i];
+      if (!isUma && fixedPickerCardType) {
+        const tp = String(it.type || "").toLowerCase();
+        if (tp !== fixedPickerCardType) continue;
+      }
+      if (q) {
+        const extraAlias = FP_CARD_ALIASES[it.name] || "";
+        const hay = `${it.id || ""} ${it.name || ""} ${it.title || ""} ${it.full_name || ""} ${it.type_cn || ""} ${it.rarity || ""} ${extraAlias}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      matched.push(it);
+    }
+
+    if (cnt) cnt.textContent = `共 ${matched.length} 项`;
+    if (!matched.length) {
+      box.innerHTML = `<div class="p-6 text-center text-[11px] text-slate-400">没有匹配结果，换个关键词试试。</div>`;
+      return;
+    }
+
+    box.innerHTML = matched
+      .map((it) => {
+        const idNum = Number(it.id);
+        const active = idNum === curId;
+        const imgUrl = window.CrownApi
+          ? window.CrownApi.staticAssetUrl(isUma ? `/api/assets/uma/${it.id}` : `/api/assets/card/${it.id}`)
+          : "";
+        const sub = isUma
+          ? `ID ${it.id} · ${it.stars || 3}★`
+          : `${it.rarity || "SSR"} · ${it.type_cn || it.type || ""} · ID ${it.id}`;
+        const label = it.full_name || it.name || String(it.id);
+        return `
+          <button data-fp-pick="${escapeHtml(String(it.id))}" type="button" class="w-full px-3.5 py-2 text-left flex items-center justify-between gap-2.5 transition ${active ? "bg-indigo-50" : "hover:bg-white"}">
+            <img src="${escapeHtml(imgUrl)}" alt="" loading="lazy" style="width:${isUma ? 36 : 34}px;height:${isUma ? 36 : 44}px;" class="rounded-md object-cover border border-slate-200 bg-slate-100 shrink-0" />
+            <div class="min-w-0 flex-1">
+              <div class="font-bold text-slate-900 text-[12px] truncate">${escapeHtml(label)}</div>
+              <div class="text-[10.5px] text-slate-500 font-mono">${escapeHtml(sub)}</div>
+            </div>
+            <span class="px-2 py-0.5 rounded text-[10.5px] font-bold shrink-0 ${active ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-700"}">${active ? "当前已选" : "选择"}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    box.querySelectorAll("[data-fp-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const picked = Number(btn.dataset.fpPick) || 0;
+        if (picked > 0) {
+          if (isUma) fixedDeckState.umaId = picked;
+          else fixedDeckState.cards[fixedPickerSlot].id = picked;
+          renderFixedDeckUI();
+        }
+        closeFixedPicker();
+      });
+    });
+  }
+
+  async function openFixedPicker(mode, slotIdx = 0) {
+    fixedPickerMode = mode;
+    fixedPickerSlot = slotIdx;
+    fixedPickerCardType = "";
+    const modal = byId("fixedDeckPickerModal");
+    if (!modal) return;
+    const title = byId("fixedPickerTitle");
+    if (title) title.textContent = mode === "uma" ? "🐎 选择育成马娘（159 位）" : `🃏 选择${slotIdx === 5 ? "借卡（第 6 格）" : `第 ${slotIdx + 1} 张支援卡`}（362 张）`;
+    const fbar = byId("fixedPickerCardFilterBar");
+    if (fbar) {
+      fbar.classList.toggle("hidden", mode === "uma");
+      fbar.querySelectorAll("[data-fp-type]").forEach((b) => {
+        b.classList.toggle("sk-chip-active", (b.getAttribute("data-fp-type") || "") === "");
+      });
+    }
+    const sinp = byId("fixedPickerSearch");
+    if (sinp) sinp.value = "";
+    modal.classList.remove("hidden");
+    document.body.style.overflow = "hidden";
+    await ensureCnCatalogForFixedDeck();
+    renderFixedPickerList();
+    const list = byId("fixedPickerList");
+    if (list) list.scrollTop = 0;
+    setTimeout(() => sinp?.focus(), 20);
+  }
+
+  function closeFixedPicker() {
+    byId("fixedDeckPickerModal")?.classList.add("hidden");
+    document.body.style.overflow = "";
+  }
+
+  function renderFixedDeckUI() {
+    const uLbl = byId("trainFixedUmaLabel");
+    if (uLbl) uLbl.textContent = formatCatalogLabel(fixedDeckState.umaId, cnCatalogCache?.umas);
+    const uStar = byId("trainFixedUmaStars");
+    if (uStar) uStar.value = String(fixedDeckState.umaStars || 5);
+    for (let i = 0; i < 5; i++) {
+      const bEl = byId(`trainFixedBlue${i}`);
+      if (bEl) bEl.value = String(fixedDeckState.blue[i] ?? 0);
+    }
+    const grid = byId("trainFixedCardsGrid");
+    if (!grid) return;
+    grid.innerHTML = fixedDeckState.cards
+      .map(
+        (c, i) => `
+      <div class="p-2 rounded-lg bg-white border border-indigo-200/80 flex items-center gap-1.5">
+        <span class="text-[10px] font-mono font-bold text-indigo-700 shrink-0">${i === 5 ? "借" : `卡${i + 1}`}</span>
+        <button data-fixed-card-pick="${i}" type="button" class="flex-1 min-w-0 px-2 py-1 rounded border border-slate-300 bg-slate-50 hover:bg-indigo-50 text-left text-[11px] font-semibold text-slate-800 truncate transition" title="${escapeHtml(formatCatalogLabel(c.id, cnCatalogCache?.cards))}">
+          ${escapeHtml(formatCatalogLabel(c.id, cnCatalogCache?.cards))}
+        </button>
+        <select data-fixed-lb="${i}" class="px-1 py-1 rounded border border-slate-300 bg-slate-50 text-[10.5px] font-bold shrink-0">
+          ${[4, 3, 2, 1, 0].map((lv) => `<option value="${lv}" ${Number(c.lb) === lv ? "selected" : ""}>${lv}破</option>`).join("")}
+        </select>
+      </div>
+    `
+      )
+      .join("");
+
+    grid.querySelectorAll("[data-fixed-card-pick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        openFixedPicker("card", Number(btn.dataset.fixedCardPick));
+      });
+    });
+    grid.querySelectorAll("[data-fixed-lb]").forEach((sel) => {
+      sel.addEventListener("change", () => {
+        const idx = Number(sel.dataset.fixedLb);
+        fixedDeckState.cards[idx].lb = Math.max(0, Math.min(4, Number(sel.value) || 0));
+      });
+    });
+  }
+
+  function syncFixedDeckVisibility() {
+    const box = byId("trainFixedDeckBox");
+    if (!box) return;
+    const isFixed = Number(byId("trainCardRandType")?.value ?? 2) === 0;
+    box.classList.toggle("hidden", !isFixed);
+    if (isFixed) {
+      renderFixedDeckUI();
+      ensureCnCatalogForFixedDeck();
+    }
+  }
+
+  async function syncFixedDeckFromHome() {
+    try {
+      await ensureCnCatalogForFixedDeck();
+      const boot = await window.CrownApi.get("/api/bootstrap");
+      const ui = boot?.uiState || {};
+      const profiles = Array.isArray(ui.profiles) ? ui.profiles : [];
+      const prof = profiles.find((p) => p && p.id === ui.activeProfileId) || profiles[0];
+      if (!prof) {
+        showToast("未找到首页当前配置，请先在首页选好马娘与配卡");
+        return;
+      }
+      const umaId = parseLeadingId(prof.umaId);
+      if (umaId > 0) fixedDeckState.umaId = umaId;
+      const slot = String(prof.activeDeckSlot || 1);
+      const preset = (prof.deckPresets && (prof.deckPresets[slot] || prof.deckPresets[Number(slot)])) || null;
+      const cards = Array.isArray(preset?.cards) ? preset.cards : [];
+      let syncedCards = 0;
+      for (let i = 0; i < 6; i++) {
+        const cid = parseLeadingId(cards[i]?.cardId);
+        if (cid > 0) {
+          fixedDeckState.cards[i].id = cid;
+          syncedCards++;
+        }
+      }
+      renderFixedDeckUI();
+      showToast(`已同步首页马娘 (${fixedDeckState.umaId}) 与 ${syncedCards} 张支援卡！`);
+    } catch (err) {
+      showToast(`同步失败：${err.message}`);
+    }
+  }
+
   function applyTrainTier(tierKey) {
     selectedTier = tierKey;
     const cfg = TRAIN_TIERS[tierKey] || TRAIN_TIERS.quick;
     document.querySelectorAll("[data-train-tier]").forEach((btn) => {
       const active = btn.dataset.trainTier === tierKey;
       btn.className = active
-        ? "text-left p-3.5 rounded-xl border-2 border-rose-500 bg-rose-50/60 transition space-y-1 shadow-sm"
-        : "text-left p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-slate-300 transition space-y-1";
+        ? "text-left p-3 rounded-xl border-2 border-rose-500 bg-rose-50/60 transition space-y-1 shadow-sm"
+        : "text-left p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-slate-300 transition space-y-1";
     });
     const setVal = (id, v) => {
       const el = byId(id);
@@ -499,6 +789,8 @@
     setVal("trainThreads", cfg.threads);
     setVal("trainSearchN", cfg.search_n);
     setVal("trainFullProb", cfg.full_prob);
+    setVal("trainCardRandType", cfg.card_rand_type ?? 2);
+    setVal("trainModelType", cfg.modeltype || "ems");
     setVal("trainSteps", cfg.steps);
     setVal("trainBatchSize", cfg.batchsize);
     setChk("trainDeploy", cfg.deploy);
@@ -506,12 +798,14 @@
     setChk("trainNewWeights", cfg.new_weights);
     const lbl = byId("btnStartTrainingLabel");
     if (lbl) lbl.textContent = cfg.label;
+    syncFixedDeckVisibility();
   }
 
   function collectTrainPayload(forceSmoke = false) {
     const mode = forceSmoke ? "smoke" : selectedTier === "smoke" ? "smoke" : "selfplay";
     const modeltype = byId("trainModelType")?.value || "ems";
-    return {
+    const card_rand_type = Number(byId("trainCardRandType")?.value ?? 2);
+    const payload = {
       mode,
       savename: (byId("trainSaveName")?.value || "").trim(),
       data_dir: mode === "smoke" ? "" : (byId("trainDataSource")?.value || "").trim(),
@@ -520,7 +814,7 @@
       samples_per_file: Number(byId("trainSamplesPerFile")?.value) || 128,
       search_n: Number(byId("trainSearchN")?.value) || 256,
       max_depth_full_prob: Number(byId("trainFullProb")?.value ?? 1.0),
-      card_rand_type: Number(byId("trainCardRandType")?.value ?? 2),
+      card_rand_type,
       modeltype,
       modelparam: MODEL_DEFAULT_PARAMS[modeltype] || MODEL_DEFAULT_PARAMS.ems,
       steps: Number(byId("trainSteps")?.value) || 300,
@@ -532,6 +826,17 @@
       deploy: Boolean(byId("trainDeploy")?.checked),
       verify_engine: Boolean(byId("trainVerifyEngine")?.checked),
     };
+    if (mode !== "smoke" && !payload.data_dir && card_rand_type === 0) {
+      fixedDeckState.umaStars = Math.max(1, Math.min(5, Number(byId("trainFixedUmaStars")?.value) || 5));
+      for (let i = 0; i < 5; i++) {
+        fixedDeckState.blue[i] = Math.max(0, Math.min(18, Math.round(Number(byId(`trainFixedBlue${i}`)?.value) || 0)));
+      }
+      payload.fixed_uma_id = fixedDeckState.umaId;
+      payload.fixed_uma_stars = fixedDeckState.umaStars;
+      payload.fixed_cards = fixedDeckState.cards.map((c) => Number(c.id) * 10 + Math.max(0, Math.min(4, Number(c.lb) || 0)));
+      payload.fixed_blue = [...fixedDeckState.blue];
+    }
+    return payload;
   }
 
   function buildTrainCliPreview() {
@@ -550,6 +855,15 @@
         `--max-depth-full-prob ${p.max_depth_full_prob}`,
         `--card-rand-type ${p.card_rand_type}`
       );
+      if (p.card_rand_type === 0 && p.fixed_uma_id) {
+        parts.push(`--fixed-uma-id ${p.fixed_uma_id}`, `--fixed-uma-stars ${p.fixed_uma_stars || 5}`);
+        if (Array.isArray(p.fixed_cards) && p.fixed_cards.length === 6) {
+          parts.push(`--fixed-cards ${p.fixed_cards.join(" ")}`);
+        }
+        if (Array.isArray(p.fixed_blue) && p.fixed_blue.length === 5) {
+          parts.push(`--fixed-blue ${p.fixed_blue.join(" ")}`);
+        }
+      }
     }
     parts.push(
       `--modeltype ${p.modeltype}`,
@@ -587,6 +901,8 @@
         running ? "bg-amber-400 animate-pulse" : job.status === "done" ? "bg-emerald-400" : job.status === "failed" ? "bg-rose-500" : "bg-slate-500"
       }`;
     }
+    const tabDot = byId("aiTrainTabDot");
+    if (tabDot) tabDot.classList.toggle("hidden", !running);
     if (lbl) {
       if (running) lbl.textContent = `训练进行中（第 ${Math.max(1, stage)}/4 步）：${job.stage_label || "正在执行…"}`;
       else if (job.status === "done") lbl.textContent = "✅ 训练、导出与体检全部完成！新脑子已加入上方模型库。";
@@ -649,6 +965,9 @@
 
     aiConfig = { ...aiConfig, ...(ai.aiConfig || {}) };
     weightConfig = normalizeWeightConfig(ai.weightConfig);
+    if (ai.skillConfig && typeof ai.skillConfig === "object") {
+      skillConfig = normalizeSkillConfig(ai.skillConfig);
+    }
     modelsList = Array.isArray(ai.models) ? ai.models : [];
     datasetsList = Array.isArray(ai.datasets) ? ai.datasets : [];
     customPresets = Array.isArray(ai.weightPresets) ? ai.weightPresets : [];
@@ -656,9 +975,331 @@
     renderAiConfigUI();
     renderWeightControlsUI();
     renderWeightPresets();
+    renderSkillConfigUI();
+    loadSkillCatalogOnce();
     renderModelLibrary();
     renderDatasetsSelect();
     wireEventsOnce();
+  }
+
+  function normalizeSkillConfig(raw) {
+    const s = raw || {};
+    const uniq = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map((x) => String(x || "").trim()).filter(Boolean))];
+    const bl = uniq(s.blacklist);
+    const blSet = new Set(bl);
+    const must = uniq(s.must_buy).filter((x) => !blSet.has(x));
+    const mustSet = new Set(must);
+    const prio = uniq(s.priority_buy).filter((x) => !blSet.has(x) && !mustSet.has(x));
+    const turns = Array.isArray(s.mid_career_turns)
+      ? s.mid_career_turns.map((n) => Math.round(Number(n))).filter((n) => n >= 1 && n <= 77)
+      : [12, 36, 60];
+    return {
+      enabled: s.enabled !== false,
+      buy_at_end: s.buy_at_end !== false,
+      dry_run: Boolean(s.dry_run),
+      mid_career_enabled: Boolean(s.mid_career_enabled),
+      mid_career_turns: turns.length ? turns : [12, 36, 60],
+      mid_career_before_race_pt: Math.max(0, Math.round(Number(s.mid_career_before_race_pt ?? 600) || 0)),
+      mid_career_min_discount: Math.max(0, Math.min(40, Math.round(Number(s.mid_career_min_discount ?? 20) || 0))),
+      mid_career_reserve_pt: Math.max(0, Math.round(Number(s.mid_career_reserve_pt ?? 150) || 0)),
+      max_mid_buys_per_trigger: Math.max(1, Math.min(20, Math.round(Number(s.max_mid_buys_per_trigger ?? 3) || 3))),
+      must_buy: must,
+      priority_buy: prio,
+      blacklist: bl,
+      priority_sort_mode: ["manual", "cheapest", "value"].includes(s.priority_sort_mode) ? s.priority_sort_mode : "manual",
+      auto_fill_mode: ["value_per_pt", "cheapest_first", "none"].includes(s.auto_fill_mode) ? s.auto_fill_mode : "value_per_pt",
+      bundle_lower_for_upper: s.bundle_lower_for_upper !== false,
+      filter_by_aptitude: s.filter_by_aptitude !== false,
+      preferred_distances: Array.isArray(s.preferred_distances) ? s.preferred_distances : [],
+      preferred_styles: Array.isArray(s.preferred_styles) ? s.preferred_styles : [],
+      min_eval_value_ratio: Number(s.min_eval_value_ratio ?? 0) || 0,
+    };
+  }
+
+  async function loadSkillCatalogOnce() {
+    if (skillCatalogLoaded || !window.CrownApi) return;
+    skillCatalogLoaded = true;
+    try {
+      const res = await window.CrownApi.get("/api/skills/catalog");
+      skillCatalog = Array.isArray(res?.skills) ? res.skills : [];
+      skillCatalogByName = {};
+      skillCatalog.forEach((sk) => {
+        if (sk && sk.name) skillCatalogByName[sk.name] = sk;
+      });
+      const badge = byId("skCatalogCountBadge");
+      if (badge) badge.textContent = `(${skillCatalog.length})`;
+      renderSkillSearchResults();
+      renderSkillListsUI();
+    } catch (_err) {
+      skillCatalogLoaded = false;
+      const badge = byId("skCatalogCountBadge");
+      if (badge) badge.textContent = "技能库加载失败";
+    }
+  }
+
+  const SK_RARITY_LABEL = { gold: "金", normal: "白", inherited: "继承", evolved: "进化", unique: "固有", story: "剧情" };
+  const SK_RARITY_CLS = {
+    gold: "bg-amber-100 text-amber-800 border-amber-300",
+    normal: "bg-slate-100 text-slate-700 border-slate-300",
+    inherited: "bg-emerald-100 text-emerald-800 border-emerald-300",
+    evolved: "bg-fuchsia-100 text-fuchsia-800 border-fuchsia-300",
+    unique: "bg-sky-100 text-sky-800 border-sky-300",
+  };
+  const SK_TYPE_LABEL = {
+    speed: "速度",
+    acceleration: "加速",
+    recovery: "回复",
+    green: "绿技",
+    lane: "切换跑道",
+    debuff: "妨害",
+  };
+  const SK_DIST_LABEL = { any: "通用", short: "短", mile: "英", middle: "中", long: "长" };
+  const SK_STYLE_LABEL = { any: "通用", leader: "逃", front: "先", betweener: "差", chaser: "追" };
+
+  function addSkillToTier(name, tier) {
+    if (!name) return;
+    skillConfig.must_buy = skillConfig.must_buy.filter((x) => x !== name);
+    skillConfig.priority_buy = skillConfig.priority_buy.filter((x) => x !== name);
+    skillConfig.blacklist = skillConfig.blacklist.filter((x) => x !== name);
+    if (tier === "must") skillConfig.must_buy.push(name);
+    else if (tier === "priority") skillConfig.priority_buy.push(name);
+    else if (tier === "blacklist") skillConfig.blacklist.push(name);
+    renderSkillListsUI();
+    renderSkillSearchResults();
+  }
+
+  function renderSkillSearchResults() {
+    const box = byId("skSearchResults");
+    const cntEl = byId("skResultCount");
+    if (!box) return;
+    if (!skillCatalog.length) {
+      if (cntEl) cntEl.textContent = "";
+      box.innerHTML = `<div class="p-4 text-center text-[11px] text-slate-400">正在加载 BWiki 简中技能库…</div>`;
+      return;
+    }
+    const q = (byId("skSearchInput")?.value || "").trim().toLowerCase();
+    const { rarity: rar, cat, dist, style: sty } = skFilterState;
+
+    const matched = [];
+    let totalMatched = 0;
+    for (let i = 0; i < skillCatalog.length; i++) {
+      const s = skillCatalog[i];
+      if (rar && s.rarity !== rar) continue;
+      if (cat) {
+        const cats = Array.isArray(s.categories) && s.categories.length ? s.categories : [s.type];
+        if (!cats.includes(cat)) continue;
+      }
+      if (dist) {
+        const dList = Array.isArray(s.distance) && s.distance.length ? s.distance : ["any"];
+        if (dist === "any") {
+          if (!dList.includes("any")) continue;
+        } else if (!dList.includes(dist)) {
+          continue;
+        }
+      }
+      if (sty) {
+        const stList = Array.isArray(s.style) && s.style.length ? s.style : ["any"];
+        if (sty === "any") {
+          if (!stList.includes("any")) continue;
+        } else if (!stList.includes(sty)) {
+          continue;
+        }
+      }
+      if (q) {
+        const hay = `${s.name || ""} ${(s.aliases || []).join(" ")} ${s.desc || ""}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      totalMatched++;
+      if (matched.length < 150) matched.push(s);
+    }
+
+    if (cntEl) {
+      cntEl.textContent = totalMatched > matched.length ? `共命中 ${totalMatched} 个（显示前 ${matched.length} 个）` : `共命中 ${totalMatched} 个`;
+    }
+
+    if (!matched.length) {
+      box.innerHTML = `<div class="p-6 text-center text-[11px] text-slate-400">没有匹配的技能，换个关键词或点「全部」清空筛选试试。</div>`;
+      return;
+    }
+
+    const mustSet = new Set(skillConfig.must_buy);
+    const prioSet = new Set(skillConfig.priority_buy);
+    const blSet = new Set(skillConfig.blacklist);
+
+    box.innerHTML =
+      matched
+        .map((s) => {
+          const rCls = SK_RARITY_CLS[s.rarity] || SK_RARITY_CLS.normal;
+          const rLbl = SK_RARITY_LABEL[s.rarity] || s.rarity;
+          const cats = Array.isArray(s.categories) && s.categories.length ? s.categories : [s.type];
+          const tLbl = cats.map((c) => SK_TYPE_LABEL[c] || c).join("/");
+          const condTags = [
+            ...(s.distance || []).filter((d) => d !== "any").map((d) => SK_DIST_LABEL[d] || d),
+            ...(s.style || []).filter((st) => st !== "any").map((st) => SK_STYLE_LABEL[st] || st),
+          ].join("/");
+          const lowerHint = Array.isArray(s.lower) && s.lower.length ? ` · 前置:${s.lower.join("/")}` : "";
+          const inMust = mustSet.has(s.name);
+          const inPrio = prioSet.has(s.name);
+          const inBl = blSet.has(s.name);
+          return `
+            <div class="px-3.5 py-2 flex items-center justify-between gap-2 hover:bg-white transition">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="px-1.5 py-0.5 rounded border text-[9.5px] font-bold ${rCls}">${escapeHtml(rLbl)}</span>
+                  <span class="font-bold text-slate-900 text-[12px]">${escapeHtml(s.name)}</span>
+                  <span class="text-[10.5px] text-slate-500">${escapeHtml(tLbl)}${condTags ? ` · ${escapeHtml(condTags)}` : ""}</span>
+                  <span class="text-[10.5px] font-mono text-indigo-700 font-semibold">${s.base_cost > 0 ? `${s.base_cost}Pt` : "免费/固有"} · ${s.eval_score || 0}分</span>
+                  ${lowerHint ? `<span class="text-[10px] text-amber-700">${escapeHtml(lowerHint)}</span>` : ""}
+                </div>
+                ${s.desc ? `<div class="text-[10.5px] text-slate-500 truncate mt-0.5" title="${escapeHtml(s.desc)}">${escapeHtml(s.desc)}</div>` : ""}
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button data-sk-add="must" data-sk-name="${escapeHtml(s.name)}" type="button" class="px-2 py-0.5 rounded text-[10.5px] font-bold border transition ${inMust ? "bg-rose-600 text-white border-rose-600" : "bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200"}">${inMust ? "已必点" : "+必点"}</button>
+                <button data-sk-add="priority" data-sk-name="${escapeHtml(s.name)}" type="button" class="px-2 py-0.5 rounded text-[10.5px] font-bold border transition ${inPrio ? "bg-amber-500 text-white border-amber-500" : "bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200"}">${inPrio ? "已优先" : "+优先"}</button>
+                <button data-sk-add="blacklist" data-sk-name="${escapeHtml(s.name)}" type="button" class="px-2 py-0.5 rounded text-[10.5px] font-bold border transition ${inBl ? "bg-slate-700 text-white border-slate-700" : "bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300"}">${inBl ? "已拉黑" : "黑名单"}</button>
+              </div>
+            </div>
+          `;
+        })
+        .join("") +
+      (totalMatched > matched.length
+        ? `<div class="p-3 text-center text-[11px] text-slate-500 bg-white">还有 ${totalMatched - matched.length} 个技能未展开，输入关键词或点上方分类/距离/跑法即可精准定位。</div>`
+        : "");
+
+    box.querySelectorAll("[data-sk-add]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        addSkillToTier(btn.dataset.skName, btn.dataset.skAdd);
+      });
+    });
+  }
+
+  function renderSkillListsUI() {
+    const renderPills = (listId, countId, key, pillCls) => {
+      const box = byId(listId);
+      const cnt = byId(countId);
+      const arr = skillConfig[key] || [];
+      if (cnt) cnt.textContent = String(arr.length);
+      if (!box) return;
+      if (!arr.length) {
+        box.innerHTML = `<span class="text-[10.5px] text-slate-400">空</span>`;
+        return;
+      }
+      box.innerHTML = arr
+        .map((nm, idx) => {
+          const meta = skillCatalogByName[nm];
+          const costTag = meta && meta.base_cost > 0 ? ` ${meta.base_cost}` : "";
+          return `
+            <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border text-[10.5px] font-semibold ${pillCls}" title="${escapeHtml(nm)}${costTag ? ` (${costTag.trim()}Pt)` : ""}">
+              <span class="font-mono text-[9.5px] opacity-60">${idx + 1}.</span>
+              <span class="max-w-[110px] truncate">${escapeHtml(nm)}</span>
+              <button data-sk-move="${key}" data-sk-idx="${idx}" data-sk-dir="-1" type="button" class="px-0.5 opacity-55 hover:opacity-100" title="前移">‹</button>
+              <button data-sk-move="${key}" data-sk-idx="${idx}" data-sk-dir="1" type="button" class="px-0.5 opacity-55 hover:opacity-100" title="后移">›</button>
+              <button data-sk-del="${key}" data-sk-idx="${idx}" type="button" class="px-0.5 opacity-55 hover:text-rose-700 hover:opacity-100" title="移除">×</button>
+            </span>
+          `;
+        })
+        .join("");
+
+      box.querySelectorAll("[data-sk-move]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const k = btn.dataset.skMove;
+          const idx = Number(btn.dataset.skIdx);
+          const dir = Number(btn.dataset.skDir);
+          const list = skillConfig[k];
+          const to = idx + dir;
+          if (!Array.isArray(list) || to < 0 || to >= list.length) return;
+          const [it] = list.splice(idx, 1);
+          list.splice(to, 0, it);
+          renderSkillListsUI();
+        });
+      });
+      box.querySelectorAll("[data-sk-del]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const k = btn.dataset.skDel;
+          const idx = Number(btn.dataset.skIdx);
+          skillConfig[k].splice(idx, 1);
+          renderSkillListsUI();
+          renderSkillSearchResults();
+        });
+      });
+    };
+
+    renderPills("skMustList", "skMustCount", "must_buy", "bg-rose-50 border-rose-200 text-rose-900");
+    renderPills("skPrioList", "skPrioCount", "priority_buy", "bg-amber-50 border-amber-200 text-amber-900");
+
+    const blBox = byId("skBlackList");
+    const blCnt = byId("skBlackCount");
+    const bl = skillConfig.blacklist || [];
+    if (blCnt) blCnt.textContent = String(bl.length);
+    if (blBox) {
+      if (!bl.length) {
+        blBox.innerHTML = `<span class="text-[10.5px] text-slate-400">空</span>`;
+      } else {
+        blBox.innerHTML = bl
+          .map(
+            (nm, idx) => `
+          <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-slate-100 border border-slate-300 text-[10.5px] font-semibold text-slate-700">
+            <span class="max-w-[110px] truncate">${escapeHtml(nm)}</span>
+            <button data-sk-del-bl="${idx}" type="button" class="text-slate-400 hover:text-rose-600">×</button>
+          </span>
+        `
+          )
+          .join("");
+        blBox.querySelectorAll("[data-sk-del-bl]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            skillConfig.blacklist.splice(Number(btn.dataset.skDelBl), 1);
+            renderSkillListsUI();
+            renderSkillSearchResults();
+          });
+        });
+      }
+    }
+    const mc = byId("skModalCounts");
+    if (mc) mc.textContent = `必点 ${skillConfig.must_buy.length} · 优先 ${skillConfig.priority_buy.length} · 黑名单 ${skillConfig.blacklist.length}`;
+  }
+
+  function renderSkillConfigUI() {
+    const setChk = (id, v) => { const el = byId(id); if (el) el.checked = Boolean(v); };
+    const setVal = (id, v) => { const el = byId(id); if (el) el.value = v; };
+    setChk("skEnabled", skillConfig.enabled);
+    setChk("skBuyAtEnd", skillConfig.buy_at_end);
+    setChk("skDryRun", skillConfig.dry_run);
+    setChk("skMidEnabled", skillConfig.mid_career_enabled);
+    setVal("skMidTurns", (skillConfig.mid_career_turns || [12, 36, 60]).join(", "));
+    setVal("skMidBeforeRacePt", skillConfig.mid_career_before_race_pt ?? 600);
+    setVal("skMidMinDiscount", skillConfig.mid_career_min_discount ?? 20);
+    setVal("skMidReservePt", skillConfig.mid_career_reserve_pt ?? 150);
+    setVal("skPrioSortMode", skillConfig.priority_sort_mode || "manual");
+    setVal("skAutoFillMode", skillConfig.auto_fill_mode || "value_per_pt");
+    setChk("skBundleLower", skillConfig.bundle_lower_for_upper);
+    setChk("skFilterApt", skillConfig.filter_by_aptitude);
+    const midBox = byId("skMidBox");
+    if (midBox) midBox.classList.toggle("hidden", !skillConfig.mid_career_enabled);
+    renderSkillListsUI();
+  }
+
+  function collectSkillConfigFromUI() {
+    const turnsRaw = (byId("skMidTurns")?.value || "")
+      .replace(/，/g, ",")
+      .split(",")
+      .map((x) => Math.round(Number(x.trim())))
+      .filter((n) => n >= 1 && n <= 77);
+    skillConfig = normalizeSkillConfig({
+      ...skillConfig,
+      enabled: Boolean(byId("skEnabled")?.checked),
+      buy_at_end: Boolean(byId("skBuyAtEnd")?.checked),
+      dry_run: Boolean(byId("skDryRun")?.checked),
+      mid_career_enabled: Boolean(byId("skMidEnabled")?.checked),
+      mid_career_turns: turnsRaw.length ? turnsRaw : [12, 36, 60],
+      mid_career_before_race_pt: Number(byId("skMidBeforeRacePt")?.value) || 0,
+      mid_career_min_discount: Number(byId("skMidMinDiscount")?.value) || 0,
+      mid_career_reserve_pt: Number(byId("skMidReservePt")?.value) || 0,
+      priority_sort_mode: byId("skPrioSortMode")?.value || "manual",
+      auto_fill_mode: byId("skAutoFillMode")?.value || "value_per_pt",
+      bundle_lower_for_upper: Boolean(byId("skBundleLower")?.checked),
+      filter_by_aptitude: Boolean(byId("skFilterApt")?.checked),
+    });
+    return skillConfig;
   }
 
   function wireEventsOnce() {
@@ -784,17 +1425,162 @@
     bindWeight("aiUafColorRed", (v) => { weightConfig.uafWinPerColorBonus[1] = Number(v) || 0; });
     bindWeight("aiUafColorYellow", (v) => { weightConfig.uafWinPerColorBonus[2] = Number(v) || 0; });
 
-    // 保存 / 重置 / 复制 / 导出 weightConfig + 存为自定义配方
+    // 保存 / 重置 / 复制 / 导出 weightConfig + 点技能策略 + 存为自定义配方
     replaceClick("btnSaveWeightConfig", async () => {
       try {
         const res = await window.CrownApi.post("/api/ai/weights", weightConfig);
         weightConfig = normalizeWeightConfig(res.weightConfig);
+        const skRes = await window.CrownApi.post("/api/ai/skill-config", collectSkillConfigFromUI());
+        skillConfig = normalizeSkillConfig(skRes.skillConfig);
         renderWeightControlsUI();
-        showToast("打分权重已写入 weightConfig.json！（maxDepth=78 时免重训立刻生效）");
+        renderSkillConfigUI();
+        showToast("打分权重与点技能策略已全部写入生效！");
       } catch (err) {
-        showToast(`保存权重失败：${err.message}`);
+        showToast(`保存失败：${err.message}`);
       }
     });
+    replaceClick("btnSaveSkillConfig", async () => {
+      try {
+        const res = await window.CrownApi.post("/api/ai/skill-config", collectSkillConfigFromUI());
+        skillConfig = normalizeSkillConfig(res.skillConfig);
+        renderSkillConfigUI();
+        showToast("自动点技能策略已保存生效！");
+      } catch (err) {
+        showToast(`保存点技能策略失败：${err.message}`);
+      }
+    });
+    replaceClick("btnResetSkillConfig", async () => {
+      try {
+        const res = await window.CrownApi.post("/api/ai/skill-config/reset", {});
+        skillConfig = normalizeSkillConfig(res.skillConfig);
+        renderSkillConfigUI();
+        renderSkillSearchResults();
+        showToast("已清空点技能清单并还原默认设置");
+      } catch (err) {
+        showToast(`重置失败：${err.message}`);
+      }
+    });
+    replaceClick("btnSimSkillPlan", async () => {
+      const cfg = collectSkillConfigFromUI();
+      const box = byId("skSimResult");
+      // 构造一份贴近真实毕业局的样例技能表（优先把用户已配的必点/优先/黑名单及前置放进去，再补常见技能）
+      const sampleNames = new Set([...cfg.must_buy, ...cfg.priority_buy, ...cfg.blacklist]);
+      [...sampleNames].forEach((nm) => {
+        const meta = skillCatalogByName[nm];
+        if (meta && Array.isArray(meta.lower)) meta.lower.forEach((l) => sampleNames.add(l));
+      });
+      for (const s of skillCatalog) {
+        if (sampleNames.size >= 14) break;
+        if (s.base_cost > 0 && (s.rarity === "gold" || s.rarity === "normal")) sampleNames.add(s.name);
+      }
+      const rows = [...sampleNames].map((nm, i) => {
+        const meta = skillCatalogByName[nm];
+        const disc = i % 3 === 0 ? 30 : i % 2 === 0 ? 20 : 10;
+        const base = meta && meta.base_cost > 0 ? meta.base_cost : 160;
+        return { name: nm, cost: Math.max(50, Math.round(base * (1 - disc / 100))), discount_pct: disc, acquired: false };
+      });
+      try {
+        const res = await window.CrownApi.post("/api/ai/skill-config/simulate", {
+          available_pt: Number(byId("simSkillPt")?.value) || 2000,
+          phase: "final",
+          rows,
+          skill_config: cfg,
+        });
+        if (box) {
+          box.textContent = (res?.plan?.summary_lines || ["试算完成（无输出）"]).join("\n");
+          box.classList.remove("hidden");
+        }
+      } catch (err) {
+        showToast(`试算失败：${err.message}`);
+      }
+    });
+    const skSearchInp = byId("skSearchInput");
+    if (skSearchInp) {
+      skSearchInp.addEventListener("input", renderSkillSearchResults);
+    }
+    const bindChipBar = (barId, attrName, stateKey, activeCls) => {
+      const bar = byId(barId);
+      if (!bar) return;
+      bar.querySelectorAll(`[data-${attrName}]`).forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const val = btn.getAttribute(`data-${attrName}`) || "";
+          skFilterState[stateKey] = val;
+          bar.querySelectorAll(`[data-${attrName}]`).forEach((b) => {
+            b.classList.toggle(activeCls, (b.getAttribute(`data-${attrName}`) || "") === val);
+          });
+          renderSkillSearchResults();
+          const list = byId("skSearchResults");
+          if (list) list.scrollTop = 0;
+        });
+      });
+    };
+    bindChipBar("skRarityBar", "sk-rarity", "rarity", "sk-chip-active");
+    bindChipBar("skCatBar", "sk-cat", "cat", "sk-chip-active");
+    bindChipBar("skDistBar", "sk-dist", "dist", "sk-chip-dist-active");
+    bindChipBar("skStyleBar", "sk-style", "style", "sk-chip-style-active");
+    const midChk = byId("skMidEnabled");
+    if (midChk) {
+      midChk.addEventListener("change", () => {
+        skillConfig.mid_career_enabled = Boolean(midChk.checked);
+        byId("skMidBox")?.classList.toggle("hidden", !midChk.checked);
+      });
+    }
+
+    // 顶部 3 个子标签切换（权重与点技能 / 引擎与思考 / 训练专属脑子）
+    const switchAiSubtab = (target) => {
+      ["weights", "engine", "train"].forEach((k) => {
+        byId(`aiSubtab-${k}`)?.classList.toggle("hidden", k !== target);
+      });
+      document.querySelectorAll("[data-ai-subtab]").forEach((btn) => {
+        const active = btn.dataset.aiSubtab === target;
+        btn.className = active
+          ? "px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition bg-slate-900 text-white shadow-sm inline-flex items-center gap-1.5"
+          : "px-3.5 py-1.5 rounded-xl text-xs font-bold transition bg-slate-100 hover:bg-slate-200 text-slate-700 inline-flex items-center gap-1.5";
+      });
+    };
+    document.querySelectorAll("[data-ai-subtab]").forEach((btn) => {
+      btn.addEventListener("click", () => switchAiSubtab(btn.dataset.aiSubtab));
+    });
+    switchAiSubtab("weights");
+
+    // 30秒导览 & 实时打分试算器折叠开关
+    replaceClick("btnToggleAiGuide", () => {
+      byId("aiGuideDrawer")?.classList.toggle("hidden");
+    });
+    replaceClick("btnToggleScoreSim", () => {
+      const d = byId("scoreSimDrawer");
+      const ch = byId("scoreSimChevron");
+      if (!d) return;
+      const open = d.classList.toggle("hidden") === false;
+      if (ch) ch.textContent = open ? "收起 ▴" : "展开 ▾";
+    });
+
+    // 技能库弹窗开关（点按钮打开，锁定背景滚动，点完成/遮罩/ESC关闭）
+    const modal = byId("skillPickerModal");
+    const openSkillModal = () => {
+      if (!modal) return;
+      modal.classList.remove("hidden");
+      document.body.style.overflow = "hidden";
+      loadSkillCatalogOnce();
+      renderSkillSearchResults();
+      const list = byId("skSearchResults");
+      if (list) list.scrollTop = 0;
+      setTimeout(() => byId("skSearchInput")?.focus(), 20);
+    };
+    const closeSkillModal = () => {
+      modal?.classList.add("hidden");
+      document.body.style.overflow = "";
+    };
+    replaceClick("btnOpenSkillPicker", openSkillModal);
+    replaceClick("btnCloseSkillPicker", closeSkillModal);
+    if (modal) {
+      modal.addEventListener("click", (ev) => {
+        if (ev.target === modal) closeSkillModal();
+      });
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape" && !modal.classList.contains("hidden")) closeSkillModal();
+      });
+    }
     replaceClick("btnResetWeights", async () => {
       try {
         const res = await window.CrownApi.post("/api/ai/weights/reset", {});
@@ -818,11 +1604,18 @@
         return;
       }
       try {
-        const res = await window.CrownApi.post("/api/ai/presets", { name, weights: weightConfig });
+        const skCfg = collectSkillConfigFromUI();
+        const res = await window.CrownApi.post("/api/ai/presets", {
+          name,
+          weights: weightConfig,
+          skill_config: skCfg,
+        });
         customPresets = res.presets || [];
+        if (res.weightConfig) weightConfig = normalizeWeightConfig(res.weightConfig);
+        if (res.skillConfig) skillConfig = normalizeSkillConfig(res.skillConfig);
         if (inp) inp.value = "";
         renderWeightPresets();
-        showToast(`已保存自定义配方「${name}」`);
+        showToast(`已保存配方「${name}」（权重 + 点技能清单已同步写入生效）`);
       } catch (err) {
         showToast(`保存配方失败：${err.message}`);
       }
@@ -846,22 +1639,79 @@
       });
     });
 
-    // 训练 3 档选择 + 启动 + 冒烟 + 中止 + 展开日志 + 复制命令
+    // 训练 4 档选择 + 固定卡组控件 + 启动 + 冒烟 + 中止 + 展开日志 + 复制命令
     document.querySelectorAll("[data-train-tier]").forEach((btn) => {
       btn.addEventListener("click", () => applyTrainTier(btn.dataset.trainTier));
     });
+    const cardRandSel = byId("trainCardRandType");
+    if (cardRandSel) cardRandSel.addEventListener("change", syncFixedDeckVisibility);
+    replaceClick("btnSyncFixedFromHome", syncFixedDeckFromHome);
+    replaceClick("btnPickFixedUma", () => openFixedPicker("uma", 0));
+    replaceClick("btnCloseFixedPicker", closeFixedPicker);
+    const fpModal = byId("fixedDeckPickerModal");
+    if (fpModal) {
+      fpModal.addEventListener("click", (ev) => {
+        if (ev.target === fpModal) closeFixedPicker();
+      });
+      document.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape" && !fpModal.classList.contains("hidden")) closeFixedPicker();
+      });
+    }
+    const fpSearch = byId("fixedPickerSearch");
+    if (fpSearch) fpSearch.addEventListener("input", renderFixedPickerList);
+    const fpBar = byId("fixedPickerCardFilterBar");
+    if (fpBar) {
+      fpBar.querySelectorAll("[data-fp-type]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          fixedPickerCardType = btn.getAttribute("data-fp-type") || "";
+          fpBar.querySelectorAll("[data-fp-type]").forEach((b) => {
+            b.classList.toggle("sk-chip-active", (b.getAttribute("data-fp-type") || "") === fixedPickerCardType);
+          });
+          renderFixedPickerList();
+          const list = byId("fixedPickerList");
+          if (list) list.scrollTop = 0;
+        });
+      });
+    }
+    const blueBar = byId("trainBluePresetBar");
+    if (blueBar) {
+      blueBar.querySelectorAll("[data-blue-preset]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const vals = String(btn.dataset.bluePreset || "")
+            .split(",")
+            .map((x) => Math.max(0, Math.min(18, Number(x) || 0)));
+          if (vals.length === 5) {
+            fixedDeckState.blue = vals;
+            for (let i = 0; i < 5; i++) {
+              const el = byId(`trainFixedBlue${i}`);
+              if (el) el.value = String(vals[i]);
+            }
+          }
+        });
+      });
+    }
     applyTrainTier("quick");
 
     replaceClick("btnStartTrainingNow", async () => {
+      const payload = collectTrainPayload(false);
+      if (payload.mode !== "smoke" && !payload.data_dir && payload.card_rand_type === 0) {
+        const badCards = !Array.isArray(payload.fixed_cards) || payload.fixed_cards.length !== 6 || payload.fixed_cards.some((x) => !x || x < 100000);
+        if (!payload.fixed_uma_id || badCards) {
+          showToast("固定卡组模式下请先选好 1 位马娘和全部 6 张支援卡！");
+          return;
+        }
+      }
       const pre = byId("trainLiveLog");
       if (pre) {
-        pre.textContent = "[desktop] 正在启动本地训练流水线…\n";
+        pre.textContent = "[desktop] 正在同步当前打分权重并启动本地训练流水线…\n";
         pre.classList.remove("hidden");
       }
       try {
-        const res = await window.CrownApi.post("/api/ai/train/start", collectTrainPayload(false));
+        // 防呆：开练前自动把界面上调好的最新权重落盘，避免拿旧默认权重白练
+        await window.CrownApi.post("/api/ai/weights", weightConfig);
+        const res = await window.CrownApi.post("/api/ai/train/start", payload);
         updateTrainState(res.job);
-        showToast("训练流水线已启动，进度条会实时更新！");
+        showToast("已同步当前权重并启动训练流水线！");
       } catch (err) {
         showToast(`启动训练失败：${err.message}`);
       }

@@ -143,3 +143,20 @@ DISMISSIBLE_LOBBY_POPUP_WORDS: tuple[str, ...] = (
 CONTINUE_LABELS: tuple[str, ...] = ("繼續", "继续", "下一步", "前進", "前进", "決定", "决定", "OK")
 START_CAREER_LABELS: tuple[str, ...] = ("開始培育", "开始培育", "開始養成", "开始养成", "開始育成", "开始育成")
 REFRESH_LABELS: tuple[str, ...] = ("更新", "刷新", "重新整理", "重整")
+
+# ==================== 自动点技能界面（台服 + 国服，参考 MaaUma skill_purchase_dialog） ====================
+SKILL_PAGE_TITLES: tuple[str, ...] = (
+    "技能获取", "技能獲取", "獲得技能", "获得技能", "技能學習", "技能学习", "技能",
+)
+SKILL_ENTRY_LABELS: tuple[str, ...] = ("技能",)
+SKILL_CONFIRM_TITLES: tuple[str, ...] = (
+    "技能获取确认", "技能獲取確認", "獲得技能確認", "获得技能确认",
+    "技能学习确认", "技能學習確認", "取得技能確認", "取得技能确认",
+)
+SKILL_ACQUIRE_BTN_LABELS: tuple[str, ...] = (
+    "技能获取", "技能獲取", "獲得技能", "获得技能", "獲得", "获得", "決定", "决定", "確定", "确定",
+)
+SKILL_DONE_WORDS: tuple[str, ...] = (
+    "已获得技能", "已獲得技能", "技能获得完成", "技能獲得完成", "习得技能", "習得技能", "技能取得完成",
+)
+SKILL_BACK_LABELS: tuple[str, ...] = ("返回", "關閉", "关闭", "取消")

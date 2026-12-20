@@ -171,3 +171,102 @@ body {
       background: linear-gradient(135deg, rgba(236, 253, 245, 0.9), rgba(255, 251, 235, 0.7)) !important;
       box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22), 0 8px 18px -6px rgba(5, 150, 105, 0.18) !important;
     }
+
+    /* ===== 自动点技能：固定限高弹窗 + 独立可滚动列表（不依赖预编译 Tailwind 任意值） ===== */
+    .skill-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(15, 23, 42, 0.52);
+      backdrop-filter: blur(2px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .skill-modal-backdrop.hidden {
+      display: none !important;
+    }
+    .skill-modal-dialog {
+      width: 100%;
+      max-width: 880px;
+      height: 84vh;
+      max-height: 84vh;
+      background: #ffffff;
+      border-radius: 16px;
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.35);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .skill-modal-list {
+      flex: 1 1 0%;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .sk-pill-scroll {
+      max-height: 76px;
+      overflow-y: auto;
+    }
+    .sk-sim-scroll {
+      max-height: 150px;
+      overflow-y: auto;
+    }
+    .sk-chip {
+      padding: 3px 9px;
+      border-radius: 9999px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #334155;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .sk-chip:hover {
+      background: #e2e8f0;
+    }
+    .sk-chip-active {
+      background: #4f46e5 !important;
+      border-color: #4338ca !important;
+      color: #ffffff !important;
+    }
+    .sk-chip-dist-active {
+      background: #0f766e !important;
+      border-color: #0d9488 !important;
+      color: #ffffff !important;
+    }
+    .sk-chip-style-active {
+      background: #b45309 !important;
+      border-color: #d97706 !important;
+      color: #ffffff !important;
+    }
+
+    /* ===== 训练页 4 档卡片 & 固定卡组原生网格（不依赖预编译 Tailwind 列宽类） ===== */
+    .train-tiers-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .fixed-deck-top {
+      display: grid;
+      grid-template-columns: minmax(220px, 5fr) minmax(300px, 7fr);
+      gap: 10px;
+    }
+    .fixed-blue-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .fixed-cards-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @media (max-width: 960px) {
+      .train-tiers-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .fixed-deck-top { grid-template-columns: 1fr; }
+      .fixed-cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }

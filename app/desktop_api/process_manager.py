@@ -233,6 +233,33 @@ def build_tool_catalog(py_exe: str, scenario: str = "uaf") -> list[dict[str, Any
             "args": ["tools/do_uaf.py"],
             "cmd_ps": f'& "{py_exe}" tools/do_uaf.py',
         },
+        {
+            "id": "skill_buy_dry_run",
+            "category": "单步调试 (试算不点)",
+            "name": "技能页扫描试算 (不花 Pt)",
+            "desc": "扫描技能页全部可学技能并按当前优先级试算清单，绝不点确认",
+            "writes_game": False,
+            "args": ["tools/buy_skills.py", "--dry-run"],
+            "cmd_ps": f'& "{py_exe}" tools/buy_skills.py --dry-run',
+        },
+        {
+            "id": "skill_buy_live",
+            "category": "开局与读取",
+            "name": "立即自动点技能 (终局模式)",
+            "desc": "按「AI 权重」里配置的必点/优先/价格规则立即扫描并点完技能",
+            "writes_game": True,
+            "args": ["tools/buy_skills.py", "--phase", "final"],
+            "cmd_ps": f'& "{py_exe}" tools/buy_skills.py --phase final',
+        },
+        {
+            "id": "sync_wiki_skills",
+            "category": "资源同步",
+            "name": "从 BWiki 刷新简中技能库",
+            "desc": "联网拉取 BWiki 最新简中技能并合并进 data/cn_skills.json",
+            "writes_game": False,
+            "args": ["tools/sync_wiki_skills.py", "--from-wiki"],
+            "cmd_ps": f'& "{py_exe}" tools/sync_wiki_skills.py --from-wiki',
+        },
     ]
 
 
@@ -606,6 +633,21 @@ class ProcessManager:
                 cmd.extend(["--max-depth-full-prob", str(round(full_prob, 3))])
                 card_rand = max(0, min(3, int(params.get("card_rand_type", 2))))
                 cmd.extend(["--card-rand-type", str(card_rand)])
+                if card_rand == 0:
+                    f_uma = int(params.get("fixed_uma_id") or 0)
+                    if f_uma > 0:
+                        cmd.extend(["--fixed-uma-id", str(f_uma)])
+                    f_stars = max(1, min(5, int(params.get("fixed_uma_stars") or 5)))
+                    cmd.extend(["--fixed-uma-stars", str(f_stars)])
+                    raw_fc = params.get("fixed_cards")
+                    if isinstance(raw_fc, list) and len(raw_fc) == 6:
+                        fc_ints = [int(x) for x in raw_fc if int(x) > 0]
+                        if len(fc_ints) == 6:
+                            cmd.extend(["--fixed-cards", *[str(x) for x in fc_ints]])
+                    raw_fb = params.get("fixed_blue")
+                    if isinstance(raw_fb, list) and len(raw_fb) == 5:
+                        fb_ints = [max(0, min(18, int(x))) for x in raw_fb]
+                        cmd.extend(["--fixed-blue", *[str(x) for x in fb_ints]])
 
             modeltype = str(params.get("modeltype") or "ems").strip()
             if modeltype not in _ALLOWED_MODEL_TYPES:

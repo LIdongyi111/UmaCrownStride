@@ -239,3 +239,14 @@ class RunsReader:
             "umas_synced_at": umas_doc.get("synced_at"),
             "cards_synced_at": cards_doc.get("synced_at"),
         }
+
+    def get_skill_catalog(self) -> dict[str, Any]:
+        doc = _read_json_safe(self.data_dir / "cn_skills.json") or {}
+        skills = doc.get("skills") if isinstance(doc, dict) else []
+        if not isinstance(skills, list):
+            skills = []
+        return {
+            "count": len(skills),
+            "updated_at": doc.get("updated_at") if isinstance(doc, dict) else None,
+            "skills": skills,
+        }

@@ -47,14 +47,47 @@ bool SelfplayParam::load(const std::string& path)
     if (j.contains("maxDepth_min")) maxDepth_min = j["maxDepth_min"].get<int>();
     if (j.contains("maxDepth_fullProb")) maxDepth_fullProb = j["maxDepth_fullProb"].get<double>();
     if (j.contains("cardRandType")) cardRandType = j["cardRandType"].get<int>();
+    if (j.contains("fixedUmaId")) fixedUmaId = j["fixedUmaId"].get<int>();
+    if (j.contains("fixedUmaStars")) fixedUmaStars = j["fixedUmaStars"].get<int>();
+    if (j.contains("fixedCards") && j["fixedCards"].is_array() && j["fixedCards"].size() == 6)
+    {
+      fixedCards.clear();
+      for (int i = 0; i < 6; i++) fixedCards.push_back(j["fixedCards"][i].get<int>());
+    }
+    if (j.contains("fixedZhongmaBlue") && j["fixedZhongmaBlue"].is_array() && j["fixedZhongmaBlue"].size() == 5)
+    {
+      fixedZhongmaBlue.clear();
+      for (int i = 0; i < 5; i++) fixedZhongmaBlue.push_back(j["fixedZhongmaBlue"][i].get<int>());
+    }
+    if (j.contains("fixedZhongmaBonus") && j["fixedZhongmaBonus"].is_array() && j["fixedZhongmaBonus"].size() == 6)
+    {
+      fixedZhongmaBonus.clear();
+      for (int i = 0; i < 6; i++) fixedZhongmaBonus.push_back(j["fixedZhongmaBonus"][i].get<int>());
+    }
 
     cout << "[SelfplayParam] loaded " << path
          << " | threads=" << threadNum
          << " | maxFileNum=" << maxSampleNum
          << " | samples/file=" << sampleNumEachFile
          << " | searchN=" << searchN
+         << " | cardRandType=" << cardRandType
          << " | model=" << modelPath
          << " | out=" << exportDataDir << endl;
+    if (cardRandType == 0 && (fixedUmaId > 0 || fixedCards.size() == 6))
+    {
+      cout << "[SelfplayParam] fixedDeck uma=" << fixedUmaId << "(" << fixedUmaStars << "*)";
+      if (fixedCards.size() == 6)
+      {
+        cout << " cards=[" << fixedCards[0] << "," << fixedCards[1] << "," << fixedCards[2]
+             << "," << fixedCards[3] << "," << fixedCards[4] << "," << fixedCards[5] << "]";
+      }
+      if (fixedZhongmaBlue.size() == 5)
+      {
+        cout << " blue=[" << fixedZhongmaBlue[0] << "," << fixedZhongmaBlue[1] << "," << fixedZhongmaBlue[2]
+             << "," << fixedZhongmaBlue[3] << "," << fixedZhongmaBlue[4] << "]";
+      }
+      cout << endl;
+    }
     return true;
   }
   catch (const std::exception& e)

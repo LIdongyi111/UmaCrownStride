@@ -29,6 +29,22 @@ Game GameGenerator::randomOpening()
 
   if (param.cardRandType == 0)
   {
+    if (param.fixedUmaId > 0 && GameDatabase::AllUmas.count(param.fixedUmaId))
+      umaId = param.fixedUmaId;
+    if (param.fixedUmaStars >= 1 && param.fixedUmaStars <= 5)
+      umaStars = param.fixedUmaStars;
+    if (param.fixedCards.size() == 6)
+    {
+      bool allOk = true;
+      for (int i = 0; i < 6; i++)
+        if (!GameDatabase::AllCards.count(param.fixedCards[i])) allOk = false;
+      if (allOk)
+        for (int i = 0; i < 6; i++) cards[i] = param.fixedCards[i];
+    }
+    if (param.fixedZhongmaBlue.size() == 5)
+      for (int i = 0; i < 5; i++) zhongmaBlue[i] = param.fixedZhongmaBlue[i];
+    if (param.fixedZhongmaBonus.size() == 6)
+      for (int i = 0; i < 6; i++) zhongmaBonus[i] = param.fixedZhongmaBonus[i];
   }
   else if (param.cardRandType == 1 || param.cardRandType == 2)
   {

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core import adb as adb_mod
+from app.core import skill_config as skill_cfg_mod
 from app.core import strategy_config as strat_mod
 from app.core import umaai
 
@@ -125,6 +126,7 @@ class ConfigStore:
         self.models_dir = self.runtime_dir / "models"
         self.selfplay_dir = self.runtime_dir / "selfplay"
         self.weight_presets_path = self.runtime_dir / "weight_presets.json"
+        self.skill_config_path = self.runtime_dir / "skill_config.json"
 
     # ---------- 应用配置 ----------
     def load_app_config(self) -> dict[str, Any]:
@@ -240,6 +242,8 @@ class ConfigStore:
             "aiConfigPath": str(ai_cfg_path),
             "weightConfig": read_jsonc(weight_cfg_path, DEFAULT_WEIGHT_CONFIG),
             "weightConfigPath": str(weight_cfg_path),
+            "skillConfig": self.load_skill_config(),
+            "skillConfigPath": str(self.skill_config_path),
             "models": self.list_models(),
             "datasets": self.list_selfplay_datasets(),
             "weightPresets": self.load_weight_presets(),
@@ -355,16 +359,40 @@ class ConfigStore:
             pass
         return []
 
-    def save_weight_preset(self, name: str, weight_config: dict[str, Any], note: str = "") -> list[dict[str, Any]]:
+    def load_skill_config(self) -> dict[str, Any]:
+        return skill_cfg_mod.load_skill_config(path=self.skill_config_path)
+
+    def save_skill_config(self, payload: dict[str, Any]) -> dict[str, Any]:
+        cfg = skill_cfg_mod.save_skill_config(payload, path=self.skill_config_path)
+        return {"ok": True, "path": str(self.skill_config_path), "skillConfig": cfg}
+
+    def reset_skill_config(self) -> dict[str, Any]:
+        return self.save_skill_config(skill_cfg_mod.DEFAULT_SKILL_CONFIG)
+
+    def save_weight_preset(
+        self,
+        name: str,
+        weight_config: dict[str, Any],
+        note: str = "",
+        skill_config: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
         clean_name = name.strip()
         if not clean_name or len(clean_name) > 40:
             raise ValueError("配方名称不能为空且不超过 40 字")
+        # 保存自定义配方时顺手把当前权重与技能配置一并落盘生效，避免忘记点「保存并应用」白练一趟
+        saved_w = self.save_weight_config(weight_config)["weightConfig"]
+        saved_sk = (
+            self.save_skill_config(skill_config)["skillConfig"]
+            if isinstance(skill_config, dict)
+            else self.load_skill_config()
+        )
         presets = self.load_weight_presets()
         entry = {
             "name": clean_name,
             "note": note.strip()[:80],
             "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
-            "weights": weight_config,
+            "weights": saved_w,
+            "skill_config": saved_sk,
         }
         presets = [p for p in presets if p.get("name") != clean_name]
         presets.insert(0, entry)

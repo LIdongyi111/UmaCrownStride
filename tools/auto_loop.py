@@ -29,13 +29,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core import career_date, career_settle, events, fan_goal, frame_store, friend, inherit, ocr, screen, stats, tool_runner, vision
+from app.core import career_date, career_settle, events, fan_goal, frame_store, friend, inherit, ocr, screen, skill_buyer, skill_config, stats, tool_runner, vision
 from app.core.runlog import RunLog, git_rev
 from app.core import adb as adb_mod
 from app.core.adb import Adb, AdbConfig
 from app.core.strategy_config import load_strategy_config
 from app.scenarios import DEFAULT_SCENARIO, get_scenario
 from app.scenarios.uaf import consult_choice
+
+_MID_SKILL_TURNS_DONE: set[int] = set()
 
 ROOT = Path(r"F:\UmaAuto")
 IMG = ROOT / "runtime" / "img"
@@ -907,7 +909,44 @@ def one_turn(adb: Adb, py: str, state: dict, idx: int, total: int, runlog, scena
     print(f"[counts] 剩餘 {rem} · 剧本倒计时 {uaf_left} → 回合 {turn}")
     turn_date = career_date.date_label(turn) or screen_date(probe)
     state["turn"] = turn
+    if turn == 0:
+        _MID_SKILL_TURNS_DONE.clear()
     if screen.at_home(probe):
+        # 育成中途自动点技能节点检查（可随时在 AI 权重页开关）
+        try:
+            sk_cfg = skill_config.load_skill_config()
+            if (
+                sk_cfg.get("enabled")
+                and sk_cfg.get("mid_career_enabled")
+                and turn not in _MID_SKILL_TURNS_DONE
+                and hasattr(adb, "screenshot")
+            ):
+                cur_pt = int(state.get("skillPt") or 0)
+                hit_turn = turn in (sk_cfg.get("mid_career_turns") or [])
+                race_pt_thresh = int(sk_cfg.get("mid_career_before_race_pt") or 0)
+                hit_race_pt = bool(
+                    race_pt_thresh > 0
+                    and cur_pt >= race_pt_thresh
+                    and (rem is not None and rem <= 1)
+                )
+                if hit_turn or hit_race_pt:
+                    _MID_SKILL_TURNS_DONE.add(turn)
+                    why_mid = f"命中回合 {turn}" if hit_turn else f"赛前技能Pt={cur_pt}>={race_pt_thresh}"
+                    print(f"[skill-mid] 触发育成中自动点技能（{why_mid}）…")
+                    mres = skill_buyer.run_skill_purchase(
+                        adb,
+                        phase="mid",
+                        config=sk_cfg,
+                        aptitudes=state.get("proper"),
+                        from_page="home",
+                        shot_dir=IMG,
+                    )
+                    if mres.get("bought"):
+                        print(f"[skill-mid] 本次习得：{', '.join(mres['bought'])}")
+                    probe = shot(adb, "loop_probe.png")
+        except Exception as exc:  # noqa: BLE001
+            print(f"[warn] 育成中点技能异常（跳过继续训练）：{exc}")
+
         f_cid = sc.friend.card_id or friend.FRIEND_CARD_ID
         has_friend_card = friend.get_person_index(state, friend_card_id=f_cid) is not None
         cur = friend.load()
@@ -1239,15 +1278,43 @@ def _run_single_career(
             if extra.get("career_finished"):
                 print("[ok] 已到「培育結束確認」页，整局完成！")
                 finalize_run(runlog, state, stop_reason="career_finished", last_attempt=extra, scenario=scenario)
+                sk_cfg = skill_config.load_skill_config()
+                want_end_skills = bool(sk_cfg.get("enabled") and sk_cfg.get("buy_at_end"))
+
+                def _end_skill_hook(_adb, _shot):
+                    print("[skill-final] 终局结算前自动点技能开始…")
+                    fres = skill_buyer.run_skill_purchase(
+                        _adb,
+                        phase="final",
+                        config=sk_cfg,
+                        aptitudes=state.get("proper"),
+                        from_page="career_end",
+                        shot_dir=IMG,
+                    )
+                    if fres.get("bought"):
+                        print(f"[skill-final] 终局习得 {len(fres['bought'])} 个技能：{', '.join(fres['bought'])}")
+                    else:
+                        print(f"[skill-final] 终局点技能结束：{fres.get('reason', 'done')}")
+
                 if auto_settle and hasattr(adb, "screenshot"):
                     print("[settle] 已开启终局自动结算 → 开始自动结算并回到游戏大厅…")
-                    sres = career_settle.run_settle_to_lobby(adb, shot_dir=IMG)
+                    sres = career_settle.run_settle_to_lobby(
+                        adb,
+                        shot_dir=IMG,
+                        before_finish_hook=_end_skill_hook if want_end_skills else None,
+                    )
                     if not sres.get("ok"):
                         _dump_err_shot("settle_fail", state.get("turn"))
                         print(f"[stop] 终局自动结算未完成：{sres.get('reason')}")
                         return 1, True
                 else:
-                    print("[ok] 终局自动结算已关闭，安全停在培育结束确认页保留全部技能 Pt")
+                    if want_end_skills and hasattr(adb, "screenshot"):
+                        try:
+                            _end_skill_hook(adb, None)
+                        except Exception as exc:  # noqa: BLE001
+                            print(f"[warn] 终局点技能异常：{exc}")
+                    else:
+                        print("[ok] 终局自动结算已关闭，安全停在培育结束确认页保留全部技能 Pt")
                 return 0, True
             if consume_stop_flag():
                 print("[stop] 本回合已完成，按安全停手请求收尾归档…")

@@ -214,6 +214,15 @@ class DesktopApiHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": True, "presets": self.api.config_store.load_weight_presets()})
                 return
 
+            if path == "/api/ai/skill-config":
+                self._send_json({"ok": True, "skillConfig": self.api.config_store.load_skill_config()})
+                return
+
+            if path == "/api/skills/catalog":
+                cat = self.api.runs_reader.get_skill_catalog()
+                self._send_json({"ok": True, **cat})
+                return
+
             if path == "/api/config/strategy":
                 self._send_json({"ok": True, "strategy": self.api.config_store.load_strategy_config()})
                 return
@@ -321,12 +330,37 @@ class DesktopApiHandler(BaseHTTPRequestHandler):
                     str(body.get("name") or ""),
                     body.get("weights") or {},
                     note=str(body.get("note") or ""),
+                    skill_config=body.get("skill_config") if isinstance(body.get("skill_config"), dict) else None,
                 )
-                self._send_json({"ok": True, "presets": presets})
+                self._send_json({
+                    "ok": True,
+                    "presets": presets,
+                    "weightConfig": self.api.config_store.get_ai_status()["weightConfig"],
+                    "skillConfig": self.api.config_store.load_skill_config(),
+                })
                 return
             if path == "/api/ai/presets/delete":
                 presets = self.api.config_store.delete_weight_preset(str(body.get("name") or ""))
                 self._send_json({"ok": True, "presets": presets})
+                return
+            if path == "/api/ai/skill-config":
+                res = self.api.config_store.save_skill_config(body)
+                self._send_json(res)
+                return
+            if path == "/api/ai/skill-config/reset":
+                res = self.api.config_store.reset_skill_config()
+                self._send_json(res)
+                return
+            if path == "/api/ai/skill-config/simulate":
+                from app.core import skill_planner
+
+                pt = int(body.get("available_pt") or 1200)
+                phase = str(body.get("phase") or "final")
+                rows = body.get("rows") or []
+                cfg_in = body.get("skill_config") if isinstance(body.get("skill_config"), dict) else self.api.config_store.load_skill_config()
+                apt_in = body.get("aptitudes")
+                plan = skill_planner.plan_skill_purchases(pt, rows, cfg_in, phase=phase, aptitudes=apt_in)
+                self._send_json({"ok": True, "plan": plan.to_dict()})
                 return
             if path == "/api/ai/train/start":
                 job = self.api.proc_mgr.start_train(body)

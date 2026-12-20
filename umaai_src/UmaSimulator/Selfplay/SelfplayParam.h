@@ -47,5 +47,12 @@ struct SelfplayParam
   //2 在1的基础上，随机马加成，卡的参数也扰动，随机带友人
   int cardRandType = 2;
 
+  // cardRandType == 0 custom fixed deck
+  int fixedUmaId = 0;
+  int fixedUmaStars = 5;
+  std::vector<int> fixedCards;
+  std::vector<int> fixedZhongmaBlue;
+  std::vector<int> fixedZhongmaBonus;
+
   bool load(const std::string& path);
 };

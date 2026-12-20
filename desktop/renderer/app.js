@@ -349,37 +349,19 @@
 
     const PRESET_PARENTS = [];
 
+    function buildEmptyDeckCards() {
+      return [0, 1, 2, 3, 4, 5].map(idx => ({
+        cardId: '',
+        lb: 4,
+        lv: 50,
+        borrowed: idx === 5
+      }));
+    }
+
     function buildDefaultDeckPresets() {
-      const mainDeck = [
-        { cardId: '30161', lb: 4 },
-        { cardId: '30178', lb: 4 },
-        { cardId: '30173', lb: 4 },
-        { cardId: '30187', lb: 4 },
-        { cardId: '30188', lb: 4 },
-        { cardId: '30157', lb: 4, borrowed: true }
-      ];
-      const longDeck = [
-        { cardId: '30161', lb: 4 },
-        { cardId: '30028', lb: 4 },
-        { cardId: '30016', lb: 4 },
-        { cardId: '30157', lb: 4 },
-        { cardId: '30188', lb: 4 },
-        { cardId: '30187', lb: 4, borrowed: true }
-      ];
-      const mileDeck = [
-        { cardId: '30161', lb: 4 },
-        { cardId: '30178', lb: 4 },
-        { cardId: '30146', lb: 4 },
-        { cardId: '30010', lb: 4 },
-        { cardId: '30188', lb: 4 },
-        { cardId: '30172', lb: 4, borrowed: true }
-      ];
       const presets = {};
       for (let i = 1; i <= 10; i++) {
-        if (i === 1) presets[i] = { name: 'UAF 2速2根1智1友（主力）', cards: JSON.parse(JSON.stringify(mainDeck)) };
-        else if (i === 2) presets[i] = { name: 'UAF 长距离带小海湾', cards: JSON.parse(JSON.stringify(longDeck)) };
-        else if (i === 3) presets[i] = { name: 'UAF 英里速力智编队', cards: JSON.parse(JSON.stringify(mileDeck)) };
-        else presets[i] = { name: `自定义卡组 ${i}`, cards: JSON.parse(JSON.stringify(mainDeck)) };
+        presets[i] = { name: `卡组 ${i}`, cards: buildEmptyDeckCards() };
       }
       return presets;
     }
@@ -533,12 +515,22 @@
               });
               parsed._cardIdFixV2 = true;
             }
+            if (!parsed._deckCleanupV3) {
+              parsed.profiles = parsed.profiles.filter(p => p && p.id !== 'prof_smoke_test');
+              if (!parsed.profiles.length) parsed.profiles = [defaultProfile({ id: 'prof_kitasan_main' })];
+              parsed.profiles.forEach(p => {
+                p.deckPresets = buildDefaultDeckPresets();
+              });
+              parsed._deckCleanupV3 = true;
+            }
             return parsed;
           }
         }
       } catch (e) {}
       const init = createInitialState();
       init._parentsClearedV1 = true;
+      init._cardIdFixV2 = true;
+      init._deckCleanupV3 = true;
       return init;
     }
 
@@ -573,8 +565,11 @@
     function getAllUmas() { return [...PRESET_UMAS, ...(state.customUmas || [])]; }
     function getAllCards() { return [...PRESET_CARDS, ...(state.customCards || [])]; }
     function getActiveProfile() { return state.profiles.find(p => p.id === state.activeProfileId) || state.profiles[0]; }
-    function getUmaById(id) { return getAllUmas().find(u => u.id === id) || PRESET_UMAS[0]; }
-    function getCardById(id) { return getAllCards().find(c => c.id === id) || PRESET_CARDS[0]; }
+    function getUmaById(id) { return getAllUmas().find(u => String(u.id) === String(id)) || PRESET_UMAS[0] || { id: '', name: '未选择', stars: 3, img: '', apt: { turf: 'A', dirt: 'G', short: 'G', mile: 'C', mid: 'A', long: 'A', front: 'A', pace: 'A', late: 'E', end: 'G' } }; }
+    function getCardById(id) {
+      if (!id) return null;
+      return getAllCards().find(c => String(c.id) === String(id)) || null;
+    }
 
     function getCurrentDeckPreset(prof) {
       if (!prof.deckPresets) prof.deckPresets = buildDefaultDeckPresets();
@@ -920,9 +915,22 @@
         deckGrid.className = 'grid grid-cols-1 md:grid-cols-2 gap-2';
         deckGrid.innerHTML = deckCards.map((slot, idx) => {
           const card = getCardById(slot.cardId);
+          const isBorrow = idx === 5;
+          if (!card) {
+            return `
+              <div data-deck-idx="${idx}" class="p-2.5 rounded-xl border border-dashed ${isBorrow ? 'border-amber-300 bg-amber-50/30' : 'border-slate-300 bg-slate-50/60'} flex items-center justify-between gap-2.5 hover:border-emerald-400 cursor-pointer transition">
+                <div class="flex items-center gap-2.5 min-w-0 flex-1" data-pick-card-slot="${idx}">
+                  <div class="w-9 h-12 rounded-md border border-dashed border-slate-300 bg-white flex items-center justify-center text-slate-400 text-lg font-bold shrink-0">＋</div>
+                  <div class="min-w-0">
+                    <div class="text-xs font-bold text-slate-600">${isBorrow ? '借用位（未选择）' : `卡槽 #${idx + 1}（空）`}</div>
+                    <div class="text-[10px] text-slate-400 mt-0.5">点击从 362 张真卡图鉴中选择</div>
+                  </div>
+                </div>
+              </div>
+            `;
+          }
           const t = CARD_TYPES[card.type] || CARD_TYPES.spd;
           typeCounts[t.label] = (typeCounts[t.label] || 0) + 1;
-          const isBorrow = idx === 5;
           const evCount = countConfiguredEvents(prof, card.id);
           const roleBadge = isBorrow
             ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">借用协助卡</span>'
@@ -935,14 +943,17 @@
                   <div class="flex items-center gap-1.5 flex-wrap">
                     <span class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${t.cls}">${t.label}</span>
                     ${roleBadge}
-                    <span class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(card.name)}</span>
+                    <span class="text-xs font-extrabold text-slate-900 truncate">${escapeHtml(card.fullName || card.name)}</span>
                   </div>
-                  <div class="text-[10px] text-slate-500 mt-0.5">${escapeHtml(card.rarity || 'SSR')} · ${slot.lb === 4 ? '满破' : `${slot.lb}破`} Lv.${slot.lv}</div>
+                  <div class="text-[10px] text-slate-500 mt-0.5">${escapeHtml(card.rarity || 'SSR')} · #${escapeHtml(card.id)} · ${slot.lb === 4 ? '满破' : `${slot.lb}破`}</div>
                 </div>
               </div>
-              <button type="button" data-card-ev-btn="${card.id}" class="px-2 py-1 rounded-lg text-[10px] font-bold shrink-0 transition ${evCount > 0 ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-indigo-50'}">
-                ${evCount > 0 ? `已固定 ${evCount} 项` : '未固定'}
-              </button>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" data-card-ev-btn="${card.id}" class="px-2 py-1 rounded-lg text-[10px] font-bold transition ${evCount > 0 ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-indigo-50'}">
+                  ${evCount > 0 ? `已固定 ${evCount} 项` : '事件'}
+                </button>
+                <button type="button" data-clear-slot="${idx}" title="清空此槽" class="px-1.5 py-1 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-500 hover:text-rose-700 text-[10px] font-bold">×</button>
+              </div>
             </div>
           `;
         }).join('');
@@ -950,9 +961,20 @@
         deckGrid.className = 'grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3.5';
         deckGrid.innerHTML = deckCards.map((slot, idx) => {
         const card = getCardById(slot.cardId);
+        const isBorrow = idx === 5;
+        if (!card) {
+          return `
+            <div data-deck-idx="${idx}" class="slot-card cursor-pointer rounded-xl overflow-hidden border-2 border-dashed bg-slate-50/60 flex flex-col justify-between ${isBorrow ? 'border-amber-400 bg-amber-50/30' : 'border-slate-300 hover:border-emerald-400'}">
+              <div class="support-card-art flex flex-col items-center justify-center text-center p-3 gap-1.5" style="min-height:170px;">
+                <span class="w-10 h-10 rounded-full bg-white border border-slate-200 text-slate-400 flex items-center justify-center text-xl font-bold shadow-sm">＋</span>
+                <div class="text-xs font-bold text-slate-600">${isBorrow ? '借用位' : `第 ${idx + 1} 槽`}</div>
+                <div class="text-[10px] text-slate-400">点击选择支援卡</div>
+              </div>
+            </div>
+          `;
+        }
         const t = CARD_TYPES[card.type] || CARD_TYPES.spd;
         typeCounts[t.label] = (typeCounts[t.label] || 0) + 1;
-        const isBorrow = idx === 5;
         const evCount = countConfiguredEvents(prof, card.id);
         return `
           <div data-deck-idx="${idx}" class="slot-card cursor-pointer rounded-xl overflow-hidden border-2 bg-white flex flex-col ${isBorrow ? 'border-amber-400 ring-2 ring-amber-200/80' : 'border-slate-200 hover:border-emerald-400'}">
@@ -960,14 +982,17 @@
               <img src="${card.img}" alt="${escapeHtml(card.name)}" class="w-full h-full object-cover object-top" />
               <div class="absolute top-1.5 left-1.5 right-1.5 flex items-center justify-between gap-1">
                 <span class="text-[11px] font-bold px-2 py-0.5 rounded-md shadow-sm border ${t.cls}">${t.label}</span>
-                ${isBorrow
-                  ? '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-500 text-white shadow-sm">借用位</span>'
-                  : `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-slate-900/75 text-amber-300 backdrop-blur-sm">${slot.lb === 4 ? '满破' : `${slot.lb}破`}</span>`
-                }
+                <div class="flex items-center gap-1">
+                  ${isBorrow
+                    ? '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-500 text-white shadow-sm">借用</span>'
+                    : `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-slate-900/75 text-amber-300 backdrop-blur-sm">${slot.lb === 4 ? '满破' : `${slot.lb}破`}</span>`
+                  }
+                  <button type="button" data-clear-slot="${idx}" title="清空此槽" class="w-5 h-5 rounded-md bg-slate-900/70 hover:bg-rose-600 text-white text-[11px] font-bold flex items-center justify-center">×</button>
+                </div>
               </div>
               <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/95 via-slate-950/70 to-transparent px-2.5 pt-7 pb-2 text-white">
-                <div class="text-sm font-bold leading-tight truncate">${escapeHtml(card.name)}</div>
-                <div class="text-[10px] text-slate-300 font-mono mt-0.5">#${escapeHtml(card.id)} · ${slot.lb === 4 ? '满破' : `${slot.lb}破`}</div>
+                <div class="text-xs font-bold leading-tight truncate" title="${escapeHtml(card.fullName || card.name)}">${escapeHtml(card.name)}</div>
+                <div class="text-[9.5px] text-slate-300 truncate">${escapeHtml(card.cardSubtitle || ('#' + card.id))}</div>
               </div>
             </div>
             <!-- 底部快捷事件固定选项按钮 -->
@@ -980,6 +1005,16 @@
       }).join('');
 
       }
+      deckGrid.querySelectorAll('[data-clear-slot]').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const idx = Number(btn.dataset.clearSlot);
+          deckCards[idx] = { cardId: '', lb: 4, lv: 50, borrowed: idx === 5 };
+          saveState();
+          renderAll();
+          showToast(`已清空第 ${idx + 1} 槽`);
+        });
+      });
       deckGrid.querySelectorAll('[data-pick-card-slot]').forEach(el => el.addEventListener('click', () => openCardPickerModal(Number(el.dataset.pickCardSlot))));
       deckGrid.querySelectorAll('[data-card-ev-btn]').forEach(el => el.addEventListener('click', (e) => { e.stopPropagation(); openCardEventsModal(el.dataset.cardEvBtn); }));
       deckGrid.querySelectorAll('[data-deck-idx]').forEach(el => {
@@ -1001,6 +1036,7 @@
     function openCardEventsModal(cardId) {
       const prof = getActiveProfile();
       const card = getCardById(cardId);
+      if (!card) return;
       const events = getCardEventsFor(prof, card);
 
       openModal(`协助卡事件固定选项 · ${card.name}`, `
@@ -1255,8 +1291,8 @@
       // 渲染当前 6 张卡的事件快捷卡片
       const deckCards = getCurrentDeckPreset(prof).cards;
       const evGrid = document.getElementById('strategyCardEventsGrid');
-      evGrid.innerHTML = deckCards.map((slot, idx) => {
-        const card = getCardById(slot.cardId);
+      const filledSlots = deckCards.map((slot, idx) => ({ slot, idx, card: getCardById(slot.cardId) })).filter(x => x.card);
+      evGrid.innerHTML = filledSlots.length ? filledSlots.map(({ idx, card }) => {
         const events = getCardEventsFor(prof, card).slice(0, 4);
         return `
           <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/50 space-y-2.5">
@@ -1290,7 +1326,7 @@
             </div>
           </div>
         `;
-      }).join('');
+      }).join('') : '<div class="col-span-full text-center py-4 text-xs text-slate-400">当前卡组槽位为空，先在首页选好协助卡即可在此固定事件</div>';
 
       evGrid.querySelectorAll('[data-strat-card-ev]').forEach(btn => {
         btn.addEventListener('click', () => openCardEventsModal(btn.dataset.stratCardEv));
@@ -1624,11 +1660,12 @@
           </div>
 
           <div class="flex items-center gap-2">
-            <input id="cardSearchInput" type="text" placeholder="搜索协助卡名称、称号或 ID（如：凉花、30188、神鹰、小海湾）..." class="flex-1 px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500" />
+            <input id="cardSearchInput" type="text" placeholder="搜索协助卡名称、称号、简称或 ID（如：凉花、大鸣大放、速大鸣、耐万籁、根巨匠、30188）..." class="flex-1 px-3 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500" />
             <span id="cardMatchCount" class="text-[11px] text-slate-500 shrink-0 font-mono">${totalCards} 张</span>
+            <button id="btnClearPickedSlot" type="button" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold shrink-0">清空此格</button>
           </div>
 
-          <div id="cardPickerList" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 max-h-[360px] overflow-y-auto pr-1"></div>
+          <div id="cardPickerList" style="max-height:360px;" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 overflow-y-auto pr-1"></div>
 
           <div class="pt-3 border-t border-slate-100 space-y-2">
             <div class="text-xs font-bold text-slate-700">添加自定义协助卡（支持上传本地卡图）</div>
@@ -1647,6 +1684,14 @@
           </div>
         </div>
       `);
+
+      document.getElementById('btnClearPickedSlot')?.addEventListener('click', () => {
+        deckCards[slotIdx] = { cardId: '', lb: 4, lv: 50, borrowed: isBorrow };
+        saveState();
+        renderAll();
+        closeModal();
+        showToast(`已清空第 ${slotIdx + 1} 槽`);
+      });
 
       document.getElementById('customCardImgInput').addEventListener('change', (e) => {
         const f = e.target.files[0];

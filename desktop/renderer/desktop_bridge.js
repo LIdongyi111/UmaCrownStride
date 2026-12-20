@@ -695,26 +695,48 @@
     api.connectEvents();
   }
 
+  const CARD_COMMUNITY_ALIASES = {
+    "鸣声雷动": ["大鸣大放", "大鸣", "速大鸣", "耐大鸣", "duramente"],
+    "万籁争鸣": ["耐万籁", "万籁", "sounds of earth"],
+    "黄金巨匠": ["根巨匠", "根黄金", "巨匠", "orfevre"],
+    "都留岐凉花": ["凉花", "友人凉花", "ryoka"],
+    "神鹰": ["速神鹰", "酱鹰", "el condor pasa"],
+    "曼城茶座": ["智茶座", "茶座", "咖啡", "manhattan cafe"],
+    "目白麦昆": ["智麦昆", "麦昆", "mcqueen"],
+    "北部玄驹": ["小北", "北黑", "速北黑", "根小北", "kitasan"],
+    "超级小海湾": ["小溪", "小海湾", "耐小海湾", "super creek"],
+    "美妙姿势": ["美妙", "智美妙", "fine motion"],
+    "佐岳鸣": ["佐岳五月", "佐岳", "凯旋门友人"],
+    "贵妇人": ["速贵妇人", "gentildonna"],
+    "里见光钻": ["光钻", "satono diamond"],
+    "目白拉莫娜": ["目白高峰", "高峰", "智高峰", "ramonu"],
+    "待兼唐怀瑟": ["待兼诗歌剧", "诗歌剧", "mambo"],
+    "阿斯顿真弓": ["真弓快车", "machan"],
+  };
+
+  function buildCardAliases(c) {
+    const typeShort = { spd: "速", sta: "耐", pow: "力", gut: "根", wis: "智", frd: "友", grp: "团" }[c.type] || "";
+    const extra = CARD_COMMUNITY_ALIASES[c.name] || [];
+    const list = [
+      c.name,
+      c.title || "",
+      c.full_name || "",
+      `${c.rarity || ""}${c.name}`,
+      `${c.type_cn || ""}${c.name}`,
+      typeShort ? `${typeShort}${c.name}` : "",
+      ...extra,
+    ].filter(Boolean);
+    return [...new Set(list)];
+  }
+
   function mergeFullCnCatalog(catalog) {
     if (!catalog) return;
-    // 1. 合并全部简中赛马娘（保留原 10 位预设 ID 避免老档案失效，补齐全部 159 位衣装）
+    // 1. 以 BWiki 真马娘库（159 位 6 位真 ID + 真头像）完全替换旧 HTML 占位表
     if (Array.isArray(catalog.umas) && catalog.umas.length && typeof PRESET_UMAS !== "undefined") {
-      const existingById = new Map(PRESET_UMAS.map((u) => [String(u.id), u]));
-      const existingPrimaryNames = new Map(PRESET_UMAS.map((u) => [u.name, u]));
+      PRESET_UMAS.length = 0;
       for (const u of catalog.umas) {
         const uid = String(u.id);
         const iconUrl = api.staticAssetUrl(`/api/assets/uma/${uid}`);
-        if (existingById.has(uid)) continue;
-        // 已有预设的原皮（id 以 01 结尾）补充称号与全名，不再重复列一条
-        const legacy = existingPrimaryNames.get(u.name);
-        if (legacy && uid.endsWith("01") && !legacy._wikiMerged) {
-          legacy._wikiMerged = true;
-          legacy.wikiId = uid;
-          legacy.title = u.title || "";
-          legacy.fullName = u.full_name || u.name;
-          if (!legacy.en && u.en) legacy.en = u.en;
-          continue;
-        }
         PRESET_UMAS.push({
           id: uid,
           charaId: String(u.chara_id || ""),
@@ -731,39 +753,14 @@
       }
     }
 
-    // 2. 合并全部简中协助卡与 354 卡 1537 条真实事件库
+    // 2. 以 BWiki 真协助卡库（362 张 5 位真 ID + 真卡图 + 真事件库 + 常用简称别名）完全替换旧 HTML 占位卡表
     const realEventsMap = (catalog && catalog.card_events && typeof catalog.card_events === "object") ? catalog.card_events : {};
     if (Array.isArray(catalog.cards) && catalog.cards.length && typeof PRESET_CARDS !== "undefined") {
-      const existingIds = new Set(PRESET_CARDS.map((c) => String(c.id)));
-      const existingTitles = new Map(
-        PRESET_CARDS.map((c) => {
-          const m = (c.title || "").match(/【([^】]+)】/);
-          return [m ? `${c.name}|${m[1]}` : `${c.name}|${c.type}`, c];
-        })
-      );
+      PRESET_CARDS.length = 0;
       for (const c of catalog.cards) {
         const cid = String(c.id);
         const iconUrl = api.staticAssetUrl(`/api/assets/card/${cid}`);
-        const libEvs = Array.isArray(realEventsMap[cid]) && realEventsMap[cid].length ? realEventsMap[cid] : null;
-        if (existingIds.has(cid)) {
-          const cur = PRESET_CARDS.find((x) => String(x.id) === cid);
-          if (cur) {
-            cur.rarity = c.rarity || "SSR";
-            cur.fullName = c.full_name || cur.name;
-            cur.cardSubtitle = c.title ? `【${c.title}】` : `#${cid}`;
-            if (libEvs && (!Array.isArray(cur.events) || cur.events.length === 0)) cur.events = libEvs;
-          }
-          continue;
-        }
-        const matchKey = `${c.name}|${c.title || ""}`;
-        if (existingTitles.has(matchKey)) {
-          const cur = existingTitles.get(matchKey);
-          cur.rarity = c.rarity || "SSR";
-          cur.fullName = c.full_name || cur.name;
-          cur.cardSubtitle = c.title ? `【${c.title}】` : `#${cid}`;
-          if (libEvs && (!Array.isArray(cur.events) || cur.events.length === 0)) cur.events = libEvs;
-          continue;
-        }
+        const libEvs = Array.isArray(realEventsMap[cid]) && realEventsMap[cid].length ? realEventsMap[cid] : undefined;
         PRESET_CARDS.push({
           id: cid,
           name: c.name,
@@ -772,10 +769,11 @@
           cardSubtitle: c.title ? `【${c.title}】` : `#${cid}`,
           rarity: c.rarity || "SSR",
           type: c.type || "spd",
+          typeCn: c.type_cn || "",
           lb: 4,
-          aliases: [c.name, c.title || "", c.full_name || "", `${c.rarity}${c.name}`, `${c.type_cn || ""}${c.name}`].filter(Boolean),
+          aliases: buildCardAliases(c),
           img: iconUrl,
-          events: libEvs || undefined,
+          events: libEvs,
         });
       }
     }

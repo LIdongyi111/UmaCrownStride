@@ -73,6 +73,10 @@ def run_selfplay(
     search_n: int,
     max_depth_full_prob: float = 1.0,
     card_rand_type: int = 2,
+    fixed_uma_id: int = 0,
+    fixed_uma_stars: int = 5,
+    fixed_cards: list[int] | None = None,
+    fixed_blue: list[int] | None = None,
 ) -> Path:
     if not SELFPLAY_EXE.exists():
         raise FileNotFoundError(
@@ -80,7 +84,7 @@ def run_selfplay(
         )
     out_dir.mkdir(parents=True, exist_ok=True)
     sp_cfg = BIN_DIR / "selfplayConfig.json"
-    cfg = {
+    cfg: dict[str, object] = {
         "threadNum": threads,
         "threadNumInner": 1,
         "maxFileNum": max_files,
@@ -95,6 +99,15 @@ def run_selfplay(
         "maxDepth_fullProb": max_depth_full_prob,
         "cardRandType": card_rand_type,
     }
+    if card_rand_type == 0:
+        if fixed_uma_id and int(fixed_uma_id) > 0:
+            cfg["fixedUmaId"] = int(fixed_uma_id)
+        if 1 <= int(fixed_uma_stars) <= 5:
+            cfg["fixedUmaStars"] = int(fixed_uma_stars)
+        if isinstance(fixed_cards, list) and len(fixed_cards) == 6 and all(int(x) > 0 for x in fixed_cards):
+            cfg["fixedCards"] = [int(x) for x in fixed_cards]
+        if isinstance(fixed_blue, list) and len(fixed_blue) == 5:
+            cfg["fixedZhongmaBlue"] = [max(0, min(18, int(x))) for x in fixed_blue]
     sp_cfg.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"[selfplay] 写入配置 → {sp_cfg}")
     _run([str(SELFPLAY_EXE)], cwd=BIN_DIR)
@@ -183,7 +196,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--samples-per-file", type=int, default=64, help="每个 .npz 文件的样本数")
     ap.add_argument("--search-n", type=int, default=256, help="Selfplay 每步搜索次数")
     ap.add_argument("--max-depth-full-prob", type=float, default=1.0, help="Selfplay 推演到底概率（0~1）")
-    ap.add_argument("--card-rand-type", type=int, default=2, help="Selfplay 卡组随机方式（0~3）")
+    ap.add_argument("--card-rand-type", type=int, default=2, help="Selfplay 卡组随机方式（0=固定卡组, 1~2=随机）")
+    ap.add_argument("--fixed-uma-id", type=int, default=0, help="固定卡组模式指定马娘 ID（6 位如 102401）")
+    ap.add_argument("--fixed-uma-stars", type=int, default=5, help="固定卡组模式马娘星级（1~5）")
+    ap.add_argument("--fixed-cards", nargs=6, type=int, default=None, help="固定卡组模式 6 张支援卡 ID*10+突破（如 301884）")
+    ap.add_argument("--fixed-blue", nargs=5, type=int, default=None, help="固定卡组模式种马 5 维蓝因子（如 18 0 0 0 0）")
     ap.add_argument("--deploy", action="store_true", help="将导出的 model.onnx 部署到 runtime/umaai_bin/db/model.onnx")
     ap.add_argument("--verify-engine", action="store_true", help="用 UmaAi.exe 沙盒实测加载导出后的 model.onnx")
     args = ap.parse_args(argv)
@@ -220,6 +237,10 @@ def main(argv: list[str] | None = None) -> int:
             search_n=32 if args.smoke else args.search_n,
             max_depth_full_prob=0.25 if args.smoke else args.max_depth_full_prob,
             card_rand_type=args.card_rand_type,
+            fixed_uma_id=args.fixed_uma_id,
+            fixed_uma_stars=args.fixed_uma_stars,
+            fixed_cards=args.fixed_cards,
+            fixed_blue=args.fixed_blue,
         )
     elif args.data:
         print(f"[stage 1/4] 复用已有样本目录：{args.data}", flush=True)
