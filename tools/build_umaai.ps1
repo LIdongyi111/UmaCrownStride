@@ -8,7 +8,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet("All", "MainAI", "Selfplay")]
+    [ValidateSet("All", "MainAI", "Selfplay", "Bench")]
     [string]$Target = "All",
     [switch]$RestoreOnly,
     [string]$OutDir = "F:\UmaAuto\runtime\umaai_bin",
@@ -174,6 +174,9 @@ if ($Target -eq "All" -or $Target -eq "MainAI") {
 }
 if ($Target -eq "All" -or $Target -eq "Selfplay") {
     Build-One -MacroName "UMAAI_SELFPLAY" -ExeBaseName "UmaSelfplay"
+}
+if ($Target -eq "Bench") {
+    Build-One -MacroName "UMAAI_MODELCOMPARE" -ExeBaseName "UmaBench"
 }
 
 Write-Host "=== 3. 同步运行时 DLL、db/ 与默认配置 → $OutDir ==="

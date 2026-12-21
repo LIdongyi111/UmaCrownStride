@@ -7,3 +7,4 @@ void main_ai();
 void main_benchmark();
 void main_selfplay();
 void main_modelBenchmark();
+void main_modelCompare();

@@ -14,7 +14,9 @@ int main()
 	//main_testOnnx();
 	//return 0;
 
-#if defined UMAAI_TESTSCORESEARCH
+#if defined UMAAI_MODELCOMPARE
+	main_modelCompare();
+#elif defined UMAAI_TESTSCORESEARCH
 	main_testScoreSearch();
 #elif defined UMAAI_TESTSCORENOSEARCH
 	main_testScoreNoSearch();
