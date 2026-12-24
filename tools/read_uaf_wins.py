@@ -58,7 +58,7 @@ YEAR_ORDER = {"新手級": 0, "經典級": 1, "資深級": 2}
 
 
 def date_text(shot: Path) -> str | None:
-    """读左上那行日期，例如「經典級1月前半」。"""
+    """读左上那行日期，兼容国服简中（初级/经典/高级/总决赛）与台服繁中。"""
     try:
         from app.core.ocr import ocr_region
 
@@ -66,8 +66,9 @@ def date_text(shot: Path) -> str | None:
     except Exception:  # noqa: BLE001
         return None
     for line in lines:
-        if "級" in line.text or "URA" in line.text.upper():
-            return line.text.replace(" ", "")
+        t = line.text.replace(" ", "")
+        if any(k in t for k in ("級", "级", "初级", "经典", "高级", "资深", "总决赛", "決賽", "决赛", "月")) or "URA" in t.upper():
+            return t
     return lines[0].text.replace(" ", "") if lines else None
 
 
@@ -75,24 +76,31 @@ def event_index_from_date(text: str | None) -> tuple[int, int] | None:
     """日期 → (已办场次, 槽位下标)。槽位 = 已办场次 − 1（0 基）。
 
     映射按用户给的规则：
-        第一年(新手級)         → 已办 0 场（还没打过大会）
-        第二年(經典級) 上半年   → 1 场 → 槽位 0
-        第二年(經典級) 下半年   → 2 场 → 槽位 1
-        第三年(資深級) 上半年   → 3 场 → 槽位 2
-        第三年(資深級) 下半年   → 4 场 → 槽位 3
-        URA 回合              → 5 场 → 槽位 4
+        第一年(新手級/初级)          → 已办 0 场（还没打过大会）
+        第二年(經典級/经典) 上半年    → 1 场 → 槽位 0
+        第二年(經典級/经典) 下半年    → 2 场 → 槽位 1
+        第三年(資深級/高级) 上半年    → 3 场 → 槽位 2
+        第三年(資深級/高级) 下半年    → 4 场 → 槽位 3
+        URA / 总决赛 / 決勝系列賽    → 5 场 → 槽位 4
     """
     if not text:
         return None
-    if "URA" in text.upper():
+    if "URA" in text.upper() or any(k in text for k in ("总决赛", "總決賽", "決勝", "决赛", "決賽")):
         return 5, 4
-    year = next((v for k, v in YEAR_ORDER.items() if k in text), None)
-    if year is None:
-        return None
-    m = re.search(r"(\d{1,2})月", text)
-    if not m:
-        return None
-    month = int(m.group(1))
+    from app.core import races as _races
+
+    parsed = _races.parse_date(text)
+    if parsed is not None:
+        year = int(parsed["year_index"]) - 1
+        month = int(parsed["month"])
+    else:
+        year = next((v for k, v in YEAR_ORDER.items() if k in text), None)
+        if year is None:
+            return None
+        m = re.search(r"(\d{1,2})月", text)
+        if not m:
+            return None
+        month = int(m.group(1))
     # 注意：日期里的「前半/後半」是**半月**（1月前半=1月上半月），不是年的上下半年；
     # 年的上下半年只看月份：1~6 月 = 上半年，7~12 月 = 下半年。
     second_half = month >= 7

@@ -48,6 +48,18 @@ class TestSkillCatalog(unittest.TestCase):
         self.assertIsNone(self.cat.resolve_ocr("随便乱码xyz999"))
         self.assertIsNone(self.cat.resolve_ocr("一"))
 
+    def test_catalog_desc_tag_fallback(self) -> None:
+        # 校验 desc 含 <英里/中距离> 与 <大差距领跑·长距离> 的条目已被自动补齐标签
+        s1 = self.cat.get("运动员之魂")
+        self.assertIsNotNone(s1)
+        self.assertIn("mile", s1["distance"])
+        self.assertIn("middle", s1["distance"])
+
+        s2 = self.cat.get("圣☆诞↑派对")
+        self.assertIsNotNone(s2)
+        self.assertIn("long", s2["distance"])
+        self.assertIn("leader", s2["style"])
+
 
 class TestSkillConfig(unittest.TestCase):
     def test_normalization_and_mutual_exclusion(self) -> None:
@@ -155,6 +167,63 @@ class TestSkillPlanner(unittest.TestCase):
         self.assertEqual(plan.spent_pt, 120)
         self.assertEqual(plan.remaining_pt, 180)
 
+    def test_must_ignores_aptitude_while_priority_and_auto_filter(self) -> None:
+        # 设定长距离 + 居中：必点里的领跑技能仍必买，但优先与自动扫尾会严格拦截领跑技能
+        rows = [
+            ObservedSkillRow(name="领跑弯道○", cost=130, discount_pct=0),
+            ObservedSkillRow(name="领跑直线○", cost=80, discount_pct=30),
+            ObservedSkillRow(name="长距离直线○", cost=120, discount_pct=10),
+            ObservedSkillRow(name="登山家", cost=100, discount_pct=20),
+        ]
+        cfg = {
+            "must_buy": ["领跑弯道○"],
+            "priority_buy": ["领跑直线○", "长距离直线○"],
+            "preferred_distances": ["long"],
+            "preferred_styles": ["betweener"],
+            "filter_by_aptitude": True,
+            "priority_sort_mode": "cheapest",
+            "auto_fill_mode": "cheapest_first",
+        }
+        # 360 Pt：必点领跑弯道○(130) + 优先长距离直线○(120) + 扫尾登山家(100) = 350，剩 10 Pt，不买领跑直线○
+        plan = plan_skill_purchases(360, rows, cfg, phase="final")
+        self.assertEqual([x.name for x in plan.selected], ["领跑弯道○", "长距离直线○", "登山家"])
+        self.assertEqual(plan.remaining_pt, 10)
+        self.assertTrue(plan.pt_exhausted)
+
+    def test_cheapest_first_tiebreak_by_higher_discount(self) -> None:
+        # 价格同为 100Pt 时，启发折扣 30% 必须排在 10% 前面
+        rows = [
+            ObservedSkillRow(name="登山家", cost=100, discount_pct=10),
+            ObservedSkillRow(name="顺时针○", cost=100, discount_pct=30),
+        ]
+        cfg = {"auto_fill_mode": "cheapest_first", "filter_by_aptitude": False}
+        plan = plan_skill_purchases(120, rows, cfg, phase="final")
+        self.assertEqual([x.name for x in plan.selected], ["顺时针○"])
+        self.assertEqual(plan.remaining_pt, 20)
+        self.assertTrue(plan.pt_exhausted)
+
+    def test_fallback_exhausts_pt_iron_law_and_respects_blacklist(self) -> None:
+        cat = skill_catalog.get_default_catalog()
+        short_skill = next(s["name"] for s in cat.skills if s.get("distance") == ["short"] and s.get("base_cost", 0) > 0)
+        long_skill = next(s["name"] for s in cat.skills if s.get("distance") == ["long"] and s.get("base_cost", 0) > 0)
+        rows = [
+            ObservedSkillRow(name=long_skill, cost=200, discount_pct=0),   # 买不起
+            ObservedSkillRow(name=short_skill, cost=80, discount_pct=20),  # 错距离但买得起，进④兜底
+            ObservedSkillRow(name="逆时针○", cost=60, discount_pct=40),    # 黑名单绝不买
+        ]
+        cfg = {
+            "blacklist": ["逆时针○"],
+            "preferred_distances": ["long"],
+            "preferred_styles": ["betweener"],
+            "filter_by_aptitude": True,
+            "auto_fill_mode": "cheapest_first",
+        }
+        plan = plan_skill_purchases(95, rows, cfg, phase="final")
+        self.assertEqual([x.name for x in plan.selected], [short_skill])
+        self.assertEqual(plan.selected[0].tier, "fallback")
+        self.assertEqual(plan.remaining_pt, 15)
+        self.assertTrue(plan.pt_exhausted)
+
 
 class TestSkillBuyerOffline(unittest.TestCase):
     def test_detect_skill_row_boxes_on_synthetic_frame(self) -> None:
@@ -214,6 +283,43 @@ class TestSkillBuyerOffline(unittest.TestCase):
         self.assertEqual(res["bought"], [])
         self.assertEqual(adb.taps, [])
         self.assertEqual(res["plan"]["selected"][0]["name"], "登山家")
+
+    def test_page_scan_gate_retries_before_scrolling(self) -> None:
+        # 模拟首帧完整卡片漏读价格，门禁触发重拍重试并在第2次读出完整价格
+        class _FakeAdb:
+            def __init__(self) -> None:
+                self.shots = 0
+                self.swipes: list[tuple[int, int, int, int]] = []
+
+            def screenshot(self, path) -> None:
+                self.shots += 1
+
+            def swipe(self, x1, y1, x2, y2, ms=300) -> None:
+                self.swipes.append((x1, y1, x2, y2))
+
+        adb = _FakeAdb()
+        dummy_bgr = np.zeros((1280, 720, 3), dtype=np.uint8)
+        row_missing = [{
+            "is_full_card": True, "acquired": False, "name": "登山家", "ocr_raw": "登山家",
+            "cost": None, "bbox": (30, 500, 690, 665), "fingerprint": "fp1",
+            "plus_available": True, "discount_pct": 0, "rarity_hint": "normal", "row_index": 0,
+        }]
+        row_ok = [{
+            **row_missing[0], "cost": 120,
+        }]
+        with tempfile.TemporaryDirectory() as td:
+            sdir = Path(td)
+            with (
+                mock.patch.object(skill_buyer, "_wait_list_settled", return_value=dummy_bgr),
+                mock.patch.object(skill_buyer.frame_store, "read_bgr", return_value=dummy_bgr),
+                mock.patch.object(skill_buyer.time, "sleep", return_value=None),
+                mock.patch.object(skill_buyer, "parse_visible_rows", side_effect=[row_missing, row_ok]),
+            ):
+                _, rows = skill_buyer._scan_page_with_retry(
+                    adb, sdir / "p0.png", page_index=0, catalog=skill_catalog.get_default_catalog(), shot_dir=sdir
+                )
+        self.assertEqual(rows[0]["cost"], 120)
+        self.assertEqual(adb.swipes, [])  # 第1次原地重拍就补齐，无需滑动微调
 
 
 class TestDesktopPresetSkillCoupling(unittest.TestCase):

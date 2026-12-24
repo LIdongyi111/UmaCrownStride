@@ -23,6 +23,8 @@ _RE_LOG_DIR = re.compile(r"\[log\]\s*整局日志\s*→\s*(.+)")
 _RE_TURN_HDR = re.compile(r"回合\s*(\d+)（([^）]+)）")
 _RE_STOP = re.compile(r"\[stop\]\s*(.+)")
 _RE_STAGE = re.compile(r"\[stage\s+(\d)/4\]\s*(.+)")
+_RE_BENCH_PHASE = re.compile(r"\[bench\s+(\d)/2\]\s*(.+)")
+_RE_BENCH_REPORT = re.compile(r"\[bench_report\]\s*(\S+)")
 _RE_SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
 _ALLOWED_MODEL_TYPES = {"ems", "tf", "res", "tl", "ems2"}
 
@@ -36,6 +38,7 @@ class EventBus:
         self._logs: dict[str, deque[dict[str, Any]]] = {
             "career": deque(maxlen=400),
             "train": deque(maxlen=400),
+            "bench": deque(maxlen=400),
             "tool": deque(maxlen=400),
         }
 
@@ -272,11 +275,16 @@ class ProcessManager:
         self.bus = bus
         self.py_exe = sys.executable
         self.stop_flag = self.root / "runtime" / "stop.flag"
+        self.pause_flag = self.root / "runtime" / "pause.flag"
         self._lock = threading.Lock()
+        self._live_ipc_lock = threading.Lock()
+        self._live_ipc: Any = None
+        self._live_ipc_failed_until: float = 0.0
 
         self._procs: dict[str, subprocess.Popen[str] | None] = {
             "career": None,
             "train": None,
+            "bench": None,
             "tool": None,
         }
         self._states: dict[str, dict[str, Any]] = {
@@ -305,6 +313,22 @@ class ProcessManager:
                 "savename": None,
                 "stage": 0,
                 "stage_label": "",
+                "cmd": [],
+            },
+            "bench": {
+                "status": "idle",
+                "pid": None,
+                "started_at": None,
+                "finished_at": None,
+                "returncode": None,
+                "action": None,
+                "phase": 0,
+                "phase_label": "",
+                "name_a": None,
+                "name_b": None,
+                "model_a": None,
+                "model_b": None,
+                "report_id": None,
                 "cmd": [],
             },
             "tool": {
@@ -384,6 +408,44 @@ class ProcessManager:
         adb.screenshot(dst, persist=True)
         return {"ok": True, "name": dst.name, "mtime": dst.stat().st_mtime}
 
+    def capture_live_jpeg(self, *, quality: int = 76, max_height: int = 960) -> bytes | None:
+        """极速内存抓帧（优先常驻 MuMu IPC，单帧 ~15ms 不写盘不抢 ADB），返回 JPEG 字节。"""
+        import cv2
+        import numpy as np
+
+        now = time.monotonic()
+        with self._live_ipc_lock:
+            if now >= self._live_ipc_failed_until:
+                try:
+                    if self._live_ipc is None or not getattr(self._live_ipc, "connected", False):
+                        from app.core.mumu_ipc import try_create_mumu_ipc
+
+                        cfg = self.config_store.load_app_config()
+                        adb_path = str(cfg.get("adb_path") or "")
+                        serial = str(cfg.get("adb_serial") or "127.0.0.1:16384")
+                        self._live_ipc = try_create_mumu_ipc(adb_path, serial)
+                    if self._live_ipc is not None:
+                        rgb = self._live_ipc.capture_rgb()
+                        bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+                        h, w = bgr.shape[:2]
+                        if max_height > 0 and h > max_height:
+                            scale = max_height / float(h)
+                            bgr = cv2.resize(bgr, (max(1, int(round(w * scale))), max_height), interpolation=cv2.INTER_AREA)
+                        ok, buf = cv2.imencode(".jpg", bgr, [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)])
+                        if ok:
+                            return bytes(buf)
+                    else:
+                        self._live_ipc_failed_until = now + 5.0
+                except Exception:  # noqa: BLE001
+                    try:
+                        if self._live_ipc is not None:
+                            self._live_ipc.close()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    self._live_ipc = None
+                    self._live_ipc_failed_until = now + 5.0
+        return None
+
     # ---------- 育成主循环 ----------
     def start_career(self, params: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
@@ -396,7 +458,7 @@ class ProcessManager:
         max_turns = max(1, min(200, int(params.get("max_turns") or 78)))
         deck = max(1, min(10, int(params.get("deck") or 1)))
         loops = max(1, min(99, int(params.get("loops") or 1)))
-        auto_start = bool(params.get("auto_start", False))
+        auto_start = bool(params.get("auto_start", True))
         auto_settle = bool(params.get("auto_settle", True))
         save_screenshots = bool(params.get("save_screenshots", False))
         force_refill_once = bool(params.get("force_refill_once", False))
@@ -444,11 +506,12 @@ class ProcessManager:
         if start_turn is not None and str(start_turn).strip() != "":
             cmd.extend(["--turn", str(int(start_turn))])
 
-        if self.stop_flag.exists():
-            try:
-                self.stop_flag.unlink()
-            except OSError:
-                pass
+        for flg in (self.stop_flag, self.pause_flag):
+            if flg.exists():
+                try:
+                    flg.unlink()
+                except OSError:
+                    pass
 
         self.bus.clear_logs("career")
         proc = subprocess.Popen(
@@ -494,27 +557,72 @@ class ProcessManager:
         threading.Thread(target=self._watch_career, args=(proc,), daemon=True).start()
         return snap
 
+    def pause_career(self) -> dict[str, Any]:
+        """软暂停育成主循环（不杀进程，等待用户手动操作后点继续育成无缝接管）。"""
+        with self._lock:
+            proc = self._procs["career"]
+            st = self._states["career"]
+            if proc is None or proc.poll() is not None:
+                raise RuntimeError("当前没有正在运行的育成任务，无需暂停")
+            if st["status"] == "paused":
+                return dict(st)
+            st["status"] = "paused"
+            snap = dict(st)
+        self.pause_flag.parent.mkdir(parents=True, exist_ok=True)
+        self.pause_flag.write_text("pause\n", encoding="utf-8")
+        self.bus.publish("career_log", {
+            "ts": time.time(),
+            "line": "[desktop] 已暂停育成，你可以自由操作模拟器；完成后点「继续育成」即可自动识别界面恢复…",
+        })
+        self.bus.publish("career_state", snap)
+        return snap
+
     def resume_career(self) -> dict[str, Any]:
         with self._lock:
-            last = self._states["career"].get("last_params")
-            active_run = self._states["career"].get("active_run_id")
+            proc = self._procs["career"]
+            st = self._states["career"]
+            if proc is not None and proc.poll() is None and (st["status"] == "paused" or self.pause_flag.exists()):
+                st["status"] = "running"
+                snap = dict(st)
+                if self.pause_flag.exists():
+                    try:
+                        self.pause_flag.unlink()
+                    except OSError:
+                        pass
+                self.bus.publish("career_log", {
+                    "ts": time.time(),
+                    "line": "[desktop] 已恢复育成，正在重新识别当前游戏界面…",
+                })
+                self.bus.publish("career_state", snap)
+                return snap
+            last = st.get("last_params")
+            active_run = st.get("active_run_id")
         if not last:
-            last = {"scenario": "uaf", "max_turns": 78, "deck": 1, "auto_start": False}
+            last = {"scenario": "uaf", "max_turns": 78, "deck": 1, "auto_start": True}
         else:
             last = dict(last)
-            last["auto_start"] = False
+            last["auto_start"] = True
             if active_run:
                 last["run_name"] = active_run
         return self.start_career(last)
 
     def stop_career(self, mode: str = "graceful") -> dict[str, Any]:
+        if self.pause_flag.exists():
+            try:
+                self.pause_flag.unlink()
+            except OSError:
+                pass
         with self._lock:
             proc = self._procs["career"]
             st = self._states["career"]
             if proc is None or proc.poll() is not None:
                 st["status"] = "idle"
-                return dict(st)
+                st["stop_reason"] = None
+                snap = dict(st)
+                self.bus.publish("career_state", snap)
+                return snap
             if mode == "force":
+                st["status"] = "idle"
                 st["stop_reason"] = "force_stopped"
             else:
                 st["status"] = "stopping"
@@ -607,6 +715,8 @@ class ProcessManager:
         with self._lock:
             if self._states["train"]["status"] == "running":
                 raise RuntimeError("已有训练任务正在运行中")
+            if self._states["bench"]["status"] == "running":
+                raise RuntimeError("模型测分/编译任务正在运行中，请等待结束或先停止后再训练")
 
         mode = str(params.get("mode") or "smoke")
         savename = str(params.get("savename") or "").strip()
@@ -716,6 +826,176 @@ class ProcessManager:
             _kill_proc_tree(proc)
         return snap
 
+    # ---------- 双模型同种子盲测 & 编译 UmaBench ----------
+    def start_bench(self, params: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            if self._states["bench"]["status"] == "running":
+                raise RuntimeError("已有测分或编译任务正在运行中")
+            if self._states["train"]["status"] == "running":
+                raise RuntimeError("训练任务正在运行中，为避免抢占显卡与配置冲突，请等训练结束或停止后再测分")
+
+        bench_exe = self.config_store.custom_uma_dir / "UmaBench.exe"
+        if not bench_exe.is_file():
+            raise RuntimeError("未找到测分程序 UmaBench.exe，请先点击「一键编译 UmaBench.exe」")
+
+        path_a = self.config_store.validate_model_path(str(params.get("model_a") or ""))
+        path_b = self.config_store.validate_model_path(str(params.get("model_b") or ""))
+        name_a = str(params.get("name_a") or path_a.stem).strip()[:60] or path_a.stem
+        name_b = str(params.get("name_b") or path_b.stem).strip()[:60] or path_b.stem
+
+        games_nosearch = max(1, min(10000, int(params.get("games_nosearch") or 1024)))
+        skip_search = bool(params.get("skip_search", False))
+        games_search = 0 if skip_search else max(0, min(512, int(params.get("games_search") or 32)))
+        depth = max(1, min(78, int(params.get("depth") or 16)))
+        search_n = max(32, min(8192, int(params.get("search_n") or 1024)))
+        thread_num = max(1, min(32, int(params.get("thread_num") or 4)))
+        batch_size = max(16, min(2048, int(params.get("batch_size") or 256)))
+        seed = int(params.get("seed") if params.get("seed") is not None else 20261221)
+
+        cmd = [
+            self.py_exe,
+            "-u",
+            "tools/bench_models.py",
+            "--model-a",
+            str(path_a),
+            "--model-b",
+            str(path_b),
+            "--name-a",
+            name_a,
+            "--name-b",
+            name_b,
+            "--games-nosearch",
+            str(games_nosearch),
+            "--games-search",
+            str(games_search),
+            "--depth",
+            str(depth),
+            "--search-n",
+            str(search_n),
+            "--thread-num",
+            str(thread_num),
+            "--batch-size",
+            str(batch_size),
+            "--seed",
+            str(seed),
+        ]
+        if skip_search or games_search <= 0:
+            cmd.append("--skip-search")
+
+        uma_id = int(params.get("uma_id") or 0)
+        if uma_id > 0:
+            cmd.extend(["--uma-id", str(uma_id)])
+        uma_stars = int(params.get("uma_stars") or 0)
+        if 1 <= uma_stars <= 5:
+            cmd.extend(["--uma-stars", str(uma_stars)])
+
+        raw_cards = params.get("cards")
+        if isinstance(raw_cards, list) and len(raw_cards) == 6:
+            c_ints = [int(x) for x in raw_cards if int(x) > 0]
+            if len(c_ints) == 6:
+                cmd.extend(["--cards", *[str(x) for x in c_ints]])
+
+        raw_blue = params.get("blue")
+        if isinstance(raw_blue, list) and len(raw_blue) == 5:
+            b_ints = [max(0, min(18, int(x))) for x in raw_blue]
+            cmd.extend(["--blue", ",".join(str(x) for x in b_ints)])
+        elif isinstance(raw_blue, str) and raw_blue.strip():
+            parts = [x.strip() for x in raw_blue.split(",") if x.strip() != ""]
+            if len(parts) != 5:
+                raise ValueError("蓝因子需要 5 个整数")
+            b_ints = [max(0, min(18, int(x))) for x in parts]
+            cmd.extend(["--blue", ",".join(str(x) for x in b_ints)])
+
+        self.bus.clear_logs("bench")
+        proc = subprocess.Popen(
+            cmd,
+            cwd=str(self.root),
+            env=self._child_env(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+        with self._lock:
+            self._procs["bench"] = proc
+            self._states["bench"] = {
+                "status": "running",
+                "pid": proc.pid,
+                "started_at": time.time(),
+                "finished_at": None,
+                "returncode": None,
+                "action": "bench",
+                "phase": 1,
+                "phase_label": "正在启动同种子 PK 测分…",
+                "name_a": name_a,
+                "name_b": name_b,
+                "model_a": str(path_a),
+                "model_b": str(path_b),
+                "report_id": None,
+                "cmd": cmd,
+            }
+            snap = dict(self._states["bench"])
+        self.bus.publish("bench_state", snap)
+        threading.Thread(target=self._watch_generic, args=("bench", proc), daemon=True).start()
+        return snap
+
+    def build_bench_exe(self) -> dict[str, Any]:
+        with self._lock:
+            if self._states["bench"]["status"] == "running":
+                raise RuntimeError("已有测分或编译任务正在运行中")
+            if self._states["train"]["status"] == "running":
+                raise RuntimeError("训练任务正在运行中，请稍后再编译 UmaBench.exe")
+
+        script = self.root / "tools" / "build_umaai.ps1"
+        if not script.is_file():
+            raise FileNotFoundError(f"未找到编译脚本：{script}")
+
+        cmd = ["powershell", "-ExecutionPolicy", "Bypass", "-File", str(script), "-Target", "Bench"]
+        self.bus.clear_logs("bench")
+        proc = subprocess.Popen(
+            cmd,
+            cwd=str(self.root),
+            env=self._child_env(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+        with self._lock:
+            self._procs["bench"] = proc
+            self._states["bench"] = {
+                "status": "running",
+                "pid": proc.pid,
+                "started_at": time.time(),
+                "finished_at": None,
+                "returncode": None,
+                "action": "build_bench",
+                "phase": 1,
+                "phase_label": "正在编译测分程序 UmaBench.exe…",
+                "name_a": None,
+                "name_b": None,
+                "model_a": None,
+                "model_b": None,
+                "report_id": None,
+                "cmd": cmd,
+            }
+            snap = dict(self._states["bench"])
+        self.bus.publish("bench_state", snap)
+        threading.Thread(target=self._watch_generic, args=("bench", proc), daemon=True).start()
+        return snap
+
+    def stop_bench(self) -> dict[str, Any]:
+        with self._lock:
+            proc = self._procs["bench"]
+            snap = dict(self._states["bench"])
+        if proc and proc.poll() is None:
+            _kill_proc_tree(proc)
+        return snap
+
     # ---------- 单次工具箱脚本 ----------
     def list_tools(self, scenario: str = "uaf") -> list[dict[str, Any]]:
         return build_tool_catalog(self.py_exe, scenario=scenario)
@@ -784,6 +1064,20 @@ class ProcessManager:
                         self._states["train"]["stage_label"] = m_st.group(2).strip()
                         snap_st = dict(self._states["train"])
                     self.bus.publish("train_state", snap_st)
+            elif slot == "bench":
+                m_bp = _RE_BENCH_PHASE.search(line)
+                if m_bp:
+                    with self._lock:
+                        self._states["bench"]["phase"] = int(m_bp.group(1))
+                        self._states["bench"]["phase_label"] = m_bp.group(2).strip()
+                        snap_st = dict(self._states["bench"])
+                    self.bus.publish("bench_state", snap_st)
+                m_br = _RE_BENCH_REPORT.search(line)
+                if m_br:
+                    with self._lock:
+                        self._states["bench"]["report_id"] = m_br.group(1).strip()
+                        snap_st = dict(self._states["bench"])
+                    self.bus.publish("bench_state", snap_st)
         rc = proc.wait()
         with self._lock:
             self._procs[slot] = None
@@ -795,6 +1089,13 @@ class ProcessManager:
             if slot == "train" and rc == 0:
                 st["stage"] = 4
                 st["stage_label"] = "全部 4 步已完成！"
+            elif slot == "bench":
+                is_build = st.get("action") == "build_bench"
+                if rc == 0:
+                    st["phase"] = 2
+                    st["phase_label"] = "UmaBench.exe 编译完成！" if is_build else "同种子 PK 测分已完成！"
+                else:
+                    st["phase_label"] = f"{'编译' if is_build else '测分'}已中止或失败 (exit={rc})"
             snap = dict(st)
         self.bus.publish(f"{slot}_state", snap)
         if slot == "train":
@@ -803,9 +1104,24 @@ class ProcessManager:
                 "title": "星冕 · 模型训练完成" if rc == 0 else "星冕 · 模型训练失败",
                 "message": f"退出码 {rc}，请在 AI 引擎页查看详细日志。",
             })
+        elif slot == "bench":
+            is_build = snap.get("action") == "build_bench"
+            if is_build:
+                self.bus.publish("alert", {
+                    "kind": "bench_build_done" if rc == 0 else "bench_build_failed",
+                    "title": "星冕 · UmaBench.exe 编译完成" if rc == 0 else "星冕 · UmaBench.exe 编译失败",
+                    "message": "现在可以开始双模型同种子测分了！" if rc == 0 else f"退出码 {rc}，请查看测分日志。",
+                })
+            else:
+                self.bus.publish("alert", {
+                    "kind": "bench_done" if rc == 0 else "bench_failed",
+                    "title": "星冕 · 双模型测分完成" if rc == 0 else "星冕 · 双模型测分失败",
+                    "message": "PK 成绩单已生成，可在「模型测分」查看详细对比。" if rc == 0 else f"退出码 {rc}，请查看测分日志。",
+                    "report_id": snap.get("report_id"),
+                })
 
     def shutdown_all(self) -> None:
-        for slot in ("career", "train", "tool"):
+        for slot in ("career", "train", "bench", "tool"):
             with self._lock:
                 proc = self._procs.get(slot)
             if proc and proc.poll() is None:

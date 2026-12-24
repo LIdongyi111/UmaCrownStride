@@ -44,7 +44,9 @@ IMG = ROOT / "runtime" / "img"
 STATE = ROOT / "runtime" / "state.json"
 TOOL_CALLS = ROOT / "runtime" / "tool_calls.jsonl"
 STOP_FLAG = ROOT / "runtime" / "stop.flag"
+PAUSE_FLAG = ROOT / "runtime" / "pause.flag"
 TRAIN_BTN = (360, 1002)
+TRAIN_BACK_BTN = (66, 1185)
 
 
 def consume_stop_flag(flag_path: Path | None = None) -> bool:
@@ -371,27 +373,53 @@ def await_stage(adb: Adb, seconds: float = 1.2, scenario=None) -> bool:
 
 
 def skill_screen(p: Path) -> bool:
-    """是不是「獲得技能」页。用户规则：技能点不花只记录 → 只点返回，绝不点決定。"""
+    """是不是「獲得技能 / 技能获取」页。用户规则：技能点不花只记录 → 只点返回，绝不点決定。"""
     try:
-        lines = [ln.text for ln in ocr.ocr_region(p, (0, 0, 300, 110), 3)]
+        from app.core import locale_rules as lr
+
+        lines = [ln.text for ln in ocr.ocr_region(p, (0, 0, 340, 120), 3)]
+        text = lr.compact("".join(lines))
+        return lr.contains_any(text, ("技能获取", "技能獲取", "獲得技能", "获得技能", "現有技能", "现有技能", "技能學習", "技能学习"))
     except Exception:  # noqa: BLE001
         return False
-    text = "".join(lines).replace(" ", "")
-    return ("獲得技能" in text or "获得技能" in text
-            or "現有技能" in text or "现有技能" in text)
 
 
 def goal_achieved(p: Path) -> bool:
-    """「目標達成！」结算页（目标名前有红色 CLEAR! 印章）。
+    """「目標達成！/目标达成！」结算页（台服左侧 CLEAR 印章，国服左侧红色艺术字印章 + 底部居中绿色「继续」）。
 
-    标题是艺术字，OCR 读不出「目標達成」；用左侧 CLEAR 印章稳定识别。
-    失败页「未達成目標……」没有 CLEAR，绝不能当成这个页面去点。
+    失败页「未達成目標……」没有红色达成印章，且含失败字样，绝不能当成这个页面去点。
     """
     try:
         text = "".join(ln.text for ln in ocr.ocr_region(p, (0, 650, 180, 800), 2))
     except Exception:  # noqa: BLE001
+        text = ""
+    if "CLEAR" in text.upper():
+        return True
+    try:
+        import cv2
+        import numpy as np
+
+        g = screen.find_green_button(p)
+        if g is None or not (300 <= g[0] <= 420 and 1070 <= g[1] <= 1160):
+            return False
+        bgr = frame_store.read_bgr(p)
+        if bgr is None or bgr.shape[0] < 800 or bgr.shape[1] < 200:
+            return False
+        hsv = cv2.cvtColor(bgr[640:780, 20:200], cv2.COLOR_BGR2HSV)
+        red_ratio = float(
+            np.mean(((hsv[:, :, 0] <= 12) | (hsv[:, :, 0] >= 165)) & (hsv[:, :, 1] > 110) & (hsv[:, :, 2] > 120))
+        )
+        if red_ratio < 0.03:
+            return False
+        bot_txt = "".join(ln.text for ln in ocr.ocr_region(p, (220, 1060, 500, 1165), 2)).replace(" ", "")
+        if "继续" not in bot_txt and "繼續" not in bot_txt:
+            return False
+        mid_txt = "".join(ln.text for ln in ocr.ocr_region(p, (40, 200, 680, 820), 2)).replace(" ", "")
+        if any(bad in mid_txt for bad in ("未达成", "未達成", "失败", "失敗")):
+            return False
+        return True
+    except Exception:  # noqa: BLE001
         return False
-    return "CLEAR" in text.upper()
 
 
 def goal_list_page(p: Path) -> bool:
@@ -407,12 +435,35 @@ def goal_list_page(p: Path) -> bool:
     return "距離下一個目標" in text or "距离下一个目标" in text
 
 
+def fan_deadline_reminder_popup(p: Path) -> tuple[int, int] | None:
+    """「距离目标期限还剩 N 回合 / 通过参赛获得粉丝吧。」提醒弹窗 → 返回左侧「取消」按钮坐标。"""
+    try:
+        mid_lines = ocr.ocr_region(p, (40, 350, 680, 860), 2)
+    except Exception:  # noqa: BLE001
+        return None
+    mid_txt = "".join(ln.text for ln in mid_lines).replace(" ", "")
+    if not any(
+        k in mid_txt
+        for k in ("距离目标期限", "距離目標期限", "通过参赛获得粉丝", "透過參賽獲得粉絲")
+    ):
+        return None
+    try:
+        btn_lines = ocr.ocr_region(p, (60, 860, 360, 990), 2)
+        for ln in btn_lines:
+            if "取消" in ln.text or "关闭" in ln.text or "關閉" in ln.text:
+                return (int(ln.cx), int(ln.cy))
+    except Exception:  # noqa: BLE001
+        pass
+    return (200, 920)
+
+
 def clear_blockers(adb: Adb, py: str, probe: Path | None = None,
                    allow_race: bool = True, scenario=None, state: dict | None = None) -> tuple[bool, Path, str, dict]:
     """把「挡在训练门口」的通用页面与剧本特有页面先处理掉。"""
     sc = scenario or get_scenario()
     p = probe or shot(adb, "loop_blocker.png")
     inherit_count = 0
+    unknown_dismiss_count = 0
     race_info: dict = {}
 
     def _is_tr(path: Path) -> bool:
@@ -462,6 +513,8 @@ def clear_blockers(adb: Adb, py: str, probe: Path | None = None,
             continue
         if not screen.at_home(p) and not _is_tr(p) and goal_achieved(p):
             print("[goal] 「目標達成！」页 → 点「繼續」")
+            if isinstance(state, dict):
+                state["fan_shortage_pending"] = False
             g = screen.find_green_button(p)
             if g is None or g[1] > 1200:
                 g = (360, 1116)
@@ -476,6 +529,22 @@ def clear_blockers(adb: Adb, py: str, probe: Path | None = None,
             adb.tap(*g, settle=0.35)
             p = shot(adb, "loop_blocker.png")
             continue
+        if not screen.at_home(p) and not _is_tr(p):
+            cancel_pt = fan_deadline_reminder_popup(p)
+            if cancel_pt is not None:
+                print(f"[goal] 距离目标期限粉丝提醒弹窗 → 点「取消」{cancel_pt}（已记录粉丝缺口，最后 1 回合强制补赛）")
+                if isinstance(state, dict):
+                    state["fan_shortage_pending"] = True
+                try:
+                    if STATE.is_file():
+                        st_disk = json.loads(STATE.read_text(encoding="utf-8"))
+                        st_disk["fan_shortage_pending"] = True
+                        STATE.write_text(json.dumps(st_disk, ensure_ascii=False, indent=2), encoding="utf-8")
+                except Exception:  # noqa: BLE001
+                    pass
+                adb.tap(*cancel_pt, settle=0.4)
+                p = shot(adb, "loop_blocker.png")
+                continue
         if allow_race and not screen.race_day(p):
             try:
                 race_sc = vision.match_score(vision.load(p), "home_race_btn")
@@ -524,6 +593,62 @@ def clear_blockers(adb: Adb, py: str, probe: Path | None = None,
             return True, p, "race", race_info
         if not allow_race and sc.opening_popup_tap(p) is not None and await_stage(adb, 1.0, scenario=sc):
             continue
+        # 未知弹窗兜底：仅在非主流程页（非主界面/非训练页/非比赛日/非技能页/非终局页）才尝试点击安全按钮
+        if (
+            unknown_dismiss_count < 3
+            and not screen.at_home(p)
+            and not _is_tr(p)
+            and not screen.race_day(p)
+            and not screen.career_end_confirm(p)
+            and not sc.is_non_training_page(p)
+        ):
+            from tools import do_race as _do_race
+
+            if _do_race.is_race_recommend(p):
+                gb = _do_race.green(p) or (360, 1185)
+                print(f"[popup] 国服/台服「赛事推荐功能」提示 → 选孤高自我、勾不再弹出、点确定 {gb}")
+                _do_race.dismiss_race_recommend(adb, p)
+                unknown_dismiss_count += 1
+                p = shot(adb, "loop_blocker.png")
+                continue
+            if _do_race.is_race_list_page(p):
+                unknown_dismiss_count += 1
+                print(f"[popup] 检测到停留在「赛事一览」页 → 点左下返回 (78, 1232) 退回育成主页（第 {unknown_dismiss_count}/3 次）")
+                adb.tap(78, 1232, settle=0.45)
+                p = shot(adb, "loop_blocker.png")
+                continue
+            dismiss = screen.find_unknown_popup_dismiss_button(p)
+            if dismiss is not None:
+                tap_pt = dismiss["tap"]
+                lbl = dismiss["label"]
+                unknown_dismiss_count += 1
+                print(f"[popup] 不确定页面命中安全按钮「{lbl}」→ 点 {tap_pt}（第 {unknown_dismiss_count}/3 次）")
+                adb.tap(*tap_pt, settle=0.35)
+                p = shot(adb, "loop_blocker.png")
+                continue
+            # 无安全按钮也非事件选项框的纯对话过渡页：连续 2 帧确认后点上方安全空白区 (360, 420) 推进
+            ev_chk = events.parse_event(p)
+            if not (ev_chk.get("is_event") and ev_chk.get("options")):
+                from app.core import locale_rules as lr
+
+                full_txt_u = lr.compact("".join(ln.text for ln in ocr.ocr_region(p, (0, 0, 720, 1280), 1)))
+                if not lr.contains_any(full_txt_u, lr.UNKNOWN_POPUP_FORBIDDEN_WORDS):
+                    time.sleep(0.25)
+                    p_chk2 = shot(adb, "loop_blocker.png")
+                    if (
+                        not screen.at_home(p_chk2)
+                        and not _is_tr(p_chk2)
+                        and not screen.race_day(p_chk2)
+                        and not screen.career_end_confirm(p_chk2)
+                        and not sc.is_non_training_page(p_chk2)
+                        and screen.find_unknown_popup_dismiss_button(p_chk2) is None
+                        and not (events.parse_event(p_chk2).get("is_event") and events.parse_event(p_chk2).get("options"))
+                    ):
+                        unknown_dismiss_count += 1
+                        print(f"[popup] 连续 2 帧确认不确定无选项过渡页 → 点安全空白区 (360, 420)（第 {unknown_dismiss_count}/3 次）")
+                        adb.tap(360, 420, settle=0.35)
+                        p = shot(adb, "loop_blocker.png")
+                        continue
         return True, p, "", race_info
     return True, p, "", race_info
 
@@ -848,8 +973,24 @@ def collect_record(turn: int, status: str, probe: Path, state: dict, place_text:
 def one_turn(adb: Adb, py: str, state: dict, idx: int, total: int, runlog, scenario=None, ai=None) -> tuple[str, dict]:
     """跑一回合（全进程内直调 + 共享常驻 UmaAi）。返回 (status, extra)；status ∈ {"ok","race","retry","stop"}。"""
     sc = scenario or get_scenario()
+    try:
+        scfg_blue = load_strategy_config().get("blue_count")
+        if isinstance(scfg_blue, list) and len(scfg_blue) == 5:
+            norm_blue = [max(0, min(18, int(v))) for v in scfg_blue]
+            if state.get("zhongMaBlueCount") != norm_blue:
+                state["zhongMaBlueCount"] = norm_blue
+                if STATE.is_file():
+                    st_disk = json.loads(STATE.read_text(encoding="utf-8"))
+                    st_disk["zhongMaBlueCount"] = norm_blue
+                    STATE.write_text(json.dumps(st_disk, ensure_ascii=False, indent=2), encoding="utf-8")
+                print(f"[config] 同步星冕蓝因子 zhongMaBlueCount={norm_blue}")
+    except Exception:  # noqa: BLE001
+        pass
     probe = shot(adb, "loop_turn.png")
     frame_store.copy_frame(probe, IMG / "loop_turn_before.png")
+    if screen.career_end_confirm(probe):
+        print("[ok] 回合开始检测到「培育結束確認」页 → 直接进入终局收尾")
+        return "ok", {"turn": int(state.get("turn") or 0), "counts": (None, None), "career_finished": True}
     if fan_goal.warning(probe)["present"]:
         fan_goal.dismiss(adb, probe)
         time.sleep(0.25)
@@ -863,6 +1004,9 @@ def one_turn(adb: Adb, py: str, state: dict, idx: int, total: int, runlog, scena
     ok, probe, acted, blocker_info = clear_blockers(adb, py, probe, scenario=sc, state=state)
     if not ok:
         return "stop", {"warnings": ["clear_blockers 失败"]}
+    if screen.career_end_confirm(probe):
+        print("[ok] clear_blockers 后检测到「培育結束確認」页 → 直接进入终局收尾")
+        return "ok", {"turn": int(state.get("turn") or 0), "counts": (None, None), "career_finished": True}
     if acted == "race":
         probe = shot(adb, "loop_turn.png")
         rem = stats.remaining_turns(probe)
@@ -907,7 +1051,8 @@ def one_turn(adb: Adb, py: str, state: dict, idx: int, total: int, runlog, scena
             print(f"[warn] 屏幕推出来的回合 {turn} 比 state 上一回合 {prev} 还早（倒计时未刷新）→ 沿用 state 回合 {prev}")
             turn = prev
     print(f"[counts] 剩餘 {rem} · 剧本倒计时 {uaf_left} → 回合 {turn}")
-    turn_date = career_date.date_label(turn) or screen_date(probe)
+    turn_date_ocr = screen_date(probe)
+    turn_date = career_date.date_label(turn) or turn_date_ocr
     state["turn"] = turn
     if turn == 0:
         _MID_SKILL_TURNS_DONE.clear()
@@ -937,7 +1082,7 @@ def one_turn(adb: Adb, py: str, state: dict, idx: int, total: int, runlog, scena
                         adb,
                         phase="mid",
                         config=sk_cfg,
-                        aptitudes=state.get("proper"),
+                        aptitudes=state.get("aptitude") or state.get("proper"),
                         from_page="home",
                         shot_dir=IMG,
                     )
@@ -951,22 +1096,21 @@ def one_turn(adb: Adb, py: str, state: dict, idx: int, total: int, runlog, scena
         has_friend_card = friend.get_person_index(state, friend_card_id=f_cid) is not None
         cur = friend.load()
         stage = int(cur.get("stage") or friend.STAGE_NO_CARD)
-        unlocked = screen.outing_available(probe) if has_friend_card else False
+        # 友人阶段铁律：只增不减（2→3→4）。已到阶段 4 后不再变动阶段，仅统计出行次数。
         if not has_friend_card:
-            want = friend.STAGE_NO_CARD
-        elif unlocked and cur.get("trained_with_friend"):
-            # 必须至少跟友人一起训练过一次才允许判定红小人解锁，彻底杜绝开局误判
-            want = max(stage, friend.STAGE_AFTER_UNLOCK)
-        elif stage >= friend.STAGE_AFTER_UNLOCK and cur.get("trained_with_friend"):
-            want = stage
-        elif cur.get("trained_with_friend"):
-            want = friend.STAGE_BEFORE_UNLOCK
-        else:
-            want = friend.STAGE_BEFORE_FIRST_CLICK
-        if stage != want:
-            friend.save({**cur, "stage": want})
-            friend.apply_to_state()
-            print(f"[friend] 友人卡阶段 {stage} → {want}（红小人={unlocked}, trained={bool(cur.get('trained_with_friend'))}）")
+            if stage != friend.STAGE_NO_CARD:
+                friend.save({**cur, "stage": friend.STAGE_NO_CARD})
+                friend.apply_to_state()
+        elif stage < friend.STAGE_AFTER_UNLOCK:
+            unlocked = screen.outing_available(probe)
+            if unlocked and stage >= friend.STAGE_BEFORE_UNLOCK:
+                new_stage = friend.mark_outing_unlocked()
+                friend.apply_to_state()
+                print(f"[friend] 检测到友人出行已解锁 → 友人卡阶段永久升至 {new_stage}")
+            elif stage < friend.STAGE_BEFORE_FIRST_CLICK:
+                new_stage = friend.advance_stage(friend.STAGE_BEFORE_FIRST_CLICK)
+                friend.apply_to_state()
+                print(f"[friend] 友人卡阶段 {stage} → {new_stage}（红小人={unlocked}）")
     if not ensure_training(adb, scenario=sc):
         # 进训练前若恰好冒出回合初事件，顺手原地处理一次再进训练，不再白白整回合重试
         ev_late, late_note = handle_events(adb, scenario=sc, state=state, wait_after_action=False)
@@ -1046,6 +1190,7 @@ def one_turn(adb: Adb, py: str, state: dict, idx: int, total: int, runlog, scena
         }
     return "ok", {"turn": turn, "counts": (rem, uaf_left), "place_text": place_text,
                   "exec_text": exec_text, "event": event_note, "date": turn_date,
+                  "date_ocr": turn_date_ocr,
                   "career_finished": screen.career_end_confirm(post_probe)}
 
 
@@ -1098,6 +1243,49 @@ def finalize_run(runlog, state: dict, stop_reason=None, last_attempt: dict | Non
     return out
 
 
+def _run_career_init(adb: Adb, py: str, sc, cfg: dict, *, preserve_progress: bool = False) -> bool:
+    """在育成内（主页或训练页）统一执行开局初始化：若在训练页先返回主页，再读卡组与资质。"""
+    probe = shot(adb, "loop_init_probe.png")
+    is_tr = screen.training_screen_evidence(
+        probe,
+        extra_evidence=sc.training_tile_evidence,
+        extra_non_training=sc.is_non_training_page,
+    )["is_training"]
+    if is_tr and not screen.at_home(probe):
+        print("[init] 当前处于训练页面，先返回育成主页再读取卡组与资质…")
+        for _ in range(3):
+            adb.tap(*TRAIN_BACK_BTN, settle=0.8)
+            probe = shot(adb, "loop_init_probe.png")
+            if screen.at_home(probe):
+                break
+
+    if screen.career_end_confirm(probe) or sc.is_post_race_stage(probe):
+        return True
+
+    steps: list[tuple[str, list[str]]] = []
+    if cfg.get("init_deck", True):
+        deck_cmd = [py, "tools/read_deck.py", "--scenario", sc.name]
+        if preserve_progress:
+            deck_cmd.append("--preserve-progress")
+        steps.append(("读取卡组", deck_cmd))
+    if cfg.get("init_apt", True):
+        steps.append(("读取资质", [py, "tools/read_aptitude.py"]))
+    for label, cmd in steps:
+        rc, _ = run_tee(cmd)
+        if rc != 0:
+            print(f"[stop] 初始化阶段「{label}」失败（rc={rc}），停手")
+            return False
+    if preserve_progress:
+        # 从育成页面启动/恢复时，验证一次友人状态：若已解锁则点开外出看一眼走了几段再点取消退回
+        try:
+            from tools import do_outing as _do_outing
+
+            _do_outing.probe_friend_progress(adb, scenario=sc)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[warn] 启动验证友人外出段数失败（不影响继续运行）：{exc}")
+    return True
+
+
 def ensure_career_started(
     adb: Adb,
     py: str,
@@ -1107,12 +1295,56 @@ def ensure_career_started(
     scfg: dict | None = None,
     force_refill_once: bool = False,
 ) -> bool:
-    """开启 --auto-start 时：若当前不在育成内（如在游戏大厅），自动开局并跑完开局初始化。"""
+    """智能识别当前游戏画面：若在大厅/选马/种马/编组流程则自动完成开局；若已在育成内（主页/训练页等）则一律先读卡组与资质。"""
+    if not hasattr(adb, "screenshot"):
+        return True
     sc = scenario or get_scenario()
     cfg = scfg if isinstance(scfg, dict) else load_strategy_config()
     from app.core import career_start as _career_start
 
     probe = shot(adb, "loop_autostart_probe.png")
+    # 若恢复/启动时正好停在育成中途的弹窗、赛事推荐/赛事一览、技能页、或目标达成页上，先安全清理回到育成主页，绝不误交给开局模块瞎点
+    for _ in range(4):
+        cancel_pt = fan_deadline_reminder_popup(probe)
+        if cancel_pt is not None:
+            print(f"[auto-start] 启动前发现粉丝期限提醒弹窗 → 先点「取消」{cancel_pt} 回到育成主页")
+            adb.tap(*cancel_pt, settle=0.5)
+            probe = shot(adb, "loop_autostart_probe.png")
+            continue
+        if not screen.at_home(probe) and (goal_achieved(probe) or goal_list_page(probe)):
+            g = screen.find_green_button(probe) or (360, 1116)
+            print(f"[auto-start] 启动前发现目标达成/目标清单页 → 先点「继续」{g} 回到育成主页")
+            adb.tap(*g, settle=0.6)
+            probe = shot(adb, "loop_autostart_probe.png")
+            continue
+        if not screen.at_home(probe) and skill_screen(probe):
+            print("[auto-start] 启动前发现停在技能页 → 点左下返回 (85, 1225)")
+            adb.tap(85, 1225, settle=0.5)
+            probe = shot(adb, "loop_autostart_probe.png")
+            continue
+        from tools import do_race as _do_race
+
+        if not screen.at_home(probe) and _do_race.is_race_recommend(probe):
+            gb_rec = _do_race.green(probe) or (360, 1185)
+            print(f"[auto-start] 启动前发现「赛事推荐功能」弹窗 → 选孤高自我、勾不再弹出、点确定 {gb_rec}")
+            _do_race.dismiss_race_recommend(adb, probe)
+            time.sleep(0.25)
+            probe = shot(adb, "loop_autostart_probe.png")
+            continue
+        pre_chk = _career_start.classify_start_page(probe, scenario=sc)
+        if pre_chk.get("page") == "in_career_race_ui":
+            print("[auto-start] 启动前发现停在比赛列表/详情页 → 点左下返回退回育成主页")
+            adb.tap(*pre_chk.get("tap", (85, 1225)), settle=0.6)
+            probe = shot(adb, "loop_autostart_probe.png")
+            continue
+        if pre_chk.get("page") == "unknown" and not screen.at_home(probe):
+            dismiss_pre = screen.find_unknown_popup_dismiss_button(probe)
+            if dismiss_pre is not None:
+                print(f"[auto-start] 启动前发现不确定提示窗「{dismiss_pre['label']}」→ 安全点 {dismiss_pre['tap']}")
+                adb.tap(*dismiss_pre["tap"], settle=0.5)
+                probe = shot(adb, "loop_autostart_probe.png")
+                continue
+        break
     pre_info = _career_start.classify_start_page(probe, scenario=sc)
     in_setup_flow = pre_info.get("page") in (
         "lobby_home", "scenario_select", "uma_select", "legacy_select",
@@ -1132,8 +1364,12 @@ def ensure_career_started(
             or screen.career_end_confirm(probe)
         )
     ):
-        return True
-    print(f"[auto-start] 当前不在育成界面，开始自动开局（{sc.display_name} / 牌組{deck_index}）…")
+        if sc.is_post_race_stage(probe) or screen.career_end_confirm(probe):
+            return True
+        print("[auto-start] 识别到已在育成内（主页/训练页），自动执行初始化（读卡组/资质，保留本局友人与回合进度）…")
+        return _run_career_init(adb, py, sc, cfg, preserve_progress=True)
+
+    print(f"[auto-start] 当前不在育成主页（page={pre_info.get('page')}），自动识别并推进开局（{sc.display_name} / 牌組{deck_index}）…")
     start_cmd = [
         py, "tools/start_career.py", "--go",
         "--deck", str(deck_index),
@@ -1150,18 +1386,11 @@ def ensure_career_started(
     if force_refill_once:
         start_cmd.append("--force-refill-once")
 
-    steps: list[tuple[str, list[str]]] = [("自动开局", start_cmd)]
-    if cfg.get("init_deck", True):
-        steps.append(("读取卡组", [py, "tools/read_deck.py", "--scenario", sc.name]))
-    if cfg.get("init_apt", True):
-        steps.append(("读取资质", [py, "tools/read_aptitude.py"]))
-
-    for label, cmd in steps:
-        rc, _ = run_tee(cmd)
-        if rc != 0:
-            print(f"[stop] auto-start 阶段「{label}」失败（rc={rc}），停手")
-            return False
-    return True
+    rc, _ = run_tee(start_cmd)
+    if rc != 0:
+        print(f"[stop] auto-start 阶段「自动开局」失败（rc={rc}），停手")
+        return False
+    return _run_career_init(adb, py, sc, cfg)
 
 
 def _run_single_career(
@@ -1236,6 +1465,30 @@ def _run_single_career(
                 print("[stop] 收到安全停手请求，正在收尾归档…")
                 finalize_run(runlog, state, stop_reason="user_stopped", scenario=scenario)
                 return 0, False
+            if PAUSE_FLAG.exists():
+                print("[pause] 已暂停育成，可自由操作模拟器；点「继续育成」后将自动识别画面并恢复…")
+                while PAUSE_FLAG.exists():
+                    if consume_stop_flag():
+                        print("[stop] 暂停期间收到停止请求，正在收尾归档…")
+                        finalize_run(runlog, state, stop_reason="user_stopped", scenario=scenario)
+                        return 0, False
+                    time.sleep(0.35)
+                print("[pause] 收到继续育成指令，重新识别当前界面并同步卡组/资质…")
+                scfg_resume = load_strategy_config()
+                if not ensure_career_started(
+                    adb,
+                    py,
+                    deck_index=args.deck,
+                    scenario=scenario,
+                    scfg=scfg_resume,
+                ):
+                    finalize_run(runlog, state, stop_reason="resume_init_failed", scenario=scenario)
+                    return 1, False
+                if STATE.is_file():
+                    try:
+                        state.update(json.loads(STATE.read_text(encoding="utf-8")))
+                    except Exception:  # noqa: BLE001
+                        pass
             status = "retry"
             extra: dict = {}
             turn_started = time.time() - 0.5
@@ -1287,7 +1540,7 @@ def _run_single_career(
                         _adb,
                         phase="final",
                         config=sk_cfg,
-                        aptitudes=state.get("proper"),
+                        aptitudes=state.get("aptitude") or state.get("proper"),
                         from_page="career_end",
                         shot_dir=IMG,
                     )
@@ -1340,7 +1593,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max", type=int, default=1, help="每局最多跑几回合（默认 1）")
     ap.add_argument("--turn", type=int, help="起始回合（不给就用 state 里的）")
     ap.add_argument("--run-name", help="日志目录名（默认用时间戳）")
-    ap.add_argument("--auto-start", action="store_true", help="在大厅启动时自动选目标剧本/马娘/默认种马/卡组/借用卡并开局")
+    ap.add_argument("--auto-start", dest="auto_start", action="store_true", default=True, help="默认开启：自动识别当前界面（大厅/选马/种马/编组/育成内）并推进")
+    ap.add_argument("--no-auto-start", dest="auto_start", action="store_false", help="仅调试用：跳过开局与初始化自动识别")
     ap.add_argument("--deck", type=int, default=scfg.get("deck_index", 1), help="配合 --auto-start 使用的支援卡组编号")
     ap.add_argument("--loops", type=int, default=None, help="连续局数（默认读 strategy_config.json，1..99）")
     ap.add_argument("--auto-settle", dest="auto_settle", action="store_true", default=None, help="终局自动点完结算回大厅")

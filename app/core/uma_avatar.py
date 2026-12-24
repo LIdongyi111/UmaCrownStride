@@ -78,8 +78,9 @@ def read_avatar(shot: str | Path, box: tuple[int, int, int, int] | None = None) 
         out["error"] = f"模板库为空：{INDEX_PATH}"
         return out
     path = Path(shot)
+    from app.core import frame_store
     try:
-        img = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_COLOR)
+        img = frame_store.read_bgr(path)
     except (OSError, ValueError) as exc:
         out["error"] = f"读不了截图 {path}: {exc}"
         return out
@@ -122,8 +123,9 @@ def read_avatar(shot: str | Path, box: tuple[int, int, int, int] | None = None) 
 def save_crop(shot: str | Path, out_path: str | Path,
               box: tuple[int, int, int, int] | None = None) -> Path | None:
     """把头像裁切存一份（给人看/留证据）。失败返回 None。"""
+    from app.core import frame_store
     try:
-        img = cv2.imdecode(np.fromfile(str(shot), dtype=np.uint8), cv2.IMREAD_COLOR)
+        img = frame_store.read_bgr(shot)
         if img is None:
             return None
         x0, y0, x1, y1 = box or AVATAR_BOX
@@ -167,8 +169,9 @@ def read_stars(shot: str | Path, roi: tuple[int, int, int, int] | None = None) -
     """
     out: dict = {"ok": False, "stars": None, "peaks": 0, "error": None}
     path = Path(shot)
+    from app.core import frame_store
     try:
-        img = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_COLOR)
+        img = frame_store.read_bgr(path)
     except (OSError, ValueError) as exc:
         out["error"] = f"读不了截图 {path}: {exc}"
         return out

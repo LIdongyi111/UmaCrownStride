@@ -326,7 +326,7 @@ class UmaAi:
 
     def __init__(
         self,
-        timeout: float = 60.0,
+        timeout: float = 150.0,
         quiet: float = 0.18,
         uma_dir: str | Path | None = None,
         exe_name: str | None = None,

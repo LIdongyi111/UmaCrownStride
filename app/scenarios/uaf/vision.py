@@ -33,7 +33,7 @@ PANEL_CLOSE = (360, 1180)
 CONSULT_BADGE_SCAN = (400, 1030, 560, 1140)
 CONSULT_BADGE_SCAN_TRAINING = (114, 666, 168, 724)
 
-_RE_LV = re.compile(r"Lv\s*(\d{1,3})", re.IGNORECASE)
+_RE_LV = re.compile(r"(?:Lv|等[级級缎锻]?)\.?\s*(\d{1,3})", re.IGNORECASE)
 _LEVEL_SLOT_X = (300, 385, 465, 545, 630)
 
 BUFF_HUE = {"blue": (95, 125), "red": None, "yellow": (18, 38)}
@@ -78,9 +78,11 @@ def _read_level_slot_glyph(shot: str | Path, cx: int, y: int) -> int | None:
         if len(chars) < 3:
             continue
         chars.sort(key=lambda c: c[0])
-        take = chars[2:]
-        digits, score = "", 0.0
-        for x, yy, w, h, i in take:
+        # 兼容台服 "Lv"（2 字符）与国服 "等级"（多笔画偏旁）：从右向左最多取末尾 3 个连续有效数字连通域
+        matched_rtl: list[tuple[str, float]] = []
+        for x, yy, w, h, i in reversed(chars):
+            if len(matched_rtl) >= 3:
+                break
             sub = (lab == i).astype(np.uint8)[yy : yy + h, x : x + w]
             q = cv2.resize((sub * 255), (24, 32), interpolation=cv2.INTER_AREA)
             qm = (q > 110).astype(np.uint8)
@@ -90,8 +92,11 @@ def _read_level_slot_glyph(shot: str | Path, cx: int, y: int) -> int | None:
                 if sc > bd[0]:
                     bd = (sc, bank["labels"][k])
             if bd[1] is not None and bd[0] >= 0.45:
-                digits += bd[1]
-                score += bd[0]
+                matched_rtl.append((bd[1], bd[0]))
+            elif matched_rtl:
+                break
+        digits = "".join(d for d, _ in reversed(matched_rtl))
+        score = sum(s for _, s in matched_rtl)
         if digits:
             val = int(digits)
             if 1 <= val <= 100 and score > best[0]:
@@ -165,7 +170,8 @@ def read_levels_live(adb, save: Path) -> dict:
                 return last_res
             time.sleep(0.06)
     finally:
-        adb.tap(*PANEL_CLOSE, settle=0.10)
+        time.sleep(0.22)
+        adb.tap(*PANEL_CLOSE, settle=0.20)
 
 
 # ---------------------------------------------------------------- 红黄蓝训练格颜色
@@ -551,9 +557,11 @@ def read_levels_detail(shot: str | Path) -> dict | None:
                 if not chars:
                     continue
                 chars.sort(key=lambda c: c[0])
-                take = chars[2:] if len(chars) > 2 else chars[-1:]
-                digits, score = "", 0.0
-                for x, y, w, h, i in take:
+                # 兼容台服 "Lv" 与国服 "等级"：从右向左匹配最多 3 个连续有效数字连通域
+                matched_rtl: list[tuple[str, float]] = []
+                for x, y, w, h, i in reversed(chars):
+                    if len(matched_rtl) >= 3:
+                        break
                     sub = (lab == i).astype(np.uint8)[y : y + h, x : x + w]
                     q = cv2.resize((sub * 255), (24, 32), interpolation=cv2.INTER_AREA)
                     qm = (q > 110).astype(np.uint8)
@@ -563,23 +571,11 @@ def read_levels_detail(shot: str | Path) -> dict | None:
                         if sc > bd[0]:
                             bd = (sc, bank["labels"][k])
                     if bd[1] is not None and bd[0] >= 0.45:
-                        digits += bd[1]
-                        score += bd[0]
-                if len(digits) == 1 and len(chars) >= 4:
-                    alt = ""
-                    for x, y, w, h, i in chars[1:]:
-                        sub = (lab == i).astype(np.uint8)[y : y + h, x : x + w]
-                        q = cv2.resize((sub * 255), (24, 32), interpolation=cv2.INTER_AREA)
-                        qm = (q > 110).astype(np.uint8)
-                        bd = (0.0, None)
-                        for k, t in enumerate(bank["masks"]):
-                            sc = int((qm & t).sum()) / max(int((qm | t).sum()), 1)
-                            if sc > bd[0]:
-                                bd = (sc, bank["labels"][k])
-                        if bd[1] is not None and bd[0] >= 0.45:
-                            alt += bd[1]
-                    if len(alt) == 2:
-                        digits, score = alt, score + 0.1
+                        matched_rtl.append((bd[1], bd[0]))
+                    elif matched_rtl:
+                        break
+                digits = "".join(d for d, _ in reversed(matched_rtl))
+                score = sum(s for _, s in matched_rtl)
                 if digits and score > best_digit[0]:
                     best_digit = (score, digits)
             if best_digit[1] is None:

@@ -118,6 +118,7 @@ class DesktopApiHandler(BaseHTTPRequestHandler):
                 "logs": {
                     "career": self.api.bus.recent_logs("career")[-80:],
                     "train": self.api.bus.recent_logs("train")[-80:],
+                    "bench": self.api.bus.recent_logs("bench")[-80:],
                     "tool": self.api.bus.recent_logs("tool")[-80:],
                 },
             }
@@ -179,6 +180,19 @@ class DesktopApiHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/live/screen":
+                want_live = query.get("live", ["0"])[0] in ("1", "true", "yes")
+                want_fmt = (query.get("format", [""])[0] or "").lower()
+                if want_live or want_fmt == "jpeg":
+                    jpg = self.api.proc_mgr.capture_live_jpeg()
+                    if jpg:
+                        self.send_response(HTTPStatus.OK)
+                        self.send_header("Content-Type", "image/jpeg")
+                        self.send_header("Content-Length", str(len(jpg)))
+                        self.send_header("Cache-Control", "no-store")
+                        self.send_header("X-Live-Source", "mumu_ipc")
+                        self.end_headers()
+                        self.wfile.write(jpg)
+                        return
                 p = self.api.runs_reader.get_latest_screen_path()
                 if p is None or not p.exists():
                     self._send_json({"ok": False, "error": "尚无可用游戏截图"}, status=404)
@@ -216,6 +230,16 @@ class DesktopApiHandler(BaseHTTPRequestHandler):
 
             if path == "/api/ai/skill-config":
                 self._send_json({"ok": True, "skillConfig": self.api.config_store.load_skill_config()})
+                return
+
+            if path == "/api/ai/bench/reports":
+                limit = max(1, min(100, int((query.get("limit") or ["30"])[0])))
+                self._send_json({"ok": True, "reports": self.api.config_store.list_bench_reports(limit=limit)})
+                return
+
+            if path.startswith("/api/ai/bench/reports/"):
+                report_id = path[len("/api/ai/bench/reports/"):].strip("/")
+                self._send_json({"ok": True, "report": self.api.config_store.get_bench_report(report_id)})
                 return
 
             if path == "/api/skills/catalog":
@@ -286,6 +310,10 @@ class DesktopApiHandler(BaseHTTPRequestHandler):
             if path == "/api/career/stop":
                 mode = str(body.get("mode") or "graceful")
                 job = self.api.proc_mgr.stop_career(mode=mode)
+                self._send_json({"ok": True, "job": job})
+                return
+            if path == "/api/career/pause":
+                job = self.api.proc_mgr.pause_career()
                 self._send_json({"ok": True, "job": job})
                 return
             if path == "/api/career/resume":
@@ -369,6 +397,22 @@ class DesktopApiHandler(BaseHTTPRequestHandler):
             if path == "/api/ai/train/stop":
                 job = self.api.proc_mgr.stop_train()
                 self._send_json({"ok": True, "job": job})
+                return
+            if path == "/api/ai/bench/start":
+                job = self.api.proc_mgr.start_bench(body)
+                self._send_json({"ok": True, "job": job})
+                return
+            if path == "/api/ai/bench/stop":
+                job = self.api.proc_mgr.stop_bench()
+                self._send_json({"ok": True, "job": job})
+                return
+            if path == "/api/ai/bench/build":
+                job = self.api.proc_mgr.build_bench_exe()
+                self._send_json({"ok": True, "job": job})
+                return
+            if path == "/api/ai/bench/reports/delete":
+                reports = self.api.config_store.delete_bench_report(str(body.get("id") or ""))
+                self._send_json({"ok": True, "reports": reports})
                 return
 
             if path == "/api/config/strategy":

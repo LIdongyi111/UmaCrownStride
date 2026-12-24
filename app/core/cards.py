@@ -172,7 +172,7 @@ def deck_rects(shot: str | Path) -> list[tuple[int, int, int, int]]:
     return [r for r in rects if r[2] - r[0] > 60]
 
 
-_RE_LV = re.compile(r"(?:L[vy1i|]|凵)\.?\s*(\d{1,2})", re.IGNORECASE)
+_RE_LV = re.compile(r"(?:L[vy1i|]|凵|等[级級缎锻]?)\.?\s*(\d{1,2})", re.IGNORECASE)
 
 
 def level_to_limit_break(

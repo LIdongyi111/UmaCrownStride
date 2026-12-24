@@ -100,6 +100,8 @@
         "career_state",
         "train_log",
         "train_state",
+        "bench_log",
+        "bench_state",
         "tool_log",
         "tool_state",
         "alert",

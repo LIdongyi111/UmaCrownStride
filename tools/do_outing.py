@@ -66,22 +66,39 @@ def settle(adb: Adb, before: int | None, name: str = "outing_9_after.png", scena
     deadline = time.monotonic() + 60.0
     last_ff = 0.0
     anim_streak = 0
+    left_home = False
     while time.monotonic() < deadline:
         time.sleep(0.20)
         adb.screenshot(path)
         rem = stats.remaining_turns(path)
         if before is not None and rem is not None and (rem < before or (before == 1 and rem > before)):
             return True, rem
+        in_home = screen.at_home(path)
+        if not in_home:
+            left_home = True
         if (
-            screen.at_home(path)
-            or screen.race_day(path)
+            screen.race_day(path)
             or screen.career_end_confirm(path)
             or inherit.is_scene(path)
             or sc.settle_stop_reason(path) is not None
         ):
             return True, rem
+        # 防止确认弹窗刚关闭露出 1 帧旧主界面就误判成功：必须先离开主界面再返回（或 rem 已减）
+        if in_home and left_home:
+            if before is None or rem is None or rem != before:
+                return True, rem
+            # 若已离开过主界面但回合数没变，再等 0.4s 确认是否刚切换回来
+            if time.monotonic() - last_ff >= 1.5 and anim_streak >= 2:
+                return True, rem
         if fan_goal.warning(path)["present"]:
             anim_streak = 0
+            try:
+                if STATE.is_file():
+                    st_disk = json.loads(STATE.read_text(encoding="utf-8"))
+                    st_disk["fan_shortage_pending"] = True
+                    STATE.write_text(json.dumps(st_disk, ensure_ascii=False, indent=2), encoding="utf-8")
+            except Exception:  # noqa: BLE001
+                pass
             fan_goal.dismiss(adb, path)
             continue
         info = events.parse_event(path)
@@ -128,6 +145,71 @@ def settle(adb: Adb, before: int | None, name: str = "outing_9_after.png", scena
     return False, None
 
 
+def probe_friend_progress(adb: Adb, scenario=None) -> dict:
+    """在育成主界面验证一次友人状态：若友人已解锁，点开「外出」看一眼走了几段（0~5）同步状态后点取消退回（绝不消耗回合）。"""
+    sc = scenario or get_scenario()
+    f_cid = sc.friend.card_id or friend.FRIEND_CARD_ID
+    f_names = sc.friend.names or FRIEND_NAMES
+    used_key = sc.friend.used_state_key
+    max_out = sc.friend.max_outings
+
+    home = shot(adb, "outing_probe_home.png")
+    if not screen.at_home(home) or screen.race_day(home) or screen.career_end_confirm(home):
+        return {"checked": False, "reason": "not_normal_home"}
+
+    state = {}
+    if STATE.exists():
+        try:
+            state = json.loads(STATE.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            state = {}
+    has_friend = friend.get_person_index(state, friend_card_id=f_cid) is not None
+    if not has_friend:
+        return {"checked": False, "reason": "no_friend_card"}
+
+    cur_stage = int(friend.load().get("stage") or friend.STAGE_NO_CARD)
+    unlocked = screen.outing_available(home) or cur_stage >= friend.STAGE_AFTER_UNLOCK
+    if not unlocked:
+        print(f"[friend-probe] 友人尚未解锁外出（stage={cur_stage}），不点外出")
+        return {"checked": False, "unlocked": False, "stage": cur_stage}
+
+    print(f"[friend-probe] 检测到友人外出已解锁（stage={cur_stage}），点开「外出」查看已走段数…")
+    adb.tap(*OUTING_BTN, settle=SETTLE)
+    _, info = read_chooser(adb, name="outing_probe_chooser.png", friend_names=f_names)
+
+    result: dict = {"checked": True, "unlocked": False, "completed": None}
+    if info.get("ok"):
+        raw_completed = info.get("completed")
+        friend.mark_outing_unlocked()
+        if raw_completed is not None:
+            completed = max(0, min(max_out, int(raw_completed)))
+            if STATE.exists():
+                try:
+                    st = json.loads(STATE.read_text(encoding="utf-8"))
+                    st[used_key] = completed
+                    friend.apply_to_dict(st, friend_card_id=f_cid)
+                    STATE.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
+                except Exception:  # noqa: BLE001
+                    pass
+            print(f"[friend-probe] 友人外出已解锁 → 实测已走 {completed}/{max_out} 段，已同步 {used_key}={completed} & 阶段 4")
+            result.update(unlocked=True, completed=completed, stage=friend.STAGE_AFTER_UNLOCK)
+        else:
+            # 箭头没读清时保留现有进度，绝不把已走段数覆写归零
+            print(f"[friend-probe] 友人外出已解锁，但进度箭头未读清（completed=None）→ 保持原 {used_key} 不清零")
+            result.update(unlocked=True, completed=None, stage=friend.STAGE_AFTER_UNLOCK)
+        cancel_pt = info.get("cancel") or (360, 1140)
+    else:
+        print(f"[friend-probe] 未看到友人选人面板（{info.get('reason', 'ordinary_outing')}），点取消安全退回主界面")
+        cancel_pt = (203, 839)
+
+    for _ in range(3):
+        adb.tap(*cancel_pt, settle=0.45)
+        chk = shot(adb, "outing_probe_back.png")
+        if screen.at_home(chk):
+            break
+    return result
+
+
 def run(adb: Adb, go: bool = True, scenario=None) -> int:
     """跑一次友人外出。返回 0=成功（或 dry-run 正常）、1=停手。"""
     sc = scenario or get_scenario()
@@ -148,10 +230,8 @@ def run(adb: Adb, go: bool = True, scenario=None) -> int:
         p_simple = shot(adb, "outing_1_simple_confirm.png")
         g = screen.find_green_button(p_simple)
         if g is not None and 340 <= g[0] <= 640 and 740 <= g[1] <= 980:
-            # 实测看到的是「普通外出确认弹窗」（没有友人选人面板）→ 立即把可能误判的友人状态纠偏为未解锁！
-            fixed_stage = friend.mark_not_unlocked()
-            friend.apply_to_state()
-            print(f"[outing] 「外出確認」弹窗（未解锁友人选人面板，已同步纠偏友人阶段→{fixed_stage}）→ 点 OK {g}")
+            # 遵守「友人阶段只增不减」铁律，不降级阶段，正常完成普通外出确认
+            print(f"[outing] 「外出確認」弹窗（普通外出）→ 点 OK {g}")
             if not go:
                 print("    （--go 才真的点）")
                 adb.tap(203, 839, settle=0.45)
@@ -173,11 +253,13 @@ def run(adb: Adb, go: bool = True, scenario=None) -> int:
     for row in info.get("arrow_detail", []):
         print(f"   箭头 x={row['x']} 蓝={row['blue']} 灰={row['gray']}")
 
-    progress = int(info.get("completed") or 0)
+    raw_progress = info.get("completed")
+    progress: int | None = max(0, min(max_out, int(raw_progress))) if raw_progress is not None else None
+    old_used = 0
     try:
         st = json.loads(STATE.read_text(encoding="utf-8"))
         old_used = int(st.get(used_key) or 0)
-        if progress and old_used != progress:
+        if progress is not None and old_used != progress:
             st[used_key] = progress
             STATE.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
             print(f"[outing] 已走段数与游戏面板同步：{old_used} → {progress}")
@@ -187,8 +269,9 @@ def run(adb: Adb, go: bool = True, scenario=None) -> int:
     if not go:
         print("    （--go 才真的选人 + 確定）")
         return 0
-    if info.get("completed") == max_out:
-        print(f"[outing] 友人事件进度已满 {max_out}/{max_out}，这次不外出")
+    effective_used = progress if progress is not None else old_used
+    if effective_used >= max_out:
+        print(f"[outing] 友人事件进度已满 {effective_used}/{max_out}，这次不外出")
         if info.get("cancel"):
             adb.tap(*info["cancel"], settle=1.5)
         return 1
@@ -227,13 +310,11 @@ def run(adb: Adb, go: bool = True, scenario=None) -> int:
     # 记账：已外出次数 + 友人卡阶段（外出解锁 = 4）
     try:
         state = json.loads(STATE.read_text(encoding="utf-8"))
-        state[used_key] = progress + 1 if progress else (
-            int(state.get(used_key) or 0) + 1)
+        base_used = progress if progress is not None else int(state.get(used_key) or 0)
+        state[used_key] = min(max_out, base_used + 1)
         STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-        cur = friend.load()
-        if cur.get("stage") != friend.STAGE_AFTER_UNLOCK:
-            friend.save({**cur, "stage": friend.STAGE_AFTER_UNLOCK})
-            friend.apply_to_state()
+        friend.mark_outing_unlocked()
+        friend.apply_to_state()
         print(f"[outing] 已外出次数 → {state[used_key]}")
     except Exception as exc:  # noqa: BLE001
         print(f"[warn] 外出记账失败：{exc}")

@@ -22,20 +22,24 @@ RACE_BTN_THRESHOLD = 0.72
 
 
 def selected_tile(shot_path: str | Path) -> int | None:
-    """「確定」角标落在哪个训练格子上（没找到返回 None）。"""
+    """「確定」角标落在哪个训练格子上（没找到返回 None；遍历全部国服/台服模板取最高分）。"""
     import cv2
 
     from app.core import vision
 
     shot = vision.load(shot_path)
-    tpl = vision.template("confirm_badge")
-    res = cv2.matchTemplate(shot.bgr, tpl, cv2.TM_CCOEFF_NORMED)
-    _, score, _, loc = cv2.minMaxLoc(res)
-    if score < 0.82:
+    best_score = -1.0
+    best_cx: int | None = None
+    for tpl in vision.templates("confirm_badge"):
+        res = cv2.matchTemplate(shot.bgr, tpl, cv2.TM_CCOEFF_NORMED)
+        _, score, _, loc = cv2.minMaxLoc(res)
+        if float(score) > best_score:
+            best_score = float(score)
+            best_cx = int(loc[0]) + tpl.shape[1] // 2
+    if best_cx is None or best_score < 0.82:
         return None
-    cx = loc[0] + tpl.shape[1] // 2
     for i, (x0, x1) in enumerate(TILE_X):
-        if x0 <= cx <= x1:
+        if x0 <= best_cx <= x1:
             return i
     return None
 
@@ -74,6 +78,10 @@ def career_end_confirm(shot: str | Path) -> bool:
         return False
 
 
+def _near_tile_center(cx: int, tol: int = 32) -> bool:
+    return any(abs(cx - tc) <= tol for tc in TILE_CENTERS)
+
+
 def find_confirm(shot: str | Path) -> tuple[int, int] | None:
     """找训练界面下方那条「確定」黄缎带的中心。找不到返回 None。"""
     import cv2
@@ -97,8 +105,11 @@ def find_confirm(shot: str | Path) -> tuple[int, int] | None:
     for i in range(1, n):
         x, y, w, h, area = [int(v) for v in stats[i]]
         if 55 <= w <= 130 and h >= 75 and area >= 1500:
+            cx = int(cents[i][0])
+            if not _near_tile_center(cx):
+                continue
             if best is None or area > best[0]:
-                best = (area, int(cents[i][0]), int(cents[i][1]) + y0)
+                best = (area, cx, int(cents[i][1]) + y0)
         elif w > 130 and h >= 75 and area >= 1500:
             yy0 = y + int(h * 0.55)
             band = mask[yy0 : y + h, x : x + w]
@@ -117,6 +128,8 @@ def find_confirm(shot: str | Path) -> tuple[int, int] | None:
                 runs.sort(key=lambda r: r[1] - r[0])
                 s0, s1 = runs[-1]
                 cx = x + (s0 + s1) // 2
+                if not _near_tile_center(cx):
+                    continue
                 if best is None or area > best[0]:
                     best = (area, cx, y + h // 2 + y0)
     if best is None:
@@ -124,12 +137,19 @@ def find_confirm(shot: str | Path) -> tuple[int, int] | None:
             from app.core import vision
 
             im = vision.load(shot)
-            tpl = vision.template("confirm_badge")
-            res = cv2.matchTemplate(im.bgr, tpl, cv2.TM_CCOEFF_NORMED)
-            _, mx, _, loc = cv2.minMaxLoc(res)
-            if mx >= 0.80:
-                th, tw = tpl.shape[:2]
-                return (loc[0] + tw // 2, loc[1] + th // 2)
+            best_mx = -1.0
+            best_pt: tuple[int, int] | None = None
+            for tpl in vision.templates("confirm_badge"):
+                res = cv2.matchTemplate(im.bgr, tpl, cv2.TM_CCOEFF_NORMED)
+                _, mx, _, loc = cv2.minMaxLoc(res)
+                if float(mx) > best_mx:
+                    th, tw = tpl.shape[:2]
+                    cx = loc[0] + tw // 2
+                    if _near_tile_center(cx):
+                        best_mx = float(mx)
+                        best_pt = (cx, loc[1] + th // 2)
+            if best_pt is not None and best_mx >= 0.80:
+                return best_pt
         except Exception:  # noqa: BLE001
             pass
     return (best[1], best[2]) if best is not None else None
@@ -171,27 +191,28 @@ def find_green_button(shot: str | Path) -> tuple[int, int] | None:
 def outing_available(shot: str | Path) -> bool:
     """主界面「外出」按钮右上角有没有红色小人标（= 友人外出已解锁）。
 
-    收紧到外出按钮右上角小窗 (315..395, 1030..1110) + 紧凑比例校验，避免背景人物衣服/橙色按钮边缘误判。
+    实测红小人固定位于外出按钮右上角 (310..358, 1064..1110)，31x36px、高亮纯红/玫红（V>=220）。
+    严格避开 y<1064 与 x>358，防止 3D 马娘服装（如圣诞目白光明的红裙）误触发友人已解锁。
     """
     import cv2
     import numpy as np
 
     from app.core import frame_store
     img = frame_store.read_rgb(shot)
-    crop = img[1030:1110, 315:395]
+    crop = img[1064:1110, 310:358]
     if crop.size == 0:
         return False
     sub = cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)
     mask = (
         ((sub[:, :, 0] >= 158) | (sub[:, :, 0] <= 8))
         & (sub[:, :, 1] > 135)
-        & (sub[:, :, 2] > 155)
+        & (sub[:, :, 2] >= 220)
     ).astype(np.uint8)
     n, _, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
     for i in range(1, n):
         w, h, area = int(stats[i][2]), int(stats[i][3]), int(stats[i][4])
         ratio = w / max(h, 1)
-        if 22 <= w <= 56 and 22 <= h <= 56 and 0.55 <= ratio <= 1.75 and area >= 320:
+        if 22 <= w <= 44 and 24 <= h <= 46 and 0.55 <= ratio <= 1.50 and 260 <= area <= 750:
             return True
     return False
 
@@ -205,16 +226,21 @@ def find_race_skip_button(shot_path: str | Path, threshold: float = 0.78) -> tup
     shot = vision.load(shot_path)
     if shot.bgr.shape[0] < 1280 or shot.bgr.shape[1] < 720:
         return None
-    tpl = vision.template("race_skip_btn")
     x0, y0, x1, y1 = 490, 1160, 690, 1280
     roi = shot.bgr[y0:y1, x0:x1]
-    if roi.shape[0] < tpl.shape[0] or roi.shape[1] < tpl.shape[1]:
+    best_score = -1.0
+    best_pt: tuple[int, int] | None = None
+    for tpl in vision.templates("race_skip_btn"):
+        if roi.shape[0] < tpl.shape[0] or roi.shape[1] < tpl.shape[1]:
+            continue
+        res = cv2.matchTemplate(roi, tpl, cv2.TM_CCOEFF_NORMED)
+        _, score, _, loc = cv2.minMaxLoc(res)
+        if float(score) > best_score:
+            best_score = float(score)
+            best_pt = (x0 + int(loc[0]) + tpl.shape[1] // 2, y0 + int(loc[1]) + tpl.shape[0] // 2)
+    if best_pt is None or best_score < threshold:
         return None
-    res = cv2.matchTemplate(roi, tpl, cv2.TM_CCOEFF_NORMED)
-    _, score, _, loc = cv2.minMaxLoc(res)
-    if float(score) < threshold:
-        return None
-    return (x0 + int(loc[0]) + tpl.shape[1] // 2, y0 + int(loc[1]) + tpl.shape[0] // 2)
+    return best_pt
 
 
 def training_screen_evidence(
@@ -242,8 +268,60 @@ def training_screen_evidence(
     if extra_non_training is not None and not non_training:
         non_training = bool(extra_non_training(shot))
     ev["count"] = sum(1 for k, v in ev.items() if k not in ("count", "ribbon", "home") and v)
-    # 严防单点黄色误判成训练页（如比赛日主界面/选单）：ribbon 或 tiles 必须搭配至少一项训练页辅助特征
+    # 严防单点黄色误判成训练页：find_confirm 已限定必须落在 5 格中心 ±32px（排除主界面「外出」按钮 x≈277），
+    # 再搭配任一训练页特征（stats/tile_row/tiles/banner）即可在 4/5 格连携发白光时也稳定判真
     has_ribbon_ctx = bool(ev["ribbon"]) and (bool(ev["stats"]) or bool(ev["tile_row"]) or bool(ev.get("tiles")) or bool(ev.get("banner")))
     has_tiles_ctx = bool(ev.get("tiles")) and (bool(ev["stats"]) or bool(ev["tile_row"]) or bool(ev.get("banner")))
     ev["is_training"] = (has_ribbon_ctx or has_tiles_ctx) and not non_training
     return ev
+
+
+def find_unknown_popup_dismiss_button(shot: str | Path) -> dict | None:
+    """不确定页面/提示弹窗的安全兜底：仅在不含付费/不可逆敏感词时返回「确定/关闭/OK」按钮。
+
+    注意：调用方必须先排除主界面、训练页、比赛日、技能页、事件框与终局结算页。
+    """
+    from app.core import locale_rules as lr
+    from app.core import ocr
+
+    try:
+        full_lines = ocr.ocr_region(shot, (0, 0, 720, 1280), scale=1)
+    except Exception:  # noqa: BLE001
+        return None
+    full_txt = lr.compact("".join(ln.text for ln in full_lines))
+    if lr.contains_any(full_txt, lr.UNKNOWN_POPUP_FORBIDDEN_WORDS):
+        return None
+
+    # 重点扫描中下部弹窗按钮区，排除左下角底栏 SKIP / 縮短版
+    try:
+        btn_lines = ocr.ocr_region(shot, (40, 620, 680, 1245), scale=2)
+    except Exception:  # noqa: BLE001
+        btn_lines = full_lines
+
+    candidates: list[tuple[int, tuple[int, int], str]] = []
+    for ln in btn_lines:
+        txt = lr.compact(ln.text)
+        if not txt or len(txt) > 6:
+            continue
+        cx, cy = int(ln.cx), int(ln.cy)
+        # 排除左下底栏 SKIP ▶▶ / 縮短版
+        if cy >= 1200 and cx <= 480:
+            continue
+        if cy < 620 or cy > 1245:
+            continue
+        matched = None
+        for lbl in lr.UNKNOWN_POPUP_DISMISS_LABELS:
+            if txt == lbl or (txt.upper() == "OK" and lbl == "OK"):
+                matched = lbl
+                break
+        if matched is None:
+            continue
+        # 优先级：确定/确认/决定/OK 高于 关闭；越靠下越可能是弹窗主按钮
+        prio = 1 if matched not in ("關閉", "关闭") else 0
+        candidates.append((prio * 10000 + cy, (cx, cy), matched))
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    _, tap, label = candidates[0]
+    return {"tap": tap, "label": label, "kind": "ocr"}

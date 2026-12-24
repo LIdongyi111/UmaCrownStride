@@ -14,6 +14,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_DIR = ROOT / "data" / "templates"
+CN_TEMPLATE_DIR = ROOT / "data" / "templates_cn"
 SCENARIO_DATA_DIR = ROOT / "data" / "scenarios"
 
 
@@ -52,25 +53,61 @@ def load(path: str | Path) -> Shot:
 
 
 _cache: dict[tuple[str | None, str], np.ndarray] = {}
+_multi_cache: dict[tuple[str | None, str], list[np.ndarray]] = {}
+
+
+def clear_cache() -> None:
+    """清空模板内存缓存（热新增国服模板时调用）。"""
+    _cache.clear()
+    _multi_cache.clear()
+
+
+def template_paths(name: str, scenario: str | None = None) -> list[Path]:
+    """返回该模板全部可用变体路径（国服 `templates_cn` + 剧本专属 + 通用台服），双服共存。"""
+    cands: list[Path] = []
+    if scenario:
+        cands.append(SCENARIO_DATA_DIR / scenario / f"{name}_cn.png")
+        cands.append(SCENARIO_DATA_DIR / scenario / f"{name}.png")
+    cands.append(CN_TEMPLATE_DIR / f"{name}.png")
+    cands.append(TEMPLATE_DIR / f"{name}.png")
+    out: list[Path] = []
+    seen: set[str] = set()
+    for p in cands:
+        key = str(p.resolve())
+        if key not in seen and p.exists():
+            seen.add(key)
+            out.append(p)
+    return out
 
 
 def template_path(name: str, scenario: str | None = None) -> Path:
-    """按「剧本目录优先、通用模板目录兜底」解析模板路径。"""
-    if scenario:
-        cand = SCENARIO_DATA_DIR / scenario / f"{name}.png"
-        if cand.exists():
-            return cand
+    """按「国服优先 / 剧本目录优先 / 通用模板目录兜底」解析首个可用模板路径。"""
+    found = template_paths(name, scenario=scenario)
+    if found:
+        return found[0]
     return TEMPLATE_DIR / f"{name}.png"
+
+
+def templates(name: str, scenario: str | None = None) -> list[np.ndarray]:
+    """加载该模板的所有可用变体（国服 + 台服双服共存），缺全部变体时报错。"""
+    key = (scenario, name)
+    if key not in _multi_cache:
+        paths = template_paths(name, scenario=scenario)
+        loaded: list[np.ndarray] = []
+        for p in paths:
+            tpl = _imread_unicode(p)
+            if tpl is not None:
+                loaded.append(tpl)
+        if not loaded:
+            raise RuntimeError(f"缺模板: {TEMPLATE_DIR / f'{name}.png'}")
+        _multi_cache[key] = loaded
+    return _multi_cache[key]
 
 
 def template(name: str, scenario: str | None = None) -> np.ndarray:
     key = (scenario, name)
     if key not in _cache:
-        p = template_path(name, scenario=scenario)
-        tpl = _imread_unicode(p)
-        if tpl is None:
-            raise RuntimeError(f"缺模板: {p}")
-        _cache[key] = tpl
+        _cache[key] = templates(name, scenario=scenario)[0]
     return _cache[key]
 
 
@@ -85,18 +122,32 @@ _FIXED_ROI_720: dict[str, tuple[int, int, int, int]] = {
 }
 
 
-def match_score(shot: Shot, name: str, scenario: str | None = None) -> float:
-    """返回该模板的最高匹配分（0~1）；720×1280 已知固定位置模板走宽松 ROI 加速。"""
-    tpl = template(name, scenario=scenario)
-    img = shot.bgr
-    roi = _FIXED_ROI_720.get(name) if (shot.width == 720 and shot.height == 1280) else None
-    if roi is not None:
-        x0, y0, x1, y1 = roi
-        sub = img[y0:y1, x0:x1]
-        if sub.shape[0] >= tpl.shape[0] and sub.shape[1] >= tpl.shape[1]:
-            img = sub
-    res = cv2.matchTemplate(img, tpl, cv2.TM_CCOEFF_NORMED)
-    return float(res.max())
+def match_score(
+    shot: Shot,
+    name: str,
+    scenario: str | None = None,
+    *,
+    roi: tuple[int, int, int, int] | None = None,
+) -> float:
+    """返回该模板全部可用变体（国服+台服）中的最高匹配分（0~1）。"""
+    tpl_list = templates(name, scenario=scenario)
+    base_img = shot.bgr
+    use_roi = roi if roi is not None else (_FIXED_ROI_720.get(name) if (shot.width == 720 and shot.height == 1280) else None)
+    best = 0.0
+    for tpl in tpl_list:
+        img = base_img
+        if use_roi is not None:
+            x0, y0, x1, y1 = use_roi
+            sub = base_img[y0:y1, x0:x1]
+            if sub.shape[0] >= tpl.shape[0] and sub.shape[1] >= tpl.shape[1]:
+                img = sub
+        if img.shape[0] < tpl.shape[0] or img.shape[1] < tpl.shape[1]:
+            continue
+        res = cv2.matchTemplate(img, tpl, cv2.TM_CCOEFF_NORMED)
+        sc = float(res.max())
+        if sc > best:
+            best = sc
+    return best
 
 
 def scores(shot: Shot) -> dict[str, float]:

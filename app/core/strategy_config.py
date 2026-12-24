@@ -55,6 +55,8 @@ DEFAULT_STRATEGY_CONFIG: dict[str, Any] = {
     "alarm_limit": 2,
     "friend_cap_train": True,
     "auto_blockers": True,
+    # --- 蓝因子配置（传入 UmaAi 的 zhongMaBlueCount：[速, 耐, 力, 根, 智]） ---
+    "blue_count": [18, 0, 0, 0, 0],
 }
 
 
@@ -136,6 +138,12 @@ def normalize_strategy_config(raw: dict[str, Any] | None) -> dict[str, Any]:
     cfg["alarm_limit"] = _clamp_int(src.get("alarm_limit"), 0, 10, 2)
     cfg["friend_cap_train"] = bool(src.get("friend_cap_train", True))
     cfg["auto_blockers"] = bool(src.get("auto_blockers", True))
+
+    raw_blue = src.get("blue_count")
+    if isinstance(raw_blue, (list, tuple)) and len(raw_blue) == 5:
+        cfg["blue_count"] = [_clamp_int(v, 0, 18, 0) for v in raw_blue]
+    else:
+        cfg["blue_count"] = list(DEFAULT_STRATEGY_CONFIG["blue_count"])
 
     return cfg
 
@@ -223,4 +231,5 @@ def extract_from_ui_state(ui_state: dict[str, Any] | None) -> dict[str, Any]:
         "alarm_limit": strat.get("alarmLimit", 2),
         "friend_cap_train": strat.get("friendCapTrain", True),
         "auto_blockers": strat.get("autoBlockers", True),
+        "blue_count": prof.get("blueCount") if isinstance(prof.get("blueCount"), list) and len(prof.get("blueCount")) == 5 else list(DEFAULT_STRATEGY_CONFIG["blue_count"]),
     })

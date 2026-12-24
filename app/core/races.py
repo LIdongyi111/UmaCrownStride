@@ -24,6 +24,11 @@ CATALOG = ROOT / "data" / "races" / "race_catalog.json"
 SURFACE_CN = {"turf": "草地", "dirt": "沙地"}
 DIST_CN = {"sprint": "短距離", "mile": "一哩", "medium": "中距離", "long": "長距離"}
 STAGE_CN = {1: "新手級", 2: "經典級", 3: "資深級"}
+_STAGE_ALIASES: tuple[tuple[int, tuple[str, ...]], ...] = (
+    (1, ("新手級", "新手级", "手級", "手级", "初级", "初級")),
+    (2, ("經典級", "经典级", "典級", "典级", "经典", "經典")),
+    (3, ("資深級", "资深级", "深級", "深级", "资深", "資深", "高级", "高級")),
+)
 GRADE_RANK = {"G1": 0, "G2": 1, "G3": 2, "OP": 3}
 
 _catalog: list[dict] | None = None
@@ -38,23 +43,33 @@ def load() -> list[dict]:
 
 
 def parse_date(text: str | None) -> dict | None:
-    """「新手級 10月後半」→ {"year_index":1,"month":10,"half":"second"}。
+    """「新手級 10月後半」/「初级12月下半月」→ {"year_index":1,"month":10,"half":"second"}。
 
-    兼容 OCR 掉字/加杂字（实测出现过「典級1月後半」「〔資深級9月前半」）。
+    兼容国服简中（初级/经典/资深 + 上半月/下半月）与台服繁中，以及 OCR 掉字/加杂字。
     """
     if not text:
         return None
     year = None
-    for idx, cn in STAGE_CN.items():
-        if cn in text or cn[1:] in text:      # 「新手級」掉了「新」也能认出来
+    for idx, aliases in _STAGE_ALIASES:
+        if any(a in text for a in aliases):
             year = idx
             break
     m = re.search(r"(\d{1,2})\s*月", text)
     if year is None or not m:
         return None
     month = int(m.group(1))
-    half = "second" if "後半" in text or "后半" in text else "first"
+    if not (1 <= month <= 12):
+        return None
+    half = "second" if ("後半" in text or "后半" in text or "下半" in text) else "first"
     return {"year_index": year, "month": month, "half": half}
+
+
+def turn_from_date(text: str | None) -> int | None:
+    """将育成顶部日期文字直接精确换算为 0-based 回合号（0..71）；出道前/决赛等无月份时返回 None。"""
+    d = parse_date(text)
+    if not d:
+        return None
+    return (d["year_index"] - 1) * 24 + (d["month"] - 1) * 2 + (1 if d["half"] == "second" else 0)
 
 
 def for_date(year_index: int, month: int, half: str) -> list[dict]:

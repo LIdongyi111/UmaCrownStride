@@ -58,39 +58,53 @@ def read_goal(shot: Path) -> dict:
     """读目标卡的粉丝缺口，返回 {"target": int|None, "remaining": int|None, "ok": bool}。"""
     lines = _lines(shot, GOAL_BOX, scale=3)
     target = remaining = None
+    _target_markers = ("名粉絲", "名粉丝", "名以上粉絲", "名以上粉丝", "粉絲數達到", "粉丝数达到")
+    _rem_markers = ("還剩", "还剩", "剩餘", "剩余")
     for text in lines:
-        if "名粉絲" in text or "名粉丝" in text:
-            target = _digits(text.replace("累積", "").replace("累积", ""))
-        if "還剩" in text or "还剩" in text:
-            remaining = _digits(text.replace("達成條件", "").replace("达成条件", ""))
-    # 「2，571人」常被拆成两行：數字 + 「達成條件還剩」
+        compact_t = text.replace(" ", "")
+        if any(k in compact_t for k in _target_markers):
+            target = _digits(compact_t.replace("累積", "").replace("累积", "").replace("获得", "").replace("獲得", ""))
+        if any(k in compact_t for k in _rem_markers):
+            # 同一行常为「达成条件 剩余 1,664人」，截取标记词之后的数字
+            tail = compact_t
+            for k in _rem_markers:
+                if k in tail:
+                    tail = tail.split(k, 1)[1]
+                    break
+            val_here = _digits(tail)
+            if val_here is not None:
+                remaining = val_here
+    # 「2，571人」常被拆成多行（国服常在中间夹一个「详」字）：數字 + 「達成條件還剩」/「达成条件剩余」
     if remaining is None:
         for i, text in enumerate(lines):
             if "達成條件" in text or "达成条件" in text:
-                for j in (i - 1, i + 1):
-                    if 0 <= j < len(lines):
+                for j in (i, i - 1, i + 1, i + 2):
+                    if 0 <= j < len(lines) and not any(k in lines[j] for k in _target_markers):
                         value = _digits(lines[j])
                         if value is not None:
                             remaining = value
                             break
-    # 只有「累積 N 名粉絲」（target > 0）才是粉丝目标；比赛目标卡没有这个 target。
+    if remaining is None and target is not None:
+        for text in lines:
+            if "人" in text and not any(k in text for k in _target_markers):
+                value = _digits(text)
+                if value is not None:
+                    remaining = value
+                    break
+    # 只有「累積/获得 N 名粉絲」（target > 0）才是粉丝目标；比赛目标卡没有这个 target。
     return {"target": target, "remaining": remaining,
             "ok": remaining is not None, "is_fan": target is not None and target > 0, "lines": lines}
 
 
 def warning(shot: Path) -> dict:
-    """是不是「目標粉絲數不足」那个提醒弹窗。
-
-    判据（照 MaaUma 的文本特征，用台服用字）：标题区出现「目標粉絲數不足」或「粉絲數未達到」，
-    且按钮区出现「前往競賽」，并且**没有**「賽事詳情」「要參加比賽嗎」这类别的弹窗特征。
-    """
+    """是不是「目標粉絲數不足 / 目标粉丝数不足」提醒弹窗（兼容国服简中与台服繁中）。"""
     title = "".join(_lines(shot, WARN_TITLE_BOX, scale=2)).replace(" ", "")
     buttons = "".join(_lines(shot, WARN_BUTTON_BOX, scale=2)).replace(" ", "")
+    combined = title + buttons
     present = (
-        ("目標粉絲數不足" in title or "目標粉絲數未達到" in title or "粉丝数未达到" in title)
-        and ("前往競賽" in buttons or "前往赛事" in buttons)
-        and "賽事詳情" not in title + buttons
-        and "要參加比賽嗎" not in title + buttons
+        any(k in title for k in ("目標粉絲數不足", "目标粉丝数不足", "粉絲數不足", "粉丝数不足", "目標粉絲數未達到", "粉丝数未达到"))
+        and any(k in buttons for k in ("前往競賽", "前往赛事", "前往比赛", "前往比賽"))
+        and not any(k in combined for k in ("賽事詳情", "赛事详情", "要參加比賽嗎", "要参加比赛吗"))
     )
     return {"present": present, "title": title, "buttons": buttons}
 

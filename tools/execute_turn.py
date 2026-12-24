@@ -259,17 +259,15 @@ def _execute_impl(
             state["fiveStatus"] = prev_five
     else:
         print(f"[warn] 五维有格子没读出来：{five['fields']}")
-    # 友人卡阶段：仅在已带友人卡且至少跟她合练过一次的前提下，红小人才升级为「已解锁外出」
+    # 友人卡阶段铁律：只增不减（仅在阶段 3 检测到红小人时升到阶段 4，已到 4 不再变动）
     f_cid = scenario.friend.card_id or friend.FRIEND_CARD_ID
     has_friend_card = friend.get_person_index(state, friend_card_id=f_cid) is not None
-    if has_friend_card and screen.outing_available(shot):
-        cur = friend.load()
-        if cur.get("trained_with_friend") and cur.get("stage") in (
-            None, friend.STAGE_NO_CARD, friend.STAGE_BEFORE_FIRST_CLICK, friend.STAGE_BEFORE_UNLOCK,
-        ):
-            friend.save({**cur, "stage": friend.STAGE_AFTER_UNLOCK})
-            print(f"[friend] 外出已解锁 → 友人卡阶段 = {friend.STAGE_AFTER_UNLOCK}"
-                  f"（UmaAi lianghua_outgoingStage = 2）")
+    if has_friend_card:
+        cur_f = friend.load()
+        cur_stage = int(cur_f.get("stage") or friend.STAGE_NO_CARD)
+        if cur_stage == friend.STAGE_BEFORE_UNLOCK and screen.outing_available(shot):
+            new_st = friend.mark_outing_unlocked()
+            print(f"[friend] 外出已解锁 → 友人卡阶段 = {new_st}（UmaAi lianghua_outgoingStage = 2）")
     vit = absorb_vital(state, shot)
     if vit.get("ok"):
         print(f"[vital] 体力 {vit['value']}% · 上限 {state.get('maxVital')}"
@@ -394,6 +392,25 @@ def _execute_impl(
               f"{len(fan_decision.get('g1_turns') or [])} 个 → "
               f"{fan_decision.get('mode')}: {fan_decision.get('reason')}")
     fan_want_race = bool(fan_decision.get("want_race"))
+    # 若之前弹过「粉丝不足 / 距离目标期限」提醒（例如比赛目标的粉丝门票未达标），
+    # 到目标赛前最后窗口（默认剩餘 <= 1）强制去跑赛补足粉丝，绝不因缺粉丝直接育成失败
+    last_win = max(1, int(scfg.get("last_turn_window", 1)))
+    if state.get("fan_shortage_pending") and scfg.get("last_turn_must", True):
+        if rem_now is not None and int(rem_now) > 3:
+            # 已进入下一目标周期，清除旧缺口标记
+            state["fan_shortage_pending"] = False
+            persist_readbacks({"fan_shortage_pending": False})
+        elif rem_now is not None and int(rem_now) <= last_win and not fan_want_race:
+            fan_want_race = True
+            fan_decision = {
+                **fan_decision,
+                "active": True,
+                "want_race": True,
+                "mode": "last_turn_must",
+                "reason": f"曾弹出粉丝不足提醒，当前剩餘 {rem_now} 回合（≤{last_win}），强制补赛保底",
+            }
+            rec["fan_plan"] = fan_decision
+            print(f"[fan_plan] {fan_decision['reason']}")
     # 用户 2026-12-15：旧「比赛权重 - 无行最高训练分 <20」直接取消；
     # UmaAi 面板 MC 直接推荐「比赛」的回合保留（用户选择保留）。
     want_race = (action == "比赛") or fan_want_race
@@ -404,24 +421,60 @@ def _execute_impl(
             why.append("UmaAi 推荐比赛（保留规则）")
         if fan_want_race:
             why.append(f"fan_plan/{fan_decision.get('mode')}")
-        print(f"→ 跑比赛（{'；'.join(why)}）；按规则挑一场"
-              f"（跳过 OP、场地/距离资质 ≥C、隐藏事件优先）")
-        adb.tap(*BACK_BTN, settle=0.12)   # 先回主界面
-        adb_mod.wait_until(adb, IMG / "exec_back_home.png", screen.at_home, timeout=2.5, interval=0.07)
-        from tools import do_race as _do_race
 
-        rc = _do_race.run_race(adb, pick=True, go=True, scenario_name=scenario.name)
-        if rc == 0:
-            rec["executed"] = "race"
-            rec["race_reason"] = why
-            return 0
-        if rc != 2:
-            print(f"[stop] 比赛流程没走通（rc={rc}），停手")
-            rec["executed"] = "race_failed"
-            rec["race_reason"] = why
-            return 3
-        # rc == 2：今天没有符合规则的场次 → 回来做训练（取「无」行里分数最高的那一格）
-        print("  今天没有符合规则的场次 → 改回训练")
+        # 优化：点进比赛界面之前，先查本地赛程表；今日 0 场合格比赛直接改去训练，不再白跑进出比赛页
+        is_last_turn_must = fan_decision.get("mode") in ("last", "last_turn_must")
+        skip_enter_race = False
+        try:
+            from app.core import career_date as _cdate, races as _races
+
+            t_now = state.get("turn")
+            d_label = _cdate.date_label(int(t_now)) if isinstance(t_now, int) else None
+            d_parsed = _races.parse_date(d_label) if d_label else None
+            if d_parsed:
+                apt = state.get("aptitude") or None
+                min_apt = str(scfg.get("min_apt") or "C").upper()
+                # 截止保底最后 1 回合允许破例跑 OP 保命，平时严格遵循 skip_op
+                allow_op = True if is_last_turn_must else (not bool(scfg.get("skip_op", True)))
+                cands = _races.for_date(**d_parsed)
+                ok_races = _races.pick(cands, apt, floor=min_apt, allow_op=allow_op)
+                if not ok_races and not is_last_turn_must:
+                    print(
+                        f"[race-precheck] 本地赛程表 {d_label} 共有 {len(cands)} 场，"
+                        f"合格场次(≥{min_apt}, allow_op={allow_op}) = 0 场 → 无需进比赛页，直接改走最高分训练"
+                    )
+                    skip_enter_race = True
+        except Exception as exc:  # noqa: BLE001
+            print(f"[warn] 本地赛程表预检异常（继续正常进比赛页）：{exc}")
+
+        if not skip_enter_race:
+            print(f"→ 跑比赛（{'；'.join(why)}）；按规则挑一场"
+                  f"（{'保底回合允许 OP' if is_last_turn_must else '跳过 OP'}、场地/距离资质 ≥C、隐藏事件优先）")
+            adb.tap(*BACK_BTN, settle=0.12)   # 先回主界面
+            adb_mod.wait_until(adb, IMG / "exec_back_home.png", screen.at_home, timeout=2.5, interval=0.07)
+            from tools import do_race as _do_race
+
+            rc = _do_race.run_race(
+                adb,
+                pick=True,
+                go=True,
+                scenario_name=scenario.name,
+                force_allow_op=is_last_turn_must,
+            )
+            if rc == 0:
+                if state.get("fan_shortage_pending"):
+                    state["fan_shortage_pending"] = False
+                    persist_readbacks({"fan_shortage_pending": False})
+                rec["executed"] = "race"
+                rec["race_reason"] = why
+                return 0
+            if rc != 2:
+                print(f"[stop] 比赛流程没走通（rc={rc}），停手")
+                rec["executed"] = "race_failed"
+                rec["race_reason"] = why
+                return 3
+            # rc == 2：今天没有符合规则的场次 → 回来做训练（取「无」行里分数最高的那一格）
+            print("  今天没有符合规则的场次 → 改回训练")
         best_name, best_val = None, None
         for row in panel.rows:
             if row.get("consult") != "无":
@@ -434,27 +487,36 @@ def _execute_impl(
             return 3
         action = best_name
         pairs = []
+        pre_plan = {"needed": False, "pairs": []}
         print(f"  改练「{action}」（无 行最高分 {best_val}）")
-        p_tmp = IMG / "exec_race_fallback.png"
-        adb.screenshot(p_tmp)
-        for _ in range(3):
-            if screen.at_home(p_tmp):
-                break
-            adb.tap(*BACK_BTN, settle=0.15)
-            _, ok_h = adb_mod.wait_until(adb, p_tmp, screen.at_home, timeout=2.0, interval=0.07)
-            if ok_h:
-                break
-        adb.tap(360, 1002, settle=0.15)
-        _, ok_back = adb_mod.wait_until(adb, 
-            p_tmp,
-            lambda p: _is_training(p)["is_training"] or screen.find_confirm(p) is not None,
-            timeout=4.0,
-            interval=0.07,
-        )
-        if not ok_back:
-            print("[stop] 改训练时没回到训练界面，停手")
-            return 3
-        shot = p_tmp
+        if not skip_enter_race:
+            from tools import do_race as _do_race
+
+            p_tmp = IMG / "exec_race_fallback.png"
+            adb.screenshot(p_tmp)
+            for _ in range(4):
+                if screen.at_home(p_tmp):
+                    break
+                if _do_race.is_race_recommend(p_tmp):
+                    print("  [race-fallback] 检测到「赛事推荐功能」弹窗 → 先关闭再退回主界面")
+                    _do_race.dismiss_race_recommend(adb, p_tmp)
+                    adb.screenshot(p_tmp)
+                    continue
+                adb.tap(*BACK_BTN, settle=0.15)
+                _, ok_h = adb_mod.wait_until(adb, p_tmp, screen.at_home, timeout=2.0, interval=0.07)
+                if ok_h:
+                    break
+            adb.tap(360, 1002, settle=0.15)
+            _, ok_back = adb_mod.wait_until(adb, 
+                p_tmp,
+                lambda p: _is_training(p)["is_training"] or screen.find_confirm(p) is not None,
+                timeout=4.0,
+                interval=0.07,
+            )
+            if not ok_back:
+                print("[stop] 改训练时没回到训练界面，停手")
+                return 3
+            shot = p_tmp
     if action == "外出":
         used = int(state.get(scenario.friend.used_state_key) or 0)
         if scfg.get("friend_cap_train", True) and used >= scenario.friend.max_outings:
@@ -495,12 +557,26 @@ def _execute_impl(
         adb_mod.wait_until(adb, IMG / "exec_back_home.png", screen.at_home, timeout=2.5, interval=0.07)
         adb.tap(*btn, settle=0.15)
         p2 = IMG / "confirm_dialog.png"
-        _, ok_btn = adb_mod.wait_until(adb, p2, screen.find_green_button, timeout=3.5, interval=0.07)
-        if ok_btn is None:
-            print(f"[fail] 点{name}后没等到确认弹窗（找不到绿色 OK），停手")
+        # 兼容玩家勾选「不再显示」：若已直接离开主界面（进入休息动画/事件），无需再找确认弹窗
+        _, rest_res = adb_mod.wait_until(
+            adb,
+            p2,
+            lambda p: screen.find_green_button(p) or (not screen.at_home(p)),
+            timeout=3.5,
+            interval=0.07,
+        )
+        ok_btn = rest_res if isinstance(rest_res, tuple) else None
+        if ok_btn is not None:
+            time.sleep(0.28)  # 等弹窗缩放动画落稳再点，防止吞点击
+            adb.screenshot(p2)
+            ok_btn = screen.find_green_button(p2) or ok_btn
+            print(f"确认弹窗 OK 在 {ok_btn}")
+            adb.tap(*ok_btn, settle=0.25)
+        elif not rest_res:
+            print(f"[fail] 点{name}后没等到确认弹窗且仍在主界面，停手")
             return 3
-        print(f"确认弹窗 OK 在 {ok_btn}")
-        adb.tap(*ok_btn, settle=0.20)
+        else:
+            print(f"[info] 点{name}后直接离开主界面（已勾选不再显示确认窗）")
         after = None
         p3 = IMG / "confirm_after.png"
         deadline = time.monotonic() + 8.0
@@ -513,11 +589,27 @@ def _execute_impl(
             if (screen.race_day(p3) or inherit.is_scene(p3)
                     or screen.career_end_confirm(p3) or scenario.settle_stop_reason(p3) is not None):
                 break
+            # 休息触发熬夜/随机事件时交给外部事件策略处理，绝不盲点事件选项区
+            try:
+                from app.core import events as _events
+
+                ev_rest = _events.parse_event(p3)
+                if ev_rest.get("is_event") and ev_rest.get("options"):
+                    print(f"[info] {name}期间触发事件「{ev_rest.get('title')}」，交由主循环事件策略处理")
+                    rec["executed"] = "rest"
+                    return 0
+            except Exception:  # noqa: BLE001
+                pass
             now = time.monotonic()
             if now >= deadline:
                 break
-            if not screen.at_home(p3) and now - last_tap >= 0.30:
-                adb_mod.fast_tap(adb, 360, 760)
+            if not screen.at_home(p3) and now - last_tap >= 0.35:
+                still_ok = screen.find_green_button(p3)
+                if still_ok and still_ok[0] >= 420 and 780 <= still_ok[1] <= 900:
+                    adb.tap(*still_ok, settle=0.20)
+                else:
+                    # 安全空白区 (360, 420)，避开事件选项区 y=550~950
+                    adb_mod.fast_tap(adb, 360, 420)
                 last_tap = now
             time.sleep(0.08)
         print(f"{name}后剩餘 {before} → {after}")
@@ -526,9 +618,18 @@ def _execute_impl(
             print(f"[ok] {name}已执行并消耗回合")
             rec["executed"] = "rest"
             return 0
-        if (not screen.at_home(p3) or screen.race_day(p3) or inherit.is_scene(p3)
+        if (screen.race_day(p3) or inherit.is_scene(p3)
                 or screen.career_end_confirm(p3) or scenario.settle_stop_reason(p3) is not None):
-            print(f"[ok] {name}后已离开普通主界面或进入下一阶段 → 按成功处理")
+            print(f"[ok] {name}后已进入下一阶段（比赛日/继承/终局）→ 按成功处理")
+            rec["executed"] = "rest"
+            return 0
+        still_modal = screen.find_green_button(p3)
+        if still_modal and still_modal[0] >= 420 and 780 <= still_modal[1] <= 900:
+            print(f"[fail] {name}确认弹窗仍在 {still_modal}，未生效")
+            rec["executed"] = "rest_failed"
+            return 3
+        if not screen.at_home(p3):
+            print(f"[ok] {name}后已离开普通主界面 → 按成功处理")
             rec["executed"] = "rest"
             return 0
         print(f"[fail] {name}后回合没变，可能没生效")
@@ -552,8 +653,7 @@ def _execute_impl(
         if not ok_pre:
             return 3
         shot2 = IMG / "after_consult.png"
-        adb.screenshot(shot2)
-        home = screen.at_home(shot2)
+        _, home = adb_mod.wait_until(adb, shot2, screen.at_home, timeout=1.8, interval=0.08)
         for _ in range(3):
             if home:
                 break
@@ -563,24 +663,30 @@ def _execute_impl(
         if not home:
             print("[stop] 前置动作后退不回主界面，不敢点「訓練」，停手")
             return 3
-        adb.tap(360, 1002, settle=0.25)
+        time.sleep(0.65)  # 等商量完成特效尾帧播完，避免吞掉点「訓練」
+        adb.tap(360, 1002, settle=0.35)
         _, ok = adb_mod.wait_until(
             adb,
             shot2,
             lambda p: _is_training(p)["is_training"] and screen.find_confirm(p) is not None,
-            timeout=2.5,
+            timeout=3.0,
             interval=0.08,
         )
-        if not ok and screen.at_home(shot2):
-            # 商量特效尾帧偶尔吞掉第一次点「訓練」，仍在主界面时补点一次
-            adb.tap(360, 1002, settle=0.25)
-            _, ok = adb_mod.wait_until(
-                adb,
-                shot2,
-                lambda p: _is_training(p)["is_training"] and screen.find_confirm(p) is not None,
-                timeout=3.5,
-                interval=0.08,
-            )
+        for _ in range(2):
+            if ok:
+                break
+            if screen.at_home(shot2):
+                # 商量特效尾帧偶尔吞掉点「訓練」，仍在主界面时补点一次
+                adb.tap(360, 1002, settle=0.35)
+                _, ok = adb_mod.wait_until(
+                    adb,
+                    shot2,
+                    lambda p: _is_training(p)["is_training"] and screen.find_confirm(p) is not None,
+                    timeout=3.5,
+                    interval=0.08,
+                )
+            else:
+                break
         if not ok:
             print("[stop] 前置动作后没回到训练界面，停手")
             return 3
@@ -665,12 +771,15 @@ def _execute_impl(
         rec["remaining_after"] = after_rem
         try:
             st = json.loads(STATE.read_text(encoding="utf-8"))
-            row = (st.get("personDistribution") or [])[idx] or []
-            friend_idx = friend.get_person_index(st, friend_card_id=f_cid)
-            if friend_idx is not None and friend_idx in row:
-                stage = friend.mark_trained_with_friend()
-                print(f"[friend] 这格有友人卡（第 {friend_idx + 1} 格）→ 友人卡阶段 {stage}")
-                friend.apply_to_state()
+            cur_stage = int(friend.load().get("stage") or friend.STAGE_NO_CARD)
+            # 友人阶段铁律：仅在尚未点过友人（stage < 3）时检测本次是否点了友人；到达阶段 3/4 后不再管这回合有没有点友人
+            if cur_stage < friend.STAGE_BEFORE_UNLOCK:
+                row = (st.get("personDistribution") or [])[idx] or []
+                friend_idx = friend.get_person_index(st, friend_card_id=f_cid)
+                if friend_idx is not None and friend_idx in row:
+                    stage = friend.mark_trained_with_friend()
+                    print(f"[friend] 首次点击友人训练（第 {friend_idx + 1} 格）→ 友人卡阶段 {stage}")
+                    friend.apply_to_state()
         except Exception as exc:  # noqa: BLE001
             print(f"[warn] 友人卡阶段更新失败：{exc}")
     return 0

@@ -78,9 +78,10 @@ class TestFriendDynamicAndNewCareerReset(unittest.TestCase):
                 self.assertEqual(state["persons"][1]["friendOrGroupCardStage"], 0)
 
                 # 若误升到 stage=4，实测普通外出弹窗可自动纠偏降回未解锁
-                friend.save({"stage": friend.STAGE_AFTER_UNLOCK, "trained_with_friend": False, "person_index": 5})
-                downgraded = friend.mark_not_unlocked()
-                self.assertEqual(downgraded, friend.STAGE_BEFORE_FIRST_CLICK)
+                # 友人阶段铁律：只增不减，mark_not_unlocked() 绝不把阶段 4 往回降级
+                friend.save({"stage": friend.STAGE_AFTER_UNLOCK, "trained_with_friend": True, "person_index": 5})
+                kept = friend.mark_not_unlocked()
+                self.assertEqual(kept, friend.STAGE_AFTER_UNLOCK)
 
                 # 没带友人卡时 lianghua_type 清零
                 friend.reset_new_career(False, person_index=None)

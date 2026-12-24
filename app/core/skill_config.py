@@ -35,8 +35,8 @@ DEFAULT_SKILL_CONFIG: dict[str, Any] = {
     "priority_buy": [],
     "blacklist": [],
     # --- 价格/性价比与过滤 ---
-    "priority_sort_mode": "manual",
-    "auto_fill_mode": "value_per_pt",
+    "priority_sort_mode": "cheapest",
+    "auto_fill_mode": "cheapest_first",
     "bundle_lower_for_upper": True,
     "filter_by_aptitude": True,
     "preferred_distances": [],
@@ -127,11 +127,11 @@ def normalize_skill_config(raw: dict[str, Any] | None) -> dict[str, Any]:
     cfg["priority_buy"] = priority_buy
     cfg["blacklist"] = blacklist
 
-    psort = str(src.get("priority_sort_mode") or "manual").strip().lower()
-    cfg["priority_sort_mode"] = psort if psort in ALLOWED_PRIORITY_SORT else "manual"
+    psort = str(src.get("priority_sort_mode") or "cheapest").strip().lower()
+    cfg["priority_sort_mode"] = psort if psort in ALLOWED_PRIORITY_SORT else "cheapest"
 
-    afill = str(src.get("auto_fill_mode") or "value_per_pt").strip().lower()
-    cfg["auto_fill_mode"] = afill if afill in ALLOWED_AUTO_FILL else "value_per_pt"
+    afill = str(src.get("auto_fill_mode") or "cheapest_first").strip().lower()
+    cfg["auto_fill_mode"] = afill if afill in ALLOWED_AUTO_FILL else "cheapest_first"
 
     cfg["bundle_lower_for_upper"] = bool(src.get("bundle_lower_for_upper", True))
     cfg["filter_by_aptitude"] = bool(src.get("filter_by_aptitude", True))

@@ -49,6 +49,15 @@ DEFAULT_AI_CONFIG: dict[str, Any] = {
     "communicationMode": "localfile",
 }
 
+DEFAULT_BENCH_DECK: dict[str, Any] = {
+    "umaId": 106803,
+    "umaStars": 3,
+    "cards": [301884, 301784, 301614, 301734, 301574, 301874],
+    "zhongmaBlue": [2, 2, 2, 0, 0],
+}
+
+_RE_BENCH_REPORT_ID = re.compile(r"^bench_report_[A-Za-z0-9_-]+$")
+
 
 def _file_fingerprint(path: Path) -> str:
     if not path.is_file():
@@ -212,6 +221,7 @@ class ConfigStore:
         ai_cfg_path: Path = rt["ai_config_path"]
         weight_cfg_path: Path = rt["weight_config_path"]
         selfplay_exe = self.custom_uma_dir / "UmaSelfplay.exe"
+        bench_exe = self.custom_uma_dir / "UmaBench.exe"
         train_py = self.root / ".venv-train" / "Scripts" / "python.exe"
 
         models: list[dict[str, Any]] = []
@@ -251,6 +261,10 @@ class ConfigStore:
                 "selfplay_exe_exists": selfplay_exe.exists(),
                 "train_venv_exists": train_py.exists(),
                 "saved_models": models[:20],
+            },
+            "bench": {
+                "bench_exe_exists": bench_exe.exists(),
+                "default_deck": self.load_default_bench_deck(),
             },
         }
 
@@ -295,10 +309,35 @@ class ConfigStore:
 
         return items
 
-    def activate_model(self, model_path_str: str) -> dict[str, Any]:
-        target = Path(model_path_str).resolve()
+    def load_default_bench_deck(self) -> dict[str, Any]:
+        cfg_path = self.custom_uma_dir / "selfplayConfig.json"
+        if cfg_path.is_file():
+            try:
+                data = read_jsonc(cfg_path, {})
+                cards = list(data.get("fixedCards") or DEFAULT_BENCH_DECK["cards"])
+                blue = list(data.get("fixedZhongmaBlue") or DEFAULT_BENCH_DECK["zhongmaBlue"])
+                return {
+                    "umaId": int(data.get("fixedUmaId") or DEFAULT_BENCH_DECK["umaId"]),
+                    "umaStars": max(1, min(5, int(data.get("fixedUmaStars") or DEFAULT_BENCH_DECK["umaStars"]))),
+                    "cards": [int(x) for x in cards[:6]] if len(cards) >= 6 else list(DEFAULT_BENCH_DECK["cards"]),
+                    "zhongmaBlue": [int(x) for x in blue[:5]] if len(blue) >= 5 else list(DEFAULT_BENCH_DECK["zhongmaBlue"]),
+                }
+            except Exception:
+                pass
+        return {
+            "umaId": DEFAULT_BENCH_DECK["umaId"],
+            "umaStars": DEFAULT_BENCH_DECK["umaStars"],
+            "cards": list(DEFAULT_BENCH_DECK["cards"]),
+            "zhongmaBlue": list(DEFAULT_BENCH_DECK["zhongmaBlue"]),
+        }
+
+    def validate_model_path(self, model_path_str: str) -> Path:
+        raw = str(model_path_str or "").strip()
+        if not raw:
+            raise ValueError("未指定模型路径")
+        target = Path(raw).resolve()
         if not target.is_file() or target.suffix.lower() != ".onnx":
-            raise ValueError("目标文件不存在或不是 .onnx 模型")
+            raise ValueError(f"目标文件不存在或不是 .onnx 模型：{raw}")
         allowed_roots = [
             self.models_dir.resolve(),
             (self.custom_uma_dir / "db").resolve(),
@@ -306,6 +345,10 @@ class ConfigStore:
         ]
         if not any(r == target.parent or r in target.parents for r in allowed_roots):
             raise ValueError("模型路径不在允许目录内")
+        return target
+
+    def activate_model(self, model_path_str: str) -> dict[str, Any]:
+        target = self.validate_model_path(model_path_str)
 
         dst = self.custom_uma_dir / "db" / "model.onnx"
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -315,6 +358,84 @@ class ConfigStore:
         if target != dst.resolve():
             shutil.copy2(target, dst)
         return self.get_ai_status()
+
+    def _resolve_bench_report_path(self, report_id: str) -> tuple[str, Path]:
+        clean = str(report_id or "").strip()
+        if clean.endswith(".json"):
+            clean = clean[:-5]
+        if not clean or "/" in clean or "\\" in clean or ".." in clean or not _RE_BENCH_REPORT_ID.match(clean):
+            raise ValueError(f"非法的测分报告 ID：{report_id}")
+        runtime_dir = (self.root / "runtime").resolve()
+        target = (runtime_dir / f"{clean}.json").resolve()
+        if target.parent != runtime_dir:
+            raise ValueError("非法测分报告路径")
+        return clean, target
+
+    def list_bench_reports(self, limit: int = 30) -> list[dict[str, Any]]:
+        runtime_dir = self.root / "runtime"
+        if not runtime_dir.exists():
+            return []
+        files = sorted(
+            runtime_dir.glob("bench_report_*.json"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        out: list[dict[str, Any]] = []
+        for p in files[: max(1, limit)]:
+            try:
+                data = json.loads(p.read_text(encoding="utf-8"))
+                rounds = data.get("rounds") if isinstance(data.get("rounds"), dict) else {}
+                primary_key = "search" if isinstance(rounds.get("search"), dict) else "nosearch"
+                primary = rounds.get(primary_key) if isinstance(rounds.get(primary_key), dict) else {}
+                ra = primary.get("A") if isinstance(primary.get("A"), dict) else {}
+                rb = primary.get("B") if isinstance(primary.get("B"), dict) else {}
+                sa = float(ra.get("scoreMean", 0.0))
+                sb = float(rb.get("scoreMean", 0.0))
+                delta = round(sa - sb, 1)
+                winner = "A" if delta > 1e-6 else ("B" if delta < -1e-6 else "tie")
+                ns_r = rounds.get("nosearch") if isinstance(rounds.get("nosearch"), dict) else {}
+                s_r = rounds.get("search") if isinstance(rounds.get("search"), dict) else {}
+                st = p.stat()
+                out.append({
+                    "id": p.stem,
+                    "filename": p.name,
+                    "timestamp": str(data.get("timestamp") or p.stem.replace("bench_report_", "")),
+                    "mtime": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                    "nameA": str(data.get("nameA") or "模型 A"),
+                    "nameB": str(data.get("nameB") or "模型 B"),
+                    "modelA": str(data.get("modelA") or ""),
+                    "modelB": str(data.get("modelB") or ""),
+                    "modelASizeMB": data.get("modelASizeMB", 0),
+                    "modelBSizeMB": data.get("modelBSizeMB", 0),
+                    "deck": data.get("deck") or {},
+                    "hasSearch": bool(s_r),
+                    "primaryRound": primary_key,
+                    "scoreA": round(sa, 1),
+                    "scoreB": round(sb, 1),
+                    "scoreDelta": delta,
+                    "winner": winner,
+                    "gamesNosearch": int((ns_r.get("A") or {}).get("totalGames", 0)) if isinstance(ns_r, dict) else 0,
+                    "gamesSearch": int((s_r.get("A") or {}).get("totalGames", 0)) if isinstance(s_r, dict) else 0,
+                })
+            except Exception:
+                continue
+        return out
+
+    def get_bench_report(self, report_id: str) -> dict[str, Any]:
+        clean, target = self._resolve_bench_report_path(report_id)
+        if not target.is_file():
+            raise FileNotFoundError(f"未找到测分报告：{clean}")
+        data = json.loads(target.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("测分报告格式损坏")
+        return {"id": clean, "filename": target.name, **data}
+
+    def delete_bench_report(self, report_id: str) -> list[dict[str, Any]]:
+        clean, target = self._resolve_bench_report_path(report_id)
+        if not target.is_file():
+            raise FileNotFoundError(f"未找到测分报告：{clean}")
+        target.unlink()
+        return self.list_bench_reports()
 
     def delete_model(self, filename: str) -> dict[str, Any]:
         if not filename or "/" in filename or "\\" in filename or ".." in filename or not filename.endswith(".onnx"):

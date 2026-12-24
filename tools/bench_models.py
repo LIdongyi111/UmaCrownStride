@@ -86,6 +86,7 @@ def run_one_bench(
     cfg_path = BIN_DIR / "benchConfig.json"
     cfg_path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
 
+    sys.stdout.flush()
     proc = subprocess.run(
         [str(BENCH_EXE)],
         cwd=str(BIN_DIR),
@@ -140,14 +141,33 @@ def print_comparison(title: str, name_a: str, res_a: dict, name_b: str, res_b: d
 
 def parse_blue(raw: str | None, fallback: list[int]) -> list[int]:
     if not raw:
-        return fallback
+        return list(fallback)
     parts = [int(x.strip()) for x in raw.split(",") if x.strip() != ""]
     if len(parts) != 5:
         raise ValueError("--blue 需要 5 个逗号分隔整数，例如 6,6,6,0,0")
     return parts
 
 
-def main() -> int:
+def parse_cards(raw: list[int] | None, fallback: list[int]) -> list[int]:
+    if not raw:
+        return list(fallback)
+    if len(raw) != 6 or any(int(x) <= 0 for x in raw):
+        raise ValueError("--cards 需要 6 个正整数（6 位含突破数，如 301884）")
+    return [int(x) for x in raw]
+
+
+def build_deck(args: argparse.Namespace) -> dict:
+    deck = load_default_deck()
+    if getattr(args, "uma_id", None):
+        deck["umaId"] = int(args.uma_id)
+    if getattr(args, "uma_stars", None):
+        deck["umaStars"] = max(1, min(5, int(args.uma_stars)))
+    deck["cards"] = parse_cards(getattr(args, "cards", None), deck["cards"])
+    deck["zhongmaBlue"] = parse_blue(getattr(args, "blue", None), deck["zhongmaBlue"])
+    return deck
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="UmaAi 双模型同种子 A/B 盲测对比")
     ap.add_argument("--model-a", type=Path, default=DEFAULT_MODEL_A)
     ap.add_argument("--model-b", type=Path, default=DEFAULT_MODEL_B)
@@ -160,12 +180,20 @@ def main() -> int:
     ap.add_argument("--thread-num", type=int, default=4)
     ap.add_argument("--batch-size", type=int, default=256)
     ap.add_argument("--seed", type=int, default=20261221)
+    ap.add_argument("--uma-id", type=int, default=None, help="覆盖育成马娘 ID，如 106803")
+    ap.add_argument("--uma-stars", type=int, default=None, help="覆盖马娘星级 (1~5)")
+    ap.add_argument("--cards", type=int, nargs=6, default=None, help="覆盖 6 张带突破数支援卡 ID（如 301884）")
     ap.add_argument("--blue", type=str, default=None, help="覆盖蓝因子，如 6,6,6,0,0")
     ap.add_argument("--skip-search", action="store_true")
-    args = ap.parse_args()
+    ap.add_argument("--out-report", type=Path, default=None, help="自定义输出报告 JSON 路径")
+    return ap
 
-    deck = load_default_deck()
-    deck["zhongmaBlue"] = parse_blue(args.blue, deck["zhongmaBlue"])
+
+def main(argv: list[str] | None = None) -> int:
+    ap = build_arg_parser()
+    args = ap.parse_args(argv)
+
+    deck = build_deck(args)
 
     stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
     tmp_a = BIN_DIR / f"_bench_a_{stamp}.json"
@@ -183,7 +211,7 @@ def main() -> int:
     }
 
     try:
-        print(f"[1/2] 裸脑直出测试 (0 步搜索, {args.games_nosearch} 局)...")
+        print(f"[bench 1/2] 裸脑直出测试 (0 步搜索, {args.games_nosearch} 局)...", flush=True)
         ns_a = run_one_bench(
             model_path=args.model_a,
             mode="nosearch",
@@ -212,7 +240,7 @@ def main() -> int:
         print_comparison("第一轮：裸脑直出 (0 步搜索)", args.name_a, ns_a, args.name_b, ns_b)
 
         if not args.skip_search and args.games_search > 0:
-            print(f"\n[2/2] 实战模拟测试 (depth={args.depth}, searchN={args.search_n}, {args.games_search} 局)...")
+            print(f"\n[bench 2/2] 实战模拟测试 (depth={args.depth}, searchN={args.search_n}, {args.games_search} 局)...", flush=True)
             s_a = run_one_bench(
                 model_path=args.model_a,
                 mode="search",
@@ -250,9 +278,11 @@ def main() -> int:
             if p.exists():
                 p.unlink()
 
-    out_report = ROOT / "runtime" / f"bench_report_{stamp}.json"
+    out_report = args.out_report if args.out_report else (ROOT / "runtime" / f"bench_report_{stamp}.json")
+    out_report.parent.mkdir(parents=True, exist_ok=True)
     out_report.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"\n[done] 完整对比报告已保存: {out_report}")
+    print(f"[bench_report] {out_report.stem}", flush=True)
+    print(f"\n[done] 完整对比报告已保存: {out_report}", flush=True)
     return 0
 
 

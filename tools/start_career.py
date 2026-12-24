@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tp-jewel-cap", type=int, default=cfg.get("tp_jewel_cap", 3), help="单次启动萝卜补 TP 上限")
     ap.add_argument("--force-refill-once", action="store_true", help="在大厅先主动点顶部 TP `+` 实测补 1 次体力")
     ap.add_argument("--scenario", type=str, default=cfg.get("scenario") or DEFAULT_SCENARIO, help="剧本名（默认 uaf）")
-    ap.add_argument("--max-steps", type=int, default=60, help="最大状态机步数（默认 60）")
+    ap.add_argument("--max-steps", type=int, default=110, help="最大状态机步数（默认 110）")
     args = ap.parse_args(argv)
 
     dry = args.dry or (not args.go)

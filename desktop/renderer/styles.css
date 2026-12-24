@@ -270,3 +270,106 @@ body {
       .fixed-deck-top { grid-template-columns: 1fr; }
       .fixed-cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
+
+    /* ===== 模型测分（PK 考场）原生网格与对比条（静态 Tailwind 兼容） ===== */
+    .bench-vs-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      gap: 10px;
+      align-items: stretch;
+    }
+    .bench-presets-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .bench-report-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 8fr) minmax(250px, 4fr);
+      gap: 14px;
+      align-items: start;
+    }
+    .bench-history-scroll {
+      max-height: 460px;
+      overflow-y: auto;
+    }
+    .bench-stat-track {
+      height: 7px;
+      border-radius: 9999px;
+      background: #e2e8f0;
+      overflow: hidden;
+    }
+    .bench-stat-fill-a {
+      height: 100%;
+      border-radius: 9999px;
+      background: linear-gradient(90deg, #4f46e5, #6366f1);
+    }
+    .bench-stat-fill-b {
+      height: 100%;
+      border-radius: 9999px;
+      background: linear-gradient(90deg, #d97706, #f59e0b);
+    }
+    @media (max-width: 960px) {
+      .bench-vs-grid { grid-template-columns: 1fr; }
+      .bench-presets-grid { grid-template-columns: 1fr; }
+      .bench-report-layout { grid-template-columns: 1fr; }
+    }
+
+    /* 运行监控页左右分栏：左侧图表+日志，右侧独立大竖屏实时游戏画面 */
+    .monitor-main-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 300px;
+      gap: 20px;
+      align-items: start;
+    }
+    .monitor-live-aside {
+      position: sticky;
+      top: 16px;
+    }
+    .monitor-live-viewport {
+      width: 100%;
+      aspect-ratio: 9 / 16;
+      max-height: 540px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    @media (max-width: 1024px) {
+      .monitor-main-layout { grid-template-columns: 1fr; }
+      .monitor-live-aside { position: static; max-width: 340px; margin: 0 auto; width: 100%; }
+    }
+
+    /* 首页蓝因子 5 维快捷编辑网格（静态 Tailwind 补充） */
+    .blue-factor-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .blue-factor-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      padding: 8px 6px;
+      border-radius: 10px;
+      background: #ffffff;
+      border: 1px solid #dbeafe;
+    }
+    .blue-factor-input {
+      width: 100%;
+      max-width: 56px;
+      text-align: center;
+      font-weight: 700;
+      font-size: 13px;
+      padding: 3px 4px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      color: #1e3a8a;
+      background: #f8fafc;
+    }
+    .blue-factor-input:focus {
+      outline: none;
+      border-color: #3b82f6;
+      background: #ffffff;
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.16);
+    }

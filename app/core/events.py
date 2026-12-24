@@ -1178,7 +1178,7 @@ def _read_title(path: Path | str, lines: list[dict]) -> str | None:
 
     # 1) 标题条 OCR，两个框位交叉校验
     runs: list[str] = []
-    for box in ((0.05, 0.170, 0.95, 0.250), (0.18, 0.170, 0.95, 0.250)):
+    for box in ((0.05, 0.170, 0.95, 0.250), (0.145, 0.170, 0.95, 0.250)):
         for scale in (3, 2):
             candidates = [
                 ln for ln in _ocr_box(path, box, scale)
@@ -1385,7 +1385,7 @@ def parse_event(image_path: Path | str) -> dict:
         hx0, hy0 = 0, int(round(145 * sy))
         hx1, hy1 = w_img, min(h_img, int(round(295 * sy)))
         try:
-            hdr_raw = ocr.ocr_region(path, (hx0, hy0, hx1, hy1), scale=1)
+            hdr_raw = ocr_region(path, (hx0, hy0, hx1, hy1), scale=1) if ocr_region is not None else []
         except Exception:  # noqa: BLE001
             hdr_raw = []
         hdr_lines = [

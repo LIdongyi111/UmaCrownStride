@@ -28,11 +28,14 @@ from app.core import skill_buyer, skill_config  # noqa: E402
 STATE_PATH = ROOT / "runtime" / "state.json"
 
 
-def _load_aptitudes() -> list[int] | None:
+def _load_aptitudes() -> dict | list[int] | None:
     if not STATE_PATH.is_file():
         return None
     try:
         st = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        apt = st.get("aptitude")
+        if isinstance(apt, dict) and apt:
+            return apt
         proper = st.get("proper")
         if isinstance(proper, list) and len(proper) >= 10:
             return proper

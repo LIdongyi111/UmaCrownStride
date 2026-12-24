@@ -34,13 +34,16 @@ def _ocr_lines(shot: str | Path, box: tuple[int, int, int, int], scale: int = 2)
 
 
 def _lobby_score(shot: str | Path) -> float:
-    if not LOBBY_CAREER_TPL.exists():
-        return 0.0
-    img = vision.load(shot).bgr[1040:1160, 440:640]
-    tpl = vision.load(LOBBY_CAREER_TPL).bgr
-    if img.shape[0] < tpl.shape[0] or img.shape[1] < tpl.shape[1]:
-        return 0.0
-    return float(cv2.matchTemplate(img, tpl, cv2.TM_CCOEFF_NORMED).max())
+    try:
+        return vision.match_score(vision.load(shot), "lobby_career_btn", roi=(440, 1040, 640, 1160))
+    except Exception:  # noqa: BLE001
+        if not LOBBY_CAREER_TPL.exists():
+            return 0.0
+        img = vision.load(shot).bgr[1040:1160, 440:640]
+        tpl = vision.load(LOBBY_CAREER_TPL).bgr
+        if img.shape[0] < tpl.shape[0] or img.shape[1] < tpl.shape[1]:
+            return 0.0
+        return float(cv2.matchTemplate(img, tpl, cv2.TM_CCOEFF_NORMED).max())
 
 
 def _find_button_by_labels(
@@ -130,6 +133,20 @@ def classify_settle_page(shot: str | Path) -> dict[str, Any]:
             "action": "tap",
             "tap": (360, 1230),
             "reason": "已离开结算页进入开局选单 → 点底部「主頁」回大厅 (360, 1230)",
+        }
+
+    # 0. 防护：若终局点技能钩子未成功退出技能页（顶部出现明确技能页标题且非因子页），安全点左下返回退出
+    top_skill_txt = lr.compact("".join(ln.text for ln in lines if ln.cy <= 160))
+    if (
+        lr.contains_any(top_skill_txt, ("技能获取", "技能獲取", "獲得技能", "获得技能", "現有技能", "现有技能", "技能學習", "技能学习"))
+        and not lr.contains_any(full_text, lr.FACTOR_REWARD_WORDS)
+        and not lr.contains_any(full_text, lr.FACTOR_REROLL_WORDS)
+    ):
+        return {
+            "page": "settle_exit_skill_page",
+            "action": "tap",
+            "tap": (85, 1225),
+            "reason": "终局结算检测到仍在技能页 → 点左下「返回」(85, 1225) 退出",
         }
 
     # 3. 培育结束确认页 / 二次确认弹窗

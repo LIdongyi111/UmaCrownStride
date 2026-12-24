@@ -166,9 +166,6 @@
       <button data-tab="strategy" class="mobile-nav nav-item flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs text-slate-600 whitespace-nowrap">
         <i data-lucide="brain-circuit" class="w-3.5 h-3.5"></i>策略与事件
       </button>
-      <button data-tab="advanced" class="mobile-nav nav-item flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs text-slate-600 whitespace-nowrap">
-        <i data-lucide="settings-2" class="w-3.5 h-3.5"></i>高级设置
-      </button>
       <button data-tab="monitor" class="mobile-nav nav-item flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs text-slate-600 whitespace-nowrap">
         <i data-lucide="activity" class="w-3.5 h-3.5"></i>运行监控
       </button>
@@ -201,10 +198,6 @@
         <button data-tab="strategy" class="desktop-nav nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm text-slate-600 hover:bg-slate-50 text-left transition">
           <i data-lucide="brain-circuit" class="w-4 h-4"></i>
           <span>策略与事件选项</span>
-        </button>
-        <button data-tab="advanced" class="desktop-nav nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm text-slate-600 hover:bg-slate-50 text-left transition">
-          <i data-lucide="settings-2" class="w-4 h-4"></i>
-          <span>高级设置</span>
         </button>
         <button data-tab="monitor" class="desktop-nav nav-item w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm text-slate-600 hover:bg-slate-50 text-left transition">
           <i data-lucide="activity" class="w-4 h-4"></i>
@@ -339,6 +332,10 @@
                 <i data-lucide="play" class="w-3.5 h-3.5"></i>
                 <span id="btnStartCareerLabel">启动育成</span>
               </button>
+              <button id="btnPauseCareer" type="button" disabled class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition shadow-sm disabled:opacity-35 disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none disabled:cursor-not-allowed" title="安全暂停当前育成，方便手动操作模拟器；完成后点「继续育成」自动识别画面接管">
+                <i data-lucide="pause" class="w-3.5 h-3.5"></i>
+                <span id="btnPauseCareerLabel">暂停育成</span>
+              </button>
               <button id="btnResumeCareer" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold transition shadow-sm disabled:opacity-35 disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none disabled:cursor-not-allowed">
                 <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
                 <span>继续育成</span>
@@ -352,10 +349,6 @@
 
           <div class="mt-3 pt-3 border-t border-amber-200/60 flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2.5 text-xs text-stone-700">
-              <label class="inline-flex items-center gap-1.5 cursor-pointer select-none bg-emerald-50/90 px-2.5 py-1 rounded-lg border border-emerald-300 font-semibold text-emerald-900" title="在大厅启动时自动选剧本、默认马娘/种马、当前编号卡组并开局（对应 --auto-start）">
-                <input id="chkAutoStart" type="checkbox" class="rounded text-emerald-600 focus:ring-emerald-500" />
-                <span>大厅自动开局 (--auto-start)</span>
-              </label>
               <label class="inline-flex items-center gap-1.5 cursor-pointer select-none bg-white/80 px-2.5 py-1 rounded-lg border border-amber-200/70">
                 <input id="chkInitDeck" type="checkbox" class="rounded text-rose-600 focus:ring-rose-500" />
                 <span>开局自动识别卡组</span>
@@ -403,7 +396,7 @@
               <!-- 选中马娘展示卡（官方图鉴头像） -->
               <div id="umaHeroCard" class="cursor-pointer group flex items-center gap-3.5 p-3 rounded-xl bg-slate-50 hover:bg-emerald-50/40 border border-slate-200/80 hover:border-emerald-300 transition">
                 <div class="w-20 h-[86px] rounded-xl overflow-hidden border border-slate-200 shadow-sm shrink-0 bg-white flex items-center justify-center">
-                  <img id="umaAvatarImg" src="assets/asset_05_7bd11a4a3ca5.webp" alt="育成马娘图标" class="w-full h-full object-contain group-hover:scale-105 transition duration-200" />
+                  <img id="umaAvatarImg" src="assets/asset_02_e3afd9d22d8f.webp" alt="育成马娘图标" class="w-full h-full object-contain group-hover:scale-105 transition duration-200" />
                 </div>
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-2">
@@ -451,6 +444,47 @@
               </div>
 
               <div id="parentSlotsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
+            </div>
+
+            <!-- 蓝因子 5 维快捷配置（同步写入 strategy_config.json 与 state.json） -->
+            <div class="p-3 rounded-xl bg-blue-50/60 border border-blue-200/80 space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 text-xs font-bold text-blue-900">
+                  <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-blue-600"></i>
+                  <span>蓝因子配置（传入 AI 决策）</span>
+                  <span id="blueFactorSumBadge" class="font-mono text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-600 text-white">18 / 18</span>
+                </div>
+                <div class="flex flex-wrap gap-1">
+                  <button type="button" data-blue-preset="18,0,0,0,0" class="px-2 py-0.5 rounded-md bg-white hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-semibold transition">18速</button>
+                  <button type="button" data-blue-preset="9,9,0,0,0" class="px-2 py-0.5 rounded-md bg-white hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-semibold transition">9速9耐</button>
+                  <button type="button" data-blue-preset="9,0,9,0,0" class="px-2 py-0.5 rounded-md bg-white hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-semibold transition">9速9力</button>
+                  <button type="button" data-blue-preset="6,6,6,0,0" class="px-2 py-0.5 rounded-md bg-white hover:bg-blue-100 text-blue-700 border border-blue-200 text-[11px] font-semibold transition">6速6耐6力</button>
+                  <button type="button" data-blue-preset="0,0,0,0,0" class="px-2 py-0.5 rounded-md bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-semibold transition">清空</button>
+                </div>
+              </div>
+              <div class="blue-factor-grid">
+                <label class="blue-factor-item">
+                  <span class="text-[11px] font-bold text-slate-600">速度</span>
+                  <input id="homeBlueInput0" data-blue-idx="0" type="number" min="0" max="18" step="1" value="18" class="blue-factor-input font-mono" />
+                </label>
+                <label class="blue-factor-item">
+                  <span class="text-[11px] font-bold text-slate-600">耐力</span>
+                  <input id="homeBlueInput1" data-blue-idx="1" type="number" min="0" max="18" step="1" value="0" class="blue-factor-input font-mono" />
+                </label>
+                <label class="blue-factor-item">
+                  <span class="text-[11px] font-bold text-slate-600">力量</span>
+                  <input id="homeBlueInput2" data-blue-idx="2" type="number" min="0" max="18" step="1" value="0" class="blue-factor-input font-mono" />
+                </label>
+                <label class="blue-factor-item">
+                  <span class="text-[11px] font-bold text-slate-600">毅力</span>
+                  <input id="homeBlueInput3" data-blue-idx="3" type="number" min="0" max="18" step="1" value="0" class="blue-factor-input font-mono" />
+                </label>
+                <label class="blue-factor-item">
+                  <span class="text-[11px] font-bold text-slate-600">智力</span>
+                  <input id="homeBlueInput4" data-blue-idx="4" type="number" min="0" max="18" step="1" value="0" class="blue-factor-input font-mono" />
+                </label>
+              </div>
+              <div id="blueFactorWarn" class="hidden text-[11px] text-amber-700 font-medium">总星数超过 18 星（游戏上限通常为 18），请确认是否填写正确。</div>
             </div>
 
             <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
@@ -965,13 +999,12 @@
 
                 <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between">
                   <div>
-                    <div class="text-xs font-medium text-slate-700">技能 Pt 处理</div>
-                    <div class="text-[11px] text-slate-400">终局交由手动加点</div>
+                    <div class="text-xs font-medium text-slate-700">大会前技能暂停</div>
+                    <div class="text-[11px] text-slate-400">自动点技能请在「AI 与训练 → 权重与点技能」设置</div>
                   </div>
                   <select id="strSkillPtMode" class="text-xs font-bold bg-white border border-slate-200 rounded px-2 py-1">
-                    <option value="record_only">只记录不花（默认）</option>
+                    <option value="record_only">正常自动推进（默认）</option>
                     <option value="manual_pause">每场大会前暂停（优先于自动U.A.F.）</option>
-                    <option value="auto_end" disabled>终局自动学习（未实现 · 已禁用）</option>
                   </select>
                 </div>
 
@@ -1007,180 +1040,20 @@
                   <input id="strAutoBlockers" type="checkbox" class="rounded text-emerald-600 focus:ring-emerald-500" />
                 </label>
 
-                <label class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-300 cursor-pointer">
-                  <div>
-                    <div class="text-xs font-bold text-emerald-900 inline-flex items-center gap-1">
-                      <span>终局停在培育结束确认页（取消勾选则自动结算回大厅）</span>
-                      <span title="勾选后停在培育结束确认页等你手动学技能；取消勾选则自动点完结算回大厅，方便多局连跑" class="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-emerald-200 text-emerald-800 text-[9px] font-bold cursor-help">?</span>
-                    </div>
-                    <div class="text-[11px] text-emerald-700">无论是否自动结算，目前均严守不乱花技能 Pt；后续可在此接入技能采集与自动点技能</div>
-                  </div>
-                  <div class="flex items-center gap-1.5 shrink-0">
-                    <input id="strStopAtEnd" type="checkbox" aria-label="终局停在培育结束确认页" class="rounded text-emerald-600 focus:ring-emerald-500" />
-                  </div>
-                </label>
+                <div class="p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200 text-[11px] text-emerald-800">
+                  <span class="font-bold">终局结算与自动点技能说明：</span>是否自动结算回大厅统一由首页「终局自动结算回大厅」开关控制；中盘/终局自动点技能规则请在「AI 与训练 → 权重与点技能」配置。
+                </div>
               </div>
             </div>
           </div>
 
-        </div>
-      </section>
-
-      <!-- ==================== TAB 3: 高级设置 ==================== -->
-      <section id="tab-advanced" class="tab-panel hidden space-y-5">
-        <div class="px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <span class="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-bold">暂未接入后端</span>
-            <span>本页视觉阈值与扩展参数作为高级调参蓝图保存在本地配置中，当前核心视觉模块使用已实测校准的内置阈值。</span>
-          </div>
-        </div>
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <div class="card-surface p-5 space-y-4">
-            <div class="flex items-center gap-2">
-              <span class="w-8 h-8 rounded-lg bg-violet-50 text-violet-600 flex items-center justify-center">
-                <i data-lucide="scan-eye" class="w-4 h-4"></i>
-              </span>
-              <div>
-                <h2 class="text-sm font-bold text-slate-900">视觉识别与 OCR 校验阈值</h2>
-                <p class="text-[11px] text-slate-500">基于 `交接.md` 真机校准参数，后续适配国服 UI 可直接微调</p>
-              </div>
-            </div>
-
-            <div class="space-y-3 pt-2 border-t border-slate-100 text-xs">
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <label class="block text-slate-500 mb-1">主界面阈值</label>
-                  <input id="advHomeThresh" type="number" step="0.01" min="0.5" max="0.99" class="w-full px-2 py-1 font-mono font-bold bg-white border border-slate-200 rounded-lg" />
-                </div>
-                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <label class="block text-slate-500 mb-1">比赛日阈值</label>
-                  <input id="advRaceThresh" type="number" step="0.01" min="0.5" max="0.99" class="w-full px-2 py-1 font-mono font-bold bg-white border border-slate-200 rounded-lg" />
-                </div>
-                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <label class="block text-slate-500 mb-1">激化小字库阈值</label>
-                  <input id="advBuffThresh" type="number" step="0.01" min="0.4" max="0.99" class="w-full px-2 py-1 font-mono font-bold bg-white border border-slate-200 rounded-lg" />
-                </div>
-              </div>
-
-              <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 cursor-pointer">
-                <div>
-                  <div class="font-medium text-slate-700">五维 OCR 多尺度投票 `(3, 4, 5, 6)`</div>
-                  <div class="text-[11px] text-slate-400">消除偶发掉末位（如 489 → 48）与评级徽章串格</div>
-                </div>
-                <input id="advMultiScaleOcr" type="checkbox" class="rounded text-emerald-600 focus:ring-emerald-500" />
-              </label>
-
-              <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 cursor-pointer">
-                <div>
-                  <div class="font-medium text-slate-700">五维单回合跳变保护（±300 / ≤2000）</div>
-                  <div class="text-[11px] text-slate-400">异常读数时保留上回合值并输出告警（turn 0 自动跳过）</div>
-                </div>
-                <input id="advStatGuard" type="checkbox" class="rounded text-emerald-600 focus:ring-emerald-500" />
-              </label>
-            </div>
-          </div>
-
-          <div class="card-surface p-5 space-y-4">
-            <div class="flex items-center gap-2">
-              <span class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
-                <i data-lucide="shield-alert" class="w-4 h-4"></i>
-              </span>
-              <div>
-                <h2 class="text-sm font-bold text-slate-900">流程容错、事件与未接入模块预留</h2>
-                <p class="text-[11px] text-slate-500">涵盖失败率、保健室、事件选项及网络重连超时控制</p>
-              </div>
-            </div>
-
-            <div class="space-y-3 pt-2 border-t border-slate-100 text-xs">
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <label class="block text-slate-600 font-medium mb-1">未配置事件的默认选择</label>
-                  <select id="advEventPolicy" class="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg font-medium">
-                    <option value="first">一律选第一个（当前默认）</option>
-                    <option value="reward_db">按事件奖励表最优（预留）</option>
-                    <option value="manual_pause">遇到未配置事件暂停</option>
-                  </select>
-                </div>
-                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <label class="block text-slate-600 font-medium mb-1">未知页面/弹窗处理</label>
-                  <select id="advUnknownAction" class="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg font-medium">
-                    <option value="stop_save">立即停手并保存现场截图</option>
-                    <option value="stop_beep">停手 + 系统蜂鸣提醒</option>
-                  </select>
-                </div>
-                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <label class="block text-slate-600 font-medium mb-1">训练最大允许失败率（% · 预留）</label>
-                  <input id="advMaxFailRate" type="number" min="0" max="100" class="w-full px-2 py-1 font-mono font-bold bg-white border border-slate-200 rounded-lg" />
-                </div>
-                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
-                  <label class="block text-slate-600 font-medium mb-1">`Connecting` 重连等待上限（秒）</label>
-                  <input id="advConnectTimeout" type="number" min="10" max="180" class="w-full px-2 py-1 font-mono font-bold bg-white border border-slate-200 rounded-lg" />
-                </div>
-              </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 cursor-pointer">
-                  <span class="font-medium text-slate-700">优先「观看结果」跳过演出</span>
-                  <input id="advSkipRaceAnim" type="checkbox" class="rounded text-emerald-600 focus:ring-emerald-500" />
-                </label>
-                <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 cursor-pointer">
-                  <span class="font-medium text-slate-700">异常状态自动进保健室（预留）</span>
-                  <input id="advAutoInfirmary" type="checkbox" class="rounded text-emerald-600 focus:ring-emerald-500" />
-                </label>
-              </div>
-            </div>
-          </div>
-
-          <div class="card-surface p-5 space-y-3.5">
-            <div class="flex items-center gap-2">
-              <span class="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                <i data-lucide="archive" class="w-4 h-4"></i>
-              </span>
-              <div>
-                <h2 class="text-sm font-bold text-slate-900">日志归档与自动审计</h2>
-                <p class="text-[11px] text-slate-500">控制 `runtime/runs/&lt;run_name&gt;/` 的落盘与校验行为</p>
-              </div>
-            </div>
-            <div class="space-y-2 text-xs pt-1">
-              <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 cursor-pointer">
-                <span class="font-medium text-slate-700">每回合保留截图 (`shots/`) 与 UmaAi 原始面板 (`raw/`)</span>
-                <input id="advSaveShots" type="checkbox" class="rounded text-emerald-600 focus:ring-emerald-500" />
-              </label>
-              <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 cursor-pointer">
-                <span class="font-medium text-slate-700">整局结束后自动压缩打包 `.zip`</span>
-                <input id="advAutoZip" type="checkbox" class="rounded text-emerald-600 focus:ring-emerald-500" />
-              </label>
-              <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 cursor-pointer">
-                <span class="font-medium text-slate-700">终局自动跑 <code class="px-1 bg-slate-100 rounded text-[11px]">verify_run.py</code> 与 <code class="px-1 bg-slate-100 rounded text-[11px]">verify_fan_plan_log.py</code></span>
-                <input id="advAutoVerify" type="checkbox" class="rounded text-emerald-600 focus:ring-emerald-500" />
-              </label>
-            </div>
-          </div>
-
-          <div class="card-surface p-5 space-y-3.5">
-            <div class="flex items-center gap-2">
-              <span class="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
-                <i data-lucide="braces" class="w-4 h-4"></i>
-              </span>
-              <div>
-                <h2 class="text-sm font-bold text-slate-900">自定义扩展参数（预留区）</h2>
-                <p class="text-[11px] text-slate-500">后续想到任何新参数可直接在此新增，导出配置 JSON 时自动带上</p>
-              </div>
-            </div>
-            <div id="customKvList" class="space-y-2 max-h-[160px] overflow-y-auto"></div>
-            <div class="flex gap-2 text-xs pt-1">
-              <input id="newKvKey" type="text" placeholder="参数名（如：uaf_rankGainIncreased）" class="flex-1 px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono focus:outline-none focus:border-emerald-500" />
-              <input id="newKvVal" type="text" placeholder="参数值（如：true）" class="w-28 px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono focus:outline-none focus:border-emerald-500" />
-              <button id="btnAddKv" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">添加</button>
-            </div>
-          </div>
         </div>
       </section>
 
       <!-- ==================== TAB 4: 运行监控 & 日志 ==================== -->
       <section id="tab-monitor" class="tab-panel hidden space-y-5">
-        <!-- 完成态结束页卡片（仅在完成/安全停手时显示） -->
-        <div id="monFinishedBanner" class="card-surface p-5 border-emerald-300 bg-gradient-to-br from-emerald-50/90 via-white to-amber-50/60 space-y-4">
+        <!-- 完成态结束页卡片（仅在完成或有真实历史记录时显示） -->
+        <div id="monFinishedBanner" class="hidden card-surface p-5 border-emerald-300 bg-gradient-to-br from-emerald-50/90 via-white to-amber-50/60 space-y-4">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="flex items-center gap-3">
               <div class="w-14 h-14 rounded-2xl bg-white border-2 border-emerald-300 shadow-sm flex items-center justify-center shrink-0 overflow-hidden">
@@ -1188,11 +1061,11 @@
               </div>
               <div>
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-extrabold">育成已完成 · 安全停手</span>
-                  <span class="text-xs font-mono text-slate-500" id="monEndRunId">20261217_newcareer3</span>
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-extrabold">最近一局育成记录</span>
+                  <span class="text-xs font-mono text-slate-500" id="monEndRunId">—</span>
                 </div>
-                <h2 class="text-base font-extrabold text-slate-900 mt-1">本局终局结算报告 · URA决胜系列赛 决胜（第 1 名）</h2>
-                <p class="text-[11px] text-slate-600 mt-0.5">触发终局「培育结束确认」安全红线，已自动停手并保护技能 Pt（未自动学习）。「继续育成」已禁用。</p>
+                <h2 class="text-base font-extrabold text-slate-900 mt-1">本局终局结算摘要</h2>
+                <p class="text-[11px] text-slate-600 mt-0.5">展示 runtime/runs/ 中最近一局的真实结算数据，可直接打开报告、日志目录或定位归档包。</p>
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -1203,7 +1076,7 @@
                 <i data-lucide="scroll-text" class="w-3.5 h-3.5"></i>打开日志
               </button>
               <button id="btnEndDownloadArchive" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold transition">
-                <i data-lucide="download" class="w-3.5 h-3.5"></i>下载归档
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>定位归档
               </button>
               <button id="btnEndNextRun" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition">
                 <i data-lucide="play" class="w-3.5 h-3.5"></i>开始下一局
@@ -1213,61 +1086,61 @@
           <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
             <div class="p-2.5 rounded-xl bg-white/90 border border-slate-200/80">
               <div class="text-[10px] text-slate-500">最终五维（总计）</div>
-              <div id="monEndStatSum" class="text-sm font-extrabold text-slate-900 mt-0.5">6,287</div>
-              <div id="monEndStatLine" class="text-[10px] font-mono text-slate-500">1364/1129/1270/1337/1187</div>
+              <div id="monEndStatSum" class="text-sm font-extrabold text-slate-900 mt-0.5">—</div>
+              <div id="monEndStatLine" class="text-[10px] font-mono text-slate-500">—</div>
             </div>
             <div class="p-2.5 rounded-xl bg-white/90 border border-slate-200/80">
-              <div class="text-[10px] text-slate-500">URA 决胜结果</div>
-              <div class="text-sm font-extrabold text-amber-700 mt-0.5">冠军 · 第 1 名</div>
-              <div class="text-[10px] text-slate-500">U.A.F. 5/5 满贯</div>
+              <div class="text-[10px] text-slate-500">剧本模式</div>
+              <div class="text-sm font-extrabold text-amber-700 mt-0.5">U.A.F.</div>
+              <div class="text-[10px] text-slate-500">实机运行记录</div>
             </div>
             <div class="p-2.5 rounded-xl bg-white/90 border border-slate-200/80">
-              <div class="text-[10px] text-slate-500">比赛场次 / 粉丝</div>
-              <div id="monEndRaceFans" class="text-sm font-extrabold text-emerald-700 mt-0.5">15 场 · 312,400</div>
-              <div class="text-[10px] text-slate-500">粉丝目标全部达成</div>
+              <div class="text-[10px] text-slate-500">比赛 / 大会场次</div>
+              <div id="monEndRaceFans" class="text-sm font-extrabold text-emerald-700 mt-0.5">—</div>
+              <div class="text-[10px] text-slate-500">来自 summary.json</div>
             </div>
             <div class="p-2.5 rounded-xl bg-white/90 border border-slate-200/80">
-              <div class="text-[10px] text-slate-500">保留技能 Pt</div>
-              <div id="monEndSkillPt" class="text-sm font-extrabold text-amber-600 mt-0.5">3,341</div>
-              <div class="text-[10px] text-slate-500">仅记录未自动消耗</div>
+              <div class="text-[10px] text-slate-500">技能 Pt</div>
+              <div id="monEndSkillPt" class="text-sm font-extrabold text-amber-600 mt-0.5">—</div>
+              <div class="text-[10px] text-slate-500">终局记录值</div>
             </div>
             <div class="p-2.5 rounded-xl bg-white/90 border border-slate-200/80">
-              <div class="text-[10px] text-slate-500">粉丝策略校验</div>
-              <div id="monEndFanVerify" class="text-sm font-extrabold text-emerald-700 mt-0.5">PASS</div>
-              <div class="text-[10px] text-slate-500">0 错误 · 策略达标</div>
+              <div class="text-[10px] text-slate-500">运行告警数</div>
+              <div id="monEndFanVerify" class="text-sm font-extrabold text-emerald-700 mt-0.5">—</div>
+              <div class="text-[10px] text-slate-500">日志巡检统计</div>
             </div>
             <div class="p-2.5 rounded-xl bg-white/90 border border-slate-200/80">
-              <div class="text-[10px] text-slate-500">整局日志校验</div>
-              <div id="monEndRunVerify" class="text-sm font-extrabold text-amber-700 mt-0.5">待核验</div>
-              <div class="text-[10px] text-slate-500">T77 终局状态未单独落盘</div>
+              <div class="text-[10px] text-slate-500">结束原因</div>
+              <div id="monEndRunVerify" class="text-sm font-extrabold text-amber-700 mt-0.5">—</div>
+              <div class="text-[10px] text-slate-500">stop_reason</div>
             </div>
           </div>
         </div>
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
           <div class="card-surface p-3.5">
             <div class="text-xs text-slate-500">育成进度 / 结束状态</div>
-            <div id="monTurnVal" class="text-lg font-bold text-emerald-700 mt-1">已完成 77 / 77</div>
-            <div id="monDateVal" class="text-xs text-emerald-700 font-medium mt-0.5">已安全停手 (career_finished)</div>
+            <div id="monTurnVal" class="text-lg font-bold text-emerald-700 mt-1">待机</div>
+            <div id="monDateVal" class="text-xs text-emerald-700 font-medium mt-0.5">等待启动育成</div>
           </div>
           <div class="card-surface p-3.5">
             <div class="text-xs text-slate-500">五维总计</div>
-            <div id="monStatSum" class="text-lg font-bold text-slate-900 mt-1">6,287</div>
-            <div id="monStatDetail" class="text-[11px] font-mono text-slate-500 mt-0.5">1364/1129/1270/1337/1187</div>
+            <div id="monStatSum" class="text-lg font-bold text-slate-900 mt-1">—</div>
+            <div id="monStatDetail" class="text-[11px] font-mono text-slate-500 mt-0.5">—</div>
           </div>
           <div class="card-surface p-3.5">
-            <div class="text-xs text-slate-500">技能 Pt（未花）</div>
-            <div id="monSkillPt" class="text-lg font-bold text-amber-600 mt-1">3,341</div>
-            <div class="text-xs text-slate-500 mt-0.5">U.A.F. 5/5 满贯 · 友人 5/5 · 15 场赛</div>
+            <div class="text-xs text-slate-500">当前技能 Pt</div>
+            <div id="monSkillPt" class="text-lg font-bold text-amber-600 mt-1">—</div>
+            <div class="text-xs text-slate-500 mt-0.5">来自 runtime/state.json 实时读数</div>
           </div>
           <div class="card-surface p-3.5 space-y-1.5">
-            <div class="text-xs text-slate-500">终局双项校验结果</div>
+            <div class="text-xs text-slate-500">当前运行校验</div>
             <div class="flex items-center justify-between gap-1 text-[11px]">
-              <span class="text-slate-600">粉丝策略校验</span>
-              <span id="monFanVerifyBadge" class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-bold">PASS</span>
+              <span class="text-slate-600">状态同步</span>
+              <span id="monFanVerifyBadge" class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-bold">待机</span>
             </div>
             <div class="flex items-center justify-between gap-1 text-[11px]">
-              <span class="text-slate-600">整局日志校验</span>
-              <span id="monRunVerifyBadge" class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold" title="未运行 _verify_run（回合连续性、缺记录、skillpt）；turn 77 仅记录停手状态未落盘">待核验（未落盘T77）</span>
+              <span class="text-slate-600">日志记录</span>
+              <span id="monRunVerifyBadge" class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">未启动</span>
             </div>
           </div>
         </div>
@@ -1285,44 +1158,41 @@
               <button id="btnToggleNotify" type="button" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 text-[11px] font-medium transition">
                 <i data-lucide="bell" class="w-3 h-3"></i><span id="btnToggleNotifyText">桌面提醒：关</span>
               </button>
-              <button id="btnSimAlertPopup" type="button" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold transition">
-                <i data-lucide="shield-alert" class="w-3 h-3"></i>模拟红线/未知页停手
-              </button>
-              <span id="monEtaBadge" class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold">预计结束：本局已完成</span>
+              <span id="monEtaBadge" class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold">状态：待机</span>
             </div>
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs">
             <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
               <div class="text-[10px] text-slate-500">当前目标 / 目标赛</div>
-              <div id="monCurrentGoal" class="font-bold text-slate-900 mt-0.5 truncate">URA决胜 · 决胜</div>
+              <div id="monCurrentGoal" class="font-bold text-slate-900 mt-0.5 truncate">—</div>
             </div>
             <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
               <div class="text-[10px] text-slate-500">粉丝数 / 粉丝目标</div>
-              <div id="monFansStatus" class="font-bold text-emerald-700 mt-0.5 truncate">312,400 · 已达标</div>
+              <div id="monFansStatus" class="font-bold text-emerald-700 mt-0.5 truncate">—</div>
             </div>
             <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
               <div class="text-[10px] text-slate-500">剩余回合 / U.A.F.剩余</div>
-              <div id="monRemainInfo" class="font-bold text-slate-900 mt-0.5">剩 0 回合 · 大会 0 场</div>
+              <div id="monRemainInfo" class="font-bold text-slate-900 mt-0.5">—</div>
             </div>
             <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
               <div class="text-[10px] text-slate-500">体力 / 干劲</div>
-              <div id="monEnergyMood" class="font-bold text-sky-700 mt-0.5">68.4% · 绝佳 ↑↑</div>
+              <div id="monEnergyMood" class="font-bold text-sky-700 mt-0.5">—</div>
             </div>
             <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
               <div class="text-[10px] text-slate-500">当前动作</div>
-              <div id="monCurrentAction" class="font-bold text-indigo-700 mt-0.5 truncate">安全停手待命</div>
+              <div id="monCurrentAction" class="font-bold text-indigo-700 mt-0.5 truncate">待机</div>
             </div>
             <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
               <div class="text-[10px] text-slate-500">上次决策</div>
-              <div id="monLastDecision" class="font-bold text-slate-800 mt-0.5 truncate">识别终局确认 → 安全停手</div>
+              <div id="monLastDecision" class="font-bold text-slate-800 mt-0.5 truncate">—</div>
             </div>
             <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
               <div class="text-[10px] text-slate-500">上次错误 / 停手原因</div>
-              <div id="monStopReason" class="font-bold text-emerald-700 mt-0.5 truncate">正常终局安全停手</div>
+              <div id="monStopReason" class="font-bold text-emerald-700 mt-0.5 truncate">无异常</div>
             </div>
             <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
               <div class="text-[10px] text-slate-500">当前日期 / 回合</div>
-              <div id="monDateTurnCompact" class="font-bold text-slate-800 mt-0.5 truncate">第3年 URA决胜 · 77/77</div>
+              <div id="monDateTurnCompact" class="font-bold text-slate-800 mt-0.5 truncate">—</div>
             </div>
             <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
               <div class="text-[10px] text-slate-500">异常重试次数</div>
@@ -1345,7 +1215,7 @@
                   <span id="monAlertTitle" class="font-extrabold text-rose-950">识别到未知页面 / 触发安全红线，已自动暂停</span>
                 </div>
                 <p id="monAlertAdvice" class="text-[11px] text-rose-900 leading-relaxed">建议先查看模拟器当前画面：若为网络波动弹窗或活动公告，请手动关闭后点「已处理，继续」；若为页面加载延迟，可点「重试识别」。</p>
-                <div class="text-[10px] text-rose-700 font-mono">截图已缓存（示例快照）· 已触发提示音与桌面提醒（如已授权）</div>
+                <div class="text-[10px] text-rose-700 font-mono">现场报错图已自动落盘到 runtime/runs/.../shots/</div>
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-2 self-end sm:self-center">
@@ -1356,94 +1226,111 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div class="card-surface p-4 lg:col-span-6 space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 class="text-sm font-bold text-slate-900">当前五维属性（参考快照 20261217_newcareer3）</h2>
-                <p class="text-[11px] text-slate-500">纵轴刻度 0–1500，柱顶直标实测数值（非年均/增益）</p>
-              </div>
-              <div class="flex items-center gap-1.5">
-                <button id="btnSimStep" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">+ 模拟下一回合</button>
-                <button id="btnSimReset" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium transition">重置快照</button>
-              </div>
-            </div>
-            <div class="relative h-60">
-              <canvas id="statsChart"></canvas>
-            </div>
-            <div data-scenario-only="uaf" class="pt-2.5 border-t border-slate-100 space-y-2">
-              <div class="flex items-center justify-between">
-                <span class="text-[11px] font-extrabold text-slate-700 inline-flex items-center gap-1.5">
-                  <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                  当前剧本专属区（U.A.F. · 蓝/红/黄竞赛等级与激化）
-                </span>
-                <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">uaf</span>
-              </div>
-              <div class="grid grid-cols-3 gap-2.5">
-                <div class="p-2.5 rounded-xl bg-blue-50 border border-blue-200/80">
-                  <div class="flex items-center justify-between text-xs font-bold text-blue-700">
-                    <span>球类 (蓝)</span>
-                    <span id="uafBlueLv" class="font-mono">Lv 352</span>
+        <div class="monitor-main-layout">
+          <div class="space-y-5 min-w-0">
+            <div class="card-surface p-4 space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <h2 class="text-sm font-bold text-slate-900">当前五维属性（实时数据）</h2>
+                    <span id="monStateTurnBadge" class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">当前数据：等待读取</span>
                   </div>
-                  <div class="text-[11px] text-blue-600 mt-1" id="uafBlueBuff">激化：激活 · 剩 2 次</div>
-                </div>
-                <div class="p-2.5 rounded-xl bg-red-50 border border-red-200/80">
-                  <div class="flex items-center justify-between text-xs font-bold text-red-700">
-                    <span>搏斗 (红)</span>
-                    <span id="uafRedLv" class="font-mono">Lv 320</span>
-                  </div>
-                  <div class="text-[11px] text-red-600 mt-1" id="uafRedBuff">激化：未激活</div>
-                </div>
-                <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200/80">
-                  <div class="flex items-center justify-between text-xs font-bold text-amber-800">
-                    <span>自由 (黄)</span>
-                    <span id="uafYellowLv" class="font-mono">Lv 335</span>
-                  </div>
-                  <div class="text-[11px] text-amber-700 mt-1" id="uafYellowBuff">激化：激活 · 剩 1 次</div>
+                  <p class="text-[11px] text-slate-500">来自 runtime/state.json 实测数值，柱顶直标当前面板（比右侧 LIVE 实时画面晚约半回合）</p>
                 </div>
               </div>
-            </div>
-            <div data-scenario-only="next_cartridge" class="hidden pt-2.5 border-t border-slate-100">
-              <div class="p-3 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-[11px] text-slate-500">
-                当前剧本专属区（预留卡带）：新剧本的实时指标卡片将自动挂载在此处。
+              <div class="relative h-56">
+                <canvas id="statsChart"></canvas>
               </div>
+              <div data-scenario-only="uaf" class="pt-2.5 border-t border-slate-100 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-extrabold text-slate-700 inline-flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    当前剧本专属区（U.A.F. · 蓝/红/黄竞赛等级与激化）
+                  </span>
+                  <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">uaf</span>
+                </div>
+                <div class="grid grid-cols-3 gap-2.5">
+                  <div class="p-2.5 rounded-xl bg-blue-50 border border-blue-200/80">
+                    <div class="flex items-center justify-between text-xs font-bold text-blue-700">
+                      <span>球类 (蓝)</span>
+                      <span id="uafBlueLv" class="font-mono">Lv 352</span>
+                    </div>
+                    <div class="text-[11px] text-blue-600 mt-1" id="uafBlueBuff">激化：激活 · 剩 2 次</div>
+                  </div>
+                  <div class="p-2.5 rounded-xl bg-red-50 border border-red-200/80">
+                    <div class="flex items-center justify-between text-xs font-bold text-red-700">
+                      <span>搏斗 (红)</span>
+                      <span id="uafRedLv" class="font-mono">Lv 320</span>
+                    </div>
+                    <div class="text-[11px] text-red-600 mt-1" id="uafRedBuff">激化：未激活</div>
+                  </div>
+                  <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200/80">
+                    <div class="flex items-center justify-between text-xs font-bold text-amber-800">
+                      <span>自由 (黄)</span>
+                      <span id="uafYellowLv" class="font-mono">Lv 335</span>
+                    </div>
+                    <div class="text-[11px] text-amber-700 mt-1" id="uafYellowBuff">激化：激活 · 剩 1 次</div>
+                  </div>
+                </div>
+              </div>
+              <div data-scenario-only="next_cartridge" class="hidden pt-2.5 border-t border-slate-100">
+                <div class="p-3 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-[11px] text-slate-500">
+                  当前剧本专属区（预留卡带）：新剧本的实时指标卡片将自动挂载在此处。
+                </div>
+              </div>
+            </div>
+
+            <div class="card-surface p-4 flex flex-col space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-sm font-bold text-slate-900 inline-flex items-center gap-1.5"><span>回合摘要日志</span><span title="日志文件：runtime/turns.md" class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold cursor-help">?</span></h2>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button id="btnToggleLogFollow" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold transition">
+                    <span id="logFollowDot" class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span id="logFollowLabel">实时跟随：开</span>
+                  </button>
+                  <button id="btnExpandLog" type="button" title="弹窗展开查看完整日志" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium transition">展开</button>
+                  <button id="btnCopyLog" type="button" title="复制当前日志内容" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium transition">复制</button>
+                  <button id="btnOpenLogDir" type="button" title="查看并复制日志目录相对路径" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium transition">打开日志目录</button>
+                </div>
+              </div>
+              <pre id="turnLogOutput" class="flex-1 bg-slate-900 text-slate-200 font-mono text-[11.5px] leading-relaxed p-3.5 rounded-xl overflow-y-auto max-h-[320px] whitespace-pre-wrap"></pre>
             </div>
           </div>
 
-          <div class="card-surface p-4 lg:col-span-6 flex flex-col space-y-2.5">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h2 class="text-sm font-bold text-slate-900 inline-flex items-center gap-1.5"><span>回合摘要日志</span><span title="日志文件：runtime/turns.md" class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold cursor-help">?</span></h2>
-              <div class="flex flex-wrap items-center gap-1.5">
-                <button id="btnToggleLogFollow" type="button" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold transition">
-                  <span id="logFollowDot" class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                  <span id="logFollowLabel">实时跟随：开</span>
-                </button>
-                <button id="btnExpandLog" type="button" title="弹窗展开查看完整日志" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium transition">展开</button>
-                <button id="btnCopyLog" type="button" title="复制当前日志内容" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium transition">复制</button>
-                <button id="btnOpenLogDir" type="button" title="查看并复制日志目录相对路径" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium transition">打开日志目录</button>
+          <!-- 右侧独立大竖屏：当前游戏画面（实时流预览） -->
+          <aside class="card-surface p-3.5 monitor-live-aside flex flex-col gap-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span id="monLiveDot" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
+                <h2 class="text-sm font-bold text-slate-900 truncate">当前游戏画面</h2>
+              </div>
+              <span id="monScreenStateTag" class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 shrink-0">实时流</span>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+              <label class="inline-flex items-center gap-1 text-slate-600">
+                <span>刷新</span>
+                <select id="selLiveScreenInterval" class="px-1.5 py-0.5 rounded border border-slate-300 bg-white font-semibold text-slate-800 text-[11px]">
+                  <option value="200">0.2 秒</option>
+                  <option value="250" selected>0.25 秒</option>
+                  <option value="500">0.5 秒</option>
+                  <option value="1000">1 秒</option>
+                  <option value="2000">2 秒</option>
+                </select>
+              </label>
+              <div class="inline-flex items-center gap-1">
+                <button id="btnToggleLiveScreen" type="button" class="px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-[10px] font-bold transition">实时预览：开</button>
+                <button id="btnRefreshLiveScreen" type="button" class="px-2 py-0.5 rounded-md bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[10px] font-semibold transition" title="手动立即刷新一帧">刷新</button>
               </div>
             </div>
 
-            <!-- 当前游戏画面缩略图条（已接真实截图） -->
-            <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center gap-3">
-              <div class="w-12 h-20 rounded-lg bg-slate-900 border border-slate-300 overflow-hidden shrink-0 flex flex-col items-center justify-center relative cursor-pointer" id="btnPreviewScreen" title="点击放大查看当前模拟器真实画面">
-                <img id="monLiveScreenImg" src="assets/asset_03_e209a7291a05.webp" alt="当前画面缩略图" class="w-full h-full object-cover" />
-                <span class="absolute bottom-0 inset-x-0 bg-black/60 text-center text-[8px] font-mono text-emerald-300 py-0.5">LIVE</span>
-              </div>
-              <div class="min-w-0 flex-1 text-xs space-y-1">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="font-bold text-slate-800">当前游戏画面（真实快照）</span>
-                  <div class="flex items-center gap-1.5">
-                    <span id="monScreenStateTag" class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">等待连接</span>
-                    <button id="btnRefreshLiveScreen" type="button" class="px-2 py-0.5 rounded-md bg-white hover:bg-emerald-50 border border-slate-200 text-slate-700 text-[10px] font-semibold transition" title="空闲时手动通过 ADB 截一张最新画面">刷新画面</button>
-                  </div>
-                </div>
-                <p id="monScreenDesc" class="text-[11px] text-slate-500 truncate">运行中自动复用脚本刚截好的图（不额外抢 ADB），点击左侧缩略图可放大</p>
-              </div>
+            <div id="btnPreviewScreen" class="monitor-live-viewport rounded-xl bg-slate-950 border border-slate-300 overflow-hidden relative cursor-pointer shadow-inner" title="点击放大查看 720×1280 高清原图">
+              <img id="monLiveScreenImg" src="assets/asset_03_e209a7291a05.webp" alt="当前模拟器实时画面" class="w-full h-full object-contain" />
+              <span class="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/65 text-[10px] font-mono text-emerald-300 tracking-wide">LIVE</span>
             </div>
 
-            <pre id="turnLogOutput" class="flex-1 bg-slate-900 text-slate-200 font-mono text-[11.5px] leading-relaxed p-3.5 rounded-xl overflow-y-auto max-h-[270px] whitespace-pre-wrap"></pre>
-          </div>
+            <p id="monScreenDesc" class="text-[10.5px] text-slate-500 leading-snug">直连 MuMu 内存实时抓帧（不抢 ADB、不写硬盘），点击画面可弹窗放大</p>
+          </aside>
         </div>
 
         <!-- 基准局 vs 当前 对比 + 历史 runs 列表 -->
@@ -1459,8 +1346,8 @@
               </div>
             </div>
             <div class="flex items-center gap-2 text-xs">
-              <span class="text-slate-500">当前基准局：</span>
-              <span id="baselineRunLabel" class="font-mono font-bold px-2 py-0.5 rounded-lg bg-amber-50 text-amber-900 border border-amber-200">20261217_newcareer3</span>
+              <span class="text-slate-500">最近记录：</span>
+              <span id="baselineRunLabel" class="font-mono font-bold px-2 py-0.5 rounded-lg bg-amber-50 text-amber-900 border border-amber-200">暂无</span>
             </div>
           </div>
 
@@ -1489,18 +1376,7 @@
 
       <!-- ==================== TAB 7: AI 与训练（大白话升级版） ==================== -->
       <section id="tab-ai" class="tab-panel hidden space-y-5">
-        <!-- 隐藏兼容桩（确保旧 app.js 初始绑定零报错，由 ai_panel.js 全权接管） -->
-        <div class="hidden" aria-hidden="true">
-          <input id="aiStatTargetPenalty" type="number" value="0" />
-          <input id="aiUafWinPerColorBonus" type="number" value="0" />
-          <pre id="cmdTrainSmoke"></pre>
-          <pre id="cmdTrainFull"></pre>
-          <button id="btnCopyTrainSmoke" type="button"></button>
-          <button id="btnCopyTrainFull" type="button"></button>
-          <button id="btnCopyEngineCmd" type="button"></button>
-        </div>
-
-        <!-- 顶部：紧凑子标签导航栏（拆成 3 个专页，彻底告别长滚屏） -->
+        <!-- 顶部：紧凑子标签导航栏（4 个专页，告别长滚屏） -->
         <div class="card-surface px-3 py-2 flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-1.5" id="aiSubtabBar">
             <button data-ai-subtab="weights" type="button" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition bg-slate-900 text-white shadow-sm inline-flex items-center gap-1.5">
@@ -1512,6 +1388,10 @@
             <button data-ai-subtab="train" type="button" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition bg-slate-100 hover:bg-slate-200 text-slate-700 inline-flex items-center gap-1.5">
               <span id="aiTrainTabDot" class="hidden w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
               <span>🔥 训练专属脑子</span>
+            </button>
+            <button data-ai-subtab="bench" type="button" class="px-3.5 py-1.5 rounded-xl text-xs font-bold transition bg-slate-100 hover:bg-slate-200 text-slate-700 inline-flex items-center gap-1.5">
+              <span id="aiBenchTabDot" class="hidden w-2 h-2 rounded-full bg-indigo-400 animate-pulse"></span>
+              <span>🏆 模型测分</span>
             </button>
           </div>
           <div class="flex items-center gap-2 text-[11px]">
@@ -1821,21 +1701,40 @@
               <label class="inline-flex items-center gap-1 text-slate-600">
                 <span>优先排序</span>
                 <select id="skPrioSortMode" class="px-1.5 py-0.5 rounded border border-slate-300 bg-white font-semibold text-slate-800 text-[11px]">
+                  <option value="cheapest">便宜优先(折后低→高，同价高启发)</option>
                   <option value="manual">按手工顺序</option>
-                  <option value="cheapest">便宜优先</option>
                   <option value="value">性价比优先</option>
                 </select>
               </label>
               <label class="inline-flex items-center gap-1 text-slate-600">
                 <span>剩余Pt扫尾</span>
                 <select id="skAutoFillMode" class="px-1.5 py-0.5 rounded border border-slate-300 bg-white font-semibold text-slate-800 text-[11px]">
-                  <option value="value_per_pt">性价比优先(推荐)</option>
-                  <option value="cheapest_first">最便宜优先</option>
+                  <option value="cheapest_first">便宜优先(推荐·折后低→高，同价高启发)</option>
+                  <option value="value_per_pt">性价比优先</option>
                   <option value="none">不自动扫尾</option>
                 </select>
               </label>
               <label class="inline-flex items-center gap-1 cursor-pointer text-slate-700"><input id="skBundleLower" type="checkbox" checked class="rounded accent-indigo-600" /><span>金/◎打包前置</span></label>
-              <label class="inline-flex items-center gap-1 cursor-pointer text-slate-700"><input id="skFilterApt" type="checkbox" checked class="rounded accent-emerald-600" /><span>避开不合适性</span></label>
+              <label class="inline-flex items-center gap-1 cursor-pointer text-slate-700"><input id="skFilterApt" type="checkbox" checked class="rounded accent-emerald-600" /><span>过滤跑法/距离</span></label>
+            </div>
+
+            <!-- 目标距离 & 目标跑法限定条（留空自动按马娘 A/S 适性；必点列表不受过滤限制） -->
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] pt-1.5 border-t border-indigo-200/50">
+              <div class="inline-flex items-center gap-1.5">
+                <span class="text-slate-500 font-medium">目标距离</span>
+                <label class="inline-flex items-center gap-0.5 cursor-pointer text-slate-700"><input type="checkbox" data-sk-dist="short" class="rounded accent-indigo-600" /><span>短</span></label>
+                <label class="inline-flex items-center gap-0.5 cursor-pointer text-slate-700"><input type="checkbox" data-sk-dist="mile" class="rounded accent-indigo-600" /><span>英</span></label>
+                <label class="inline-flex items-center gap-0.5 cursor-pointer text-slate-700"><input type="checkbox" data-sk-dist="middle" class="rounded accent-indigo-600" /><span>中</span></label>
+                <label class="inline-flex items-center gap-0.5 cursor-pointer text-slate-700"><input type="checkbox" data-sk-dist="long" class="rounded accent-indigo-600" /><span>长</span></label>
+              </div>
+              <div class="inline-flex items-center gap-1.5">
+                <span class="text-slate-500 font-medium">目标跑法</span>
+                <label class="inline-flex items-center gap-0.5 cursor-pointer text-slate-700"><input type="checkbox" data-sk-style="leader" class="rounded accent-emerald-600" /><span>领跑</span></label>
+                <label class="inline-flex items-center gap-0.5 cursor-pointer text-slate-700"><input type="checkbox" data-sk-style="front" class="rounded accent-emerald-600" /><span>跟前</span></label>
+                <label class="inline-flex items-center gap-0.5 cursor-pointer text-slate-700"><input type="checkbox" data-sk-style="betweener" class="rounded accent-emerald-600" /><span>居中</span></label>
+                <label class="inline-flex items-center gap-0.5 cursor-pointer text-slate-700"><input type="checkbox" data-sk-style="chaser" class="rounded accent-emerald-600" /><span>后追</span></label>
+              </div>
+              <span class="text-[10px] text-slate-400">留空按A/S适性 · 必点不受限 · 剩Pt买不起才兜底</span>
             </div>
 
             <!-- 育成中 4 项参数（勾选「育成中也点」才展开） -->
@@ -2157,6 +2056,222 @@
             <pre id="trainLiveLog" class="hidden font-mono text-[11px] leading-relaxed max-h-56 overflow-y-auto whitespace-pre-wrap text-emerald-200 bg-slate-950 p-3 rounded-lg border border-slate-800"></pre>
           </div>
         </div>
+
+        <!-- ===== 子标签 4：双模型同种子测分 PK（默认隐藏） ===== -->
+        <div id="aiSubtab-bench" class="hidden space-y-4">
+          <div class="card-surface p-4 space-y-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center">
+                  <i data-lucide="trophy" class="w-4 h-4"></i>
+                </span>
+                <div>
+                  <h2 class="text-sm font-bold text-slate-900">⑤ 双模型同种子 PK 考场（UmaBench）</h2>
+                  <p class="text-[11px] text-slate-500">让两个脑子用完全一样的随机发牌、卡组和当前打分权重同场盲测，谁分高、谁更稳一眼看清</p>
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button id="btnBenchRefreshModels" type="button" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition">刷新脑子库</button>
+                <button id="btnCopyBenchCmd" type="button" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition">复制测分命令</button>
+              </div>
+            </div>
+
+            <!-- 缺少 UmaBench.exe 提醒条（含一键编译入口） -->
+            <div id="benchMissingExeBanner" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="space-y-0.5">
+                <div class="font-extrabold text-amber-950">⚠️ 尚未编译测分引擎 UmaBench.exe</div>
+                <p class="text-[11px] text-amber-800">首次使用前需要花约半分钟把本地 C++ 测分程序编出来，之后就能随时点开测分了。</p>
+              </div>
+              <button id="btnBuildBenchExe" type="button" class="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-sm transition disabled:opacity-40">🔨 一键编译 UmaBench.exe</button>
+            </div>
+
+            <!-- 选手 A vs 选手 B -->
+            <div class="bench-vs-grid text-xs">
+              <div class="p-3 rounded-xl bg-indigo-50/55 border border-indigo-200 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-extrabold text-indigo-900">🅰️ 挑战者 · 模型 A</span>
+                  <span id="benchModelAMeta" class="text-[10.5px] font-mono text-indigo-700"></span>
+                </div>
+                <select id="benchModelASelect" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-indigo-300 text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500"></select>
+                <input id="benchNameA" type="text" placeholder="给 A 起个好记的名字（如：新训专精脑）" class="w-full px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11.5px] focus:outline-none focus:border-indigo-500" />
+              </div>
+
+              <div class="flex items-center justify-center">
+                <button id="btnBenchSwapModels" type="button" title="互换 A / B" class="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-extrabold text-xs transition">⇄ VS</button>
+              </div>
+
+              <div class="p-3 rounded-xl bg-amber-50/55 border border-amber-200 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-extrabold text-amber-900">🅱️ 擂主 · 模型 B</span>
+                  <span id="benchModelBMeta" class="text-[10.5px] font-mono text-amber-700"></span>
+                </div>
+                <select id="benchModelBSelect" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 text-xs font-semibold text-slate-800 focus:outline-none focus:border-amber-500"></select>
+                <input id="benchNameB" type="text" placeholder="给 B 起个好记的名字（如：官方原版脑）" class="w-full px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11.5px] focus:outline-none focus:border-amber-500" />
+              </div>
+            </div>
+
+            <!-- 3 档测分预设 -->
+            <div class="bench-presets-grid text-xs" id="benchTierCards">
+              <button data-bench-tier="fast" type="button" class="text-left p-3 rounded-xl border-2 border-indigo-500 bg-indigo-50/50 transition space-y-1">
+                <div class="flex items-center justify-between gap-1">
+                  <span class="font-extrabold text-indigo-950">⚡ 极速盲测</span>
+                  <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-600 text-white font-bold">裸脑 1024 局</span>
+                </div>
+                <p class="text-[10.5px] text-slate-600 leading-snug">只考 0 步直觉直出，几秒出成绩单，适合快速筛选刚练好的模型。</p>
+              </button>
+              <button data-bench-tier="standard" type="button" class="text-left p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-amber-400 transition space-y-1">
+                <div class="flex items-center justify-between gap-1">
+                  <span class="font-extrabold text-amber-950">🎯 标准双轮 PK</span>
+                  <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500 text-white font-bold">1024 + 实战 32 局</span>
+                </div>
+                <p class="text-[10.5px] text-slate-600 leading-snug">先跑 1024 局裸脑，再加 32 局 16 步实战模拟，还原真实挂机水平。</p>
+              </button>
+              <button data-bench-tier="deep" type="button" class="text-left p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:border-emerald-400 transition space-y-1">
+                <div class="flex items-center justify-between gap-1">
+                  <span class="font-extrabold text-emerald-950">🔬 深度高精度</span>
+                  <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-600 text-white font-bold">2048 + 实战 64 局</span>
+                </div>
+                <p class="text-[10.5px] text-slate-600 leading-snug">大样本降噪，两个实力接近的强脑子分不出胜负时用这档终局裁决。</p>
+              </button>
+            </div>
+
+            <!-- 测试卡组配置区（复用固定卡组弹窗 + 同步首页） -->
+            <div class="p-3.5 rounded-xl bg-slate-50/85 border border-slate-200 space-y-2.5 text-xs">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-extrabold text-slate-900">🃏 考卷卡组（马娘 + 6 张支援卡 + 种马蓝因子）</span>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button id="btnBenchSyncFromHome" type="button" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition shadow-sm">📥 一键同步首页马娘与配卡</button>
+                  <button id="btnBenchUseDefaultDeck" type="button" class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[11px] font-semibold transition">恢复默认考卷</button>
+                </div>
+              </div>
+
+              <div class="fixed-deck-top">
+                <div class="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-bold text-slate-800 text-[11px]">测试马娘</span>
+                    <select id="benchDeckUmaStars" class="px-1.5 py-0.5 rounded border border-slate-300 bg-slate-50 font-semibold text-[11px]">
+                      <option value="5">5★</option>
+                      <option value="4">4★</option>
+                      <option value="3" selected>3★</option>
+                    </select>
+                  </div>
+                  <button id="btnBenchPickUma" type="button" class="w-full px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50/40 hover:bg-indigo-50 text-left flex items-center justify-between gap-2 transition">
+                    <span id="benchDeckUmaLabel" class="font-bold text-slate-900 text-[11.5px] truncate">加载中…</span>
+                    <span class="text-[10.5px] font-bold text-indigo-700 shrink-0">点击换马 ▾</span>
+                  </button>
+                </div>
+
+                <div class="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1.5">
+                  <div class="flex flex-wrap items-center justify-between gap-1">
+                    <span class="font-bold text-slate-800 text-[11px]">种马蓝因子</span>
+                    <div class="flex flex-wrap gap-1" id="benchBluePresetBar">
+                      <button data-bench-blue-preset="18,0,0,0,0" type="button" class="px-1.5 py-0.5 rounded bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-[10px] font-bold">18速</button>
+                      <button data-bench-blue-preset="0,18,0,0,0" type="button" class="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-bold">18耐</button>
+                      <button data-bench-blue-preset="0,0,18,0,0" type="button" class="px-1.5 py-0.5 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold">18力</button>
+                      <button data-bench-blue-preset="6,6,6,0,0" type="button" class="px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold">6速6耐6力</button>
+                      <button data-bench-blue-preset="9,9,0,0,0" type="button" class="px-1.5 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold">9速9耐</button>
+                    </div>
+                  </div>
+                  <div class="fixed-blue-grid text-[10.5px]">
+                    <label class="flex items-center justify-between gap-1 bg-slate-50 px-1.5 py-0.5 rounded border border-slate-200"><span class="text-sky-700 font-bold">速</span><input id="benchBlue0" type="number" min="0" max="18" value="2" style="width:38px;" class="text-right font-mono font-bold bg-white rounded px-1" /></label>
+                    <label class="flex items-center justify-between gap-1 bg-slate-50 px-1.5 py-0.5 rounded border border-slate-200"><span class="text-rose-700 font-bold">耐</span><input id="benchBlue1" type="number" min="0" max="18" value="2" style="width:38px;" class="text-right font-mono font-bold bg-white rounded px-1" /></label>
+                    <label class="flex items-center justify-between gap-1 bg-slate-50 px-1.5 py-0.5 rounded border border-slate-200"><span class="text-amber-700 font-bold">力</span><input id="benchBlue2" type="number" min="0" max="18" value="2" style="width:38px;" class="text-right font-mono font-bold bg-white rounded px-1" /></label>
+                    <label class="flex items-center justify-between gap-1 bg-slate-50 px-1.5 py-0.5 rounded border border-slate-200"><span class="text-pink-700 font-bold">根</span><input id="benchBlue3" type="number" min="0" max="18" value="0" style="width:38px;" class="text-right font-mono font-bold bg-white rounded px-1" /></label>
+                    <label class="flex items-center justify-between gap-1 bg-slate-50 px-1.5 py-0.5 rounded border border-slate-200"><span class="text-emerald-700 font-bold">智</span><input id="benchBlue4" type="number" min="0" max="18" value="0" style="width:38px;" class="text-right font-mono font-bold bg-white rounded px-1" /></label>
+                  </div>
+                </div>
+              </div>
+
+              <div class="fixed-cards-grid" id="benchCardsGrid"></div>
+            </div>
+
+            <!-- 进阶测分参数抽屉 -->
+            <div class="rounded-xl border border-slate-200/90 bg-white overflow-hidden">
+              <button id="btnToggleAdvBench" type="button" class="w-full px-3.5 py-2 bg-slate-50 hover:bg-slate-100/80 flex items-center justify-between text-xs font-bold text-slate-700 transition">
+                <span>展开进阶测分参数（局数、搜索步数、线程、随机种子）</span>
+                <span id="advBenchChevron" class="text-[11px] text-slate-500 font-semibold">展开 ▾</span>
+              </button>
+              <div id="advBenchDrawer" class="hidden p-3.5 border-t border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <label class="p-2 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1">
+                  <span class="font-bold text-slate-700 block text-[11px]">裸脑直出局数</span>
+                  <input id="benchGamesNosearch" type="number" min="1" max="10000" value="1024" class="w-full font-mono font-bold bg-white border border-slate-300 rounded px-2 py-1" />
+                </label>
+                <label class="p-2 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1">
+                  <span class="font-bold text-slate-700 block text-[11px]">实战模拟局数</span>
+                  <input id="benchGamesSearch" type="number" min="0" max="512" value="32" class="w-full font-mono font-bold bg-white border border-slate-300 rounded px-2 py-1" />
+                </label>
+                <label class="p-2 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1">
+                  <span class="font-bold text-slate-700 block text-[11px]">实战搜索步数 (depth)</span>
+                  <input id="benchDepth" type="number" min="1" max="78" value="16" class="w-full font-mono font-bold bg-white border border-slate-300 rounded px-2 py-1" />
+                </label>
+                <label class="p-2 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1">
+                  <span class="font-bold text-slate-700 block text-[11px]">每步模拟次数 (searchN)</span>
+                  <input id="benchSearchN" type="number" min="32" max="8192" step="64" value="1024" class="w-full font-mono font-bold bg-white border border-slate-300 rounded px-2 py-1" />
+                </label>
+                <label class="p-2 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1">
+                  <span class="font-bold text-slate-700 block text-[11px]">CPU 线程数</span>
+                  <input id="benchThreadNum" type="number" min="1" max="32" value="4" class="w-full font-mono font-bold bg-white border border-slate-300 rounded px-2 py-1" />
+                </label>
+                <label class="p-2 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1">
+                  <span class="font-bold text-slate-700 block text-[11px]">推理 BatchSize</span>
+                  <input id="benchBatchSize" type="number" min="16" max="2048" step="32" value="256" class="w-full font-mono font-bold bg-white border border-slate-300 rounded px-2 py-1" />
+                </label>
+                <label class="p-2 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1">
+                  <span class="font-bold text-slate-700 block text-[11px]">随机种子 (Seed)</span>
+                  <input id="benchSeed" type="number" value="20261221" class="w-full font-mono font-bold bg-white border border-slate-300 rounded px-2 py-1" />
+                </label>
+                <label class="p-2 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center gap-2 cursor-pointer">
+                  <input id="benchSkipSearch" type="checkbox" checked class="rounded text-indigo-600" />
+                  <span class="font-bold text-slate-700 text-[11px]">跳过第 2 轮实战（极速只测裸脑）</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- 启动与实时状态条 -->
+            <div class="flex flex-wrap items-center gap-2.5">
+              <button id="btnStartBench" type="button" class="flex-1 min-w-[220px] py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-amber-600 hover:from-indigo-700 hover:to-amber-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 shadow-md transition disabled:opacity-40">
+                <i data-lucide="swords" class="w-4 h-4"></i>
+                <span id="btnStartBenchLabel">开始同种子 PK（极速裸脑 1024 局）</span>
+              </button>
+              <button id="btnStopBench" type="button" disabled class="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition disabled:opacity-35">中止测分</button>
+            </div>
+
+            <div id="benchLogPanel" class="p-3.5 rounded-xl bg-slate-900 text-slate-200 space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="flex items-center gap-2">
+                  <span id="benchStatusDot" class="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
+                  <span id="benchStatusLabel" class="font-bold text-white">等待开始 PK（点上方按钮即可按当前权重开测）</span>
+                </div>
+                <button id="btnToggleBenchRawLog" type="button" class="text-[11px] text-slate-400 hover:text-white underline">收起/展开详细测分日志</button>
+              </div>
+              <pre id="benchLiveLog" class="hidden font-mono text-[11px] leading-relaxed max-h-52 overflow-y-auto whitespace-pre-wrap text-indigo-200 bg-slate-950 p-3 rounded-lg border border-slate-800"></pre>
+            </div>
+          </div>
+
+          <!-- 下半区：PK 成绩单 + 历史成绩单 -->
+          <div class="bench-report-layout">
+            <div id="benchResultBox" class="card-surface p-4 space-y-3.5">
+              <div class="py-10 text-center space-y-1.5 text-slate-400">
+                <div class="text-2xl">🏆</div>
+                <div class="text-xs font-bold text-slate-600">还没有选中的 PK 成绩单</div>
+                <p class="text-[11px]">跑完一次测分后会自动在此弹出对比成绩单，也可以从右侧点击历史记录随时回看。</p>
+              </div>
+            </div>
+
+            <div class="card-surface p-4 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-xs font-extrabold text-slate-900">📜 历史 PK 成绩单</h3>
+                  <span id="benchHistoryCount" class="text-[10.5px] text-slate-500">共 0 份记录</span>
+                </div>
+                <button id="btnRefreshBenchHistory" type="button" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition">刷新</button>
+              </div>
+              <div id="benchHistoryList" class="bench-history-scroll space-y-2 text-xs">
+                <div class="p-4 text-center text-[11px] text-slate-400">暂无历史测分记录</div>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- ==================== TAB 5: 工具与环境 ==================== -->
@@ -2231,7 +2346,7 @@
               </div>
               <button id="btnStopTool" type="button" class="hidden px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold transition">停止工具</button>
             </div>
-            <div id="toolCmdList" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[380px] overflow-y-auto pr-1"></div>
+            <div id="toolCmdList" class="space-y-3 max-h-[420px] overflow-y-auto pr-1"></div>
             <div id="toolOutputBox" class="hidden p-3 rounded-xl bg-slate-900 text-slate-200 space-y-1.5">
               <div class="flex items-center justify-between text-[11px]">
                 <span id="toolOutputTitle" class="font-bold text-emerald-300">工具输出</span>
@@ -2365,6 +2480,7 @@
   <script src="api_client.js"></script>
   <script src="app.js"></script>
   <script src="ai_panel.js"></script>
+  <script src="bench_panel.js"></script>
   <script src="desktop_bridge.js"></script>
 
 </body>

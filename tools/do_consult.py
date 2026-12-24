@@ -39,6 +39,7 @@ COL_X = ((20, 230), (245, 455), (475, 690))
 # 「红列里的黄按钮」永远找不到（目标色是黄/红的商量 100% 失败，之前只成功过「黄→蓝」）。
 BTN_Y = (960, 1040)
 BACK_BTN = (86, 1225)      # 各面板左下角的「返回 / 關閉」
+CLOSE_DIALOG_BTN = (200, 1175)  # 商量弹窗底部的「關閉 / 关闭」按钮
 
 
 def shot(adb: Adb, name: str) -> Path:
@@ -88,6 +89,22 @@ def find_color_discs(shot_path: Path) -> list[dict]:
     return out
 
 
+def _is_active_green_button(shot_path: Path, btn: tuple[int, int]) -> bool:
+    """区分亮绿可点按钮与灰暗禁用态「确定」按钮（禁用态 RGB≈[87,129,19] max_g≈160，亮绿态 max_g>=195）。"""
+    from app.core import frame_store
+
+    img = frame_store.read_rgb(shot_path)
+    cx, cy = btn
+    h, w = img.shape[:2]
+    y0, y1 = max(0, cy - 18), min(h, cy + 18)
+    x0, x1 = max(0, cx - 55), min(w, cx + 55)
+    patch = img[y0:y1, x0:x1]
+    if patch.size == 0:
+        return False
+    bright_green = (patch[:, :, 1] >= 180) & (patch[:, :, 1] > patch[:, :, 0] + 15) & (patch[:, :, 1] > patch[:, :, 2] + 35)
+    return int(bright_green.sum()) >= 120
+
+
 def run_consult(adb: Adb, *, src_name: str, dst_name: str, go: bool = True) -> int:
     """进程内直调入口：执行一次相谈改色（事件驱动高频轮询）。"""
     if src_name == dst_name:
@@ -95,11 +112,24 @@ def run_consult(adb: Adb, *, src_name: str, dst_name: str, go: bool = True) -> i
         return 1
 
     before_times = uaf.read_consult_times(shot(adb, "consult_before.png"))
-    print(f"商量前角标：{before_times['value'] if before_times['ok'] else '读不出'}"
+    if not before_times["ok"]:
+        dl_b = time.monotonic() + 1.0
+        while time.monotonic() < dl_b:
+            time.sleep(0.15)
+            before_times = uaf.read_consult_times(shot(adb, "consult_before.png"))
+            if before_times["ok"]:
+                break
+    expected_before = before_times["value"] if before_times["ok"] else consult_ledger.remaining()
+    print(f"商量前角标：{before_times['value'] if before_times['ok'] else f'读不出(账本={expected_before})'}"
           f"（rect={before_times['rect']}）")
-    adb.tap(*CONSULT_BTN, settle=0.20)
+    adb.tap(*CONSULT_BTN, settle=0.35)
     p = IMG / "consult_dialog.png"
-    _, discs = adb_mod.wait_until(adb, p, find_color_discs, timeout=3.0, interval=0.08)
+    _, discs = adb_mod.wait_until(adb, p, find_color_discs, timeout=3.5, interval=0.10)
+    if discs:
+        # 等弹窗滑入/缩放动画完全落稳后再重读一次按钮坐标，防止动画中途吞掉圆钮点击
+        time.sleep(0.45)
+        adb.screenshot(p)
+        discs = find_color_discs(p) or discs
     discs = discs or []
     print("找到颜色按钮：", [(COLOR_CN[d["color"]], d["col"], d["cx"], d["cy"]) for d in discs])
     src_col = COLORS[src_name]
@@ -115,8 +145,8 @@ def run_consult(adb: Adb, *, src_name: str, dst_name: str, go: bool = True) -> i
         print("（--go 才真的点：来源列→目标按钮→決定）")
         return 0
 
-    adb.tap(target["cx"], target["cy"], settle=0.30)
-    # 商量固定最多只有 2 个绿色确认按钮（1: 決定 y≈1187 → 2: 商量 y≈923，均在右半屏 x>=360）；绝不点第 3 次
+    adb.tap(target["cx"], target["cy"], settle=0.45)
+    # 商量固定最多只有 2 个亮绿确认按钮（1: 決定/确定 y≈1184 → 2: 商量 y≈923，均在右半屏 x>=360）；绝不点禁用态灰绿钮
     last_btn: tuple[int, int] | None = None
     for step in range(2):
         p2 = IMG / f"consult_step{step}.png"
@@ -126,47 +156,75 @@ def run_consult(adb: Adb, *, src_name: str, dst_name: str, go: bool = True) -> i
             b = uaf.find_green_button(path)
             if b is None or not (b[0] >= 360 and 820 <= b[1] <= 1220):
                 return None
+            if not _is_active_green_button(path, b):
+                return None
             if last_btn is not None and abs(b[0] - last_btn[0]) <= 25 and abs(b[1] - last_btn[1]) <= 25:
                 return None  # 等上一个刚点过的弹窗按钮消失，绝不重复连点同一确认钮
             return ("btn", b)
 
         _, res = adb_mod.wait_until(adb, p2, _next_consult_state, timeout=2.8, interval=0.08)
         if not res or res[0] == "home":
-            print(f"  第 {step + 1} 次检查：已在主界面或无新绿色按钮，商量流程结束")
-            break
+            # 若第 1 步还没出现亮绿「确定」，再补点一次目标颜色圆钮（兜底动画吃点击）
+            if step == 0 and not at_home(p2):
+                print(f"  未见亮绿确认钮，补点一次目标色 @ ({target['cx']},{target['cy']})")
+                adb.tap(target["cx"], target["cy"], settle=0.45)
+                _, res = adb_mod.wait_until(adb, p2, _next_consult_state, timeout=2.5, interval=0.08)
+            if not res or res[0] == "home":
+                print(f"  第 {step + 1} 次检查：已在主界面或无新绿色按钮，商量流程结束")
+                break
         btn = res[1]
         last_btn = btn
         time.sleep(0.18)  # 避开弹窗缩放动画吞点击
         print(f"  第 {step + 1} 次：点绿色按钮 {btn}")
-        adb.tap(*btn, settle=0.60 if step == 1 else 0.40)
+        adb.tap(*btn, settle=1.10 if step == 1 else 0.45)
+        # 若第 2 步确认弹窗按钮还在原位（动画吞点击），允许补点 1 次
+        if step == 1 and not at_home(shot(adb, f"consult_step{step}_chk.png")):
+            b_still = uaf.find_green_button(IMG / f"consult_step{step}_chk.png")
+            if b_still is not None and abs(b_still[0] - btn[0]) <= 25 and abs(b_still[1] - btn[1]) <= 25 and _is_active_green_button(IMG / f"consult_step{step}_chk.png", b_still):
+                print(f"  第 2 步确认弹窗仍在（动画吞点击），补点一次 {b_still}")
+                adb.tap(*b_still, settle=1.10)
 
     p_back = IMG / "consult_back.png"
     _, ok_home = adb_mod.wait_until(adb, p_back, at_home, timeout=4.5, interval=0.10)
-    for _ in range(3):
+    for close_try in range(3):
         if ok_home:
             break
-        print("  退回主界面：点左下「返回/關閉」")
-        adb.tap(*BACK_BTN, settle=0.35)
+        # 优先尝试弹窗关闭钮 (200, 1175) / OCR 定位关闭取消，再回退左下角返回
+        close_pt = CLOSE_DIALOG_BTN if close_try < 2 else BACK_BTN
+        try:
+            from app.core import locale_rules as lr, ocr as _ocr
+
+            btn_lines = _ocr.ocr_region(p_back, (40, 820, 680, 1240), scale=2)
+            found_c = next((ln for ln in btn_lines if lr.compact(ln.text) in lr.TP_CLOSE_LABELS), None)
+            if found_c is not None:
+                close_pt = (int(found_c.cx), int(found_c.cy))
+        except Exception:  # noqa: BLE001
+            pass
+        print(f"  退回主界面：点关闭/取消 {close_pt}")
+        adb.tap(*close_pt, settle=0.40)
         _, ok_home = adb_mod.wait_until(adb, p_back, at_home, timeout=2.5, interval=0.08)
     print("回主界面：", ok_home)
+    if not ok_home:
+        print("[fail] 商量结束后未能回到主界面，禁止误扣商量账本，返回失败")
+        return 2
 
     # 等商量演出彻底播完且主界面角标真的减 1（或归 0 消失），避免演出中途抢点训练
     after_times = uaf.read_consult_times(p_back)
-    if before_times["ok"] and after_times["ok"] and after_times["value"] >= before_times["value"]:
+    if expected_before > 0 and after_times["ok"] and after_times["value"] >= expected_before:
         dl_c = time.monotonic() + 3.0
         while time.monotonic() < dl_c:
             time.sleep(0.12)
             p_back = shot(adb, "consult_back.png")
             after_times = uaf.read_consult_times(p_back)
-            if not after_times["ok"] or after_times["value"] < before_times["value"]:
+            if not after_times["ok"] or after_times["value"] < expected_before:
                 break
     print(f"商量后角标：{after_times['value'] if after_times['ok'] else '读不出'}")
-    if before_times["ok"] and after_times["ok"]:
-        if after_times["value"] < before_times["value"]:
+    if after_times["ok"]:
+        if after_times["value"] < expected_before:
             consult_ledger.adopt(after_times["value"])
-            print(f"[ok] 商量生效：{before_times['value']} → {after_times['value']} 次（账本已同步）")
+            print(f"[ok] 商量生效：{expected_before} → {after_times['value']} 次（账本已同步）")
         else:
-            print(f"[fail] 角标次数没变（{before_times['value']} → {after_times['value']}），商量可能没执行")
+            print(f"[fail] 角标次数没变（{expected_before} → {after_times['value']}），商量可能没执行")
             return 2
     elif before_times["ok"]:
         consult_ledger.use(1)

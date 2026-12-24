@@ -62,24 +62,94 @@
     }
   }
 
-  function refreshLiveScreenImage(screenInfo) {
+  let liveScreenEnabled = true;
+  let liveScreenIntervalMs = Number(localStorage.getItem("cs_live_screen_ms") || 250) || 250;
+  let liveScreenTimer = null;
+  let liveScreenBusy = false;
+  let liveScreenObjectUrl = "";
+
+  function isMonitorTabVisible() {
+    const el = document.getElementById("tab-monitor");
+    return Boolean(el && !el.classList.contains("hidden") && !document.hidden);
+  }
+
+  function updateLiveScreenToggleUI() {
+    const btn = document.getElementById("btnToggleLiveScreen");
+    const dot = document.getElementById("monLiveDot");
+    const sel = document.getElementById("selLiveScreenInterval");
+    if (sel) sel.value = String(liveScreenIntervalMs);
+    if (btn) {
+      btn.textContent = liveScreenEnabled ? "实时预览：开" : "实时预览：关";
+      btn.className = liveScreenEnabled
+        ? "px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-[10px] font-bold transition"
+        : "px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-600 text-[10px] font-bold transition";
+    }
+    if (dot) {
+      dot.className = liveScreenEnabled
+        ? "w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"
+        : "w-2 h-2 rounded-full bg-slate-300 shrink-0";
+    }
+  }
+
+  async function fetchLiveScreenFrame(force = false) {
     const img = document.getElementById("monLiveScreenImg");
     const tag = document.getElementById("monScreenStateTag");
     const desc = document.getElementById("monScreenDesc");
+    if (!img || liveScreenBusy) return;
+    if (!force && (!liveScreenEnabled || !isMonitorTabVisible())) return;
+
+    liveScreenBusy = true;
+    try {
+      const url = api.assetUrl("/api/live/screen?live=1&format=jpeg");
+      const resp = await fetch(url, { cache: "no-store" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      const nextUrl = URL.createObjectURL(blob);
+      img.src = nextUrl;
+      if (liveScreenObjectUrl) {
+        URL.revokeObjectURL(liveScreenObjectUrl);
+      }
+      liveScreenObjectUrl = nextUrl;
+      const srcType = resp.headers.get("X-Live-Source") || "snapshot";
+      if (tag) {
+        tag.textContent = srcType === "mumu_ipc" ? `实时 · ${liveScreenIntervalMs}ms` : "最新快照";
+        tag.className = "text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 shrink-0";
+      }
+      if (desc) {
+        desc.textContent = `${srcType === "mumu_ipc" ? "MuMu 内存直连实时画面" : "脚本最新快照"} · ${new Date().toLocaleTimeString()}（点击放大）`;
+      }
+    } catch {
+      if (tag) {
+        tag.textContent = "等待画面";
+        tag.className = "text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0";
+      }
+    } finally {
+      liveScreenBusy = false;
+    }
+  }
+
+  function scheduleLiveScreenLoop() {
+    if (liveScreenTimer) clearTimeout(liveScreenTimer);
+    liveScreenTimer = setTimeout(async () => {
+      if (liveScreenEnabled && isMonitorTabVisible()) {
+        await fetchLiveScreenFrame(false);
+      }
+      scheduleLiveScreenLoop();
+    }, Math.max(150, liveScreenIntervalMs));
+  }
+
+  function refreshLiveScreenImage(screenInfo) {
+    // 实时流开启时由定时流接管，仅在关闭实时流时按事件刷一次快照
+    if (liveScreenEnabled && isMonitorTabVisible()) return;
+    const img = document.getElementById("monLiveScreenImg");
+    const tag = document.getElementById("monScreenStateTag");
     if (!img) return;
     if (screenInfo && screenInfo.exists) {
       img.src = api.assetUrl("/api/live/screen");
       if (tag) {
-        tag.textContent = `最新快照 · ${screenInfo.name}`;
-        tag.className = "text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700";
+        tag.textContent = `快照 · ${screenInfo.name}`;
+        tag.className = "text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 shrink-0";
       }
-      if (desc && screenInfo.mtime) {
-        const dt = new Date(screenInfo.mtime * 1000);
-        desc.textContent = `快照文件：runtime/img/${screenInfo.name} · 更新于 ${dt.toLocaleTimeString()}（点击左侧缩略图放大）`;
-      }
-    } else if (tag) {
-      tag.textContent = "暂无截图";
-      tag.className = "text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600";
     }
   }
 
@@ -98,6 +168,11 @@
       safeText("monSkillPt", Number(live.skillPt).toLocaleString());
     }
     const turnVal = careerJob?.current_turn ?? live.turn;
+    if (live.turn != null) {
+      safeText("monStateTurnBadge", `当前数据：第 ${Number(live.turn) + 1} 回合`);
+    } else if (turnVal != null) {
+      safeText("monStateTurnBadge", `当前数据：第 ${Number(turnVal) + 1} 回合`);
+    }
     const dateVal = careerJob?.current_date || "实时读取中";
     if (turnVal != null) {
       safeText("monTurnVal", `回合 ${turnVal} / 77`);
@@ -137,6 +212,7 @@
     const statusMap = {
       idle: { ui: "idle", label: "空闲待机", action: "待命中", eta: "未运行" },
       running: { ui: "running", label: "自动育成运行中", action: `运行中 (${job.scenario || "uaf"})`, eta: "自动推进中…" },
+      paused: { ui: "paused", label: "已暂停育成", action: "等待手动操作后继续", eta: "已暂停" },
       stopping: { ui: "running", label: "等待本回合安全停手…", action: "本回合完成后自动归档", eta: "即将停手" },
       alert_stopped: { ui: "paused", label: "触发安全停手", action: "已停手待人工确认", eta: "需处理后继续" },
       finished: { ui: "finished", label: "本局育成已完成", action: "已停在培育结束确认页", eta: "已完成" },
@@ -153,14 +229,20 @@
       // ignore
     }
 
+    const btnPause = document.getElementById("btnPauseCareer");
+    const btnPauseLabel = document.getElementById("btnPauseCareerLabel");
     const btnStop = document.getElementById("btnStopCareer");
     const btnStopLabel = document.getElementById("btnStopCareerLabel");
     const btnResume = document.getElementById("btnResumeCareer");
+    if (btnPause && btnPauseLabel) {
+      btnPause.disabled = st !== "running";
+      btnPauseLabel.textContent = st === "paused" ? "已暂停" : "暂停育成";
+    }
     if (btnStop && btnStopLabel) {
       if (st === "stopping") {
         btnStop.disabled = false;
         btnStopLabel.textContent = "强制终止";
-      } else if (st === "running") {
+      } else if (st === "running" || st === "paused") {
         btnStop.disabled = false;
         btnStopLabel.textContent = "安全停手";
       }
@@ -306,12 +388,49 @@
     if (window.CrownAiPanel && typeof window.CrownAiPanel.hydrate === "function") {
       window.CrownAiPanel.hydrate(ai);
     }
+    if (window.CrownBenchPanel && typeof window.CrownBenchPanel.hydrate === "function") {
+      window.CrownBenchPanel.hydrate(ai);
+    }
   }
 
   function applyTrainJobState(job) {
     if (window.CrownAiPanel && typeof window.CrownAiPanel.updateTrainState === "function") {
       window.CrownAiPanel.updateTrainState(job);
     }
+  }
+
+  function applyBenchJobState(job) {
+    if (window.CrownBenchPanel && typeof window.CrownBenchPanel.updateBenchState === "function") {
+      window.CrownBenchPanel.updateBenchState(job);
+    }
+  }
+
+  const COMMON_TOOL_IDS = new Set([
+    "probe_screen",
+    "live_panel",
+    "umaai_profile",
+    "skill_buy_dry_run",
+    "skill_buy_live",
+    "sync_bwiki_cn",
+    "sync_wiki_skills",
+  ]);
+
+  function renderToolCardHtml(t) {
+    return `
+      <div class="p-3 rounded-xl border border-slate-200 hover:border-emerald-300 bg-white transition flex flex-col justify-between gap-2">
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-slate-900">${escapeHtml(t.name)}</span>
+            <span class="text-[9.5px] px-1.5 py-0.5 rounded font-semibold ${t.writes_game ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-700"}">${t.writes_game ? "操作画面" : "只读/安全"}</span>
+          </div>
+          <p class="text-[11px] text-slate-500 leading-snug">${escapeHtml(t.desc)}</p>
+        </div>
+        <div class="flex items-center gap-1.5 pt-1">
+          <button data-run-tool="${escapeHtml(t.id)}" type="button" class="flex-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition">直接运行</button>
+          <button data-copy-tool="${escapeHtml(t.cmd_ps)}" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition">复制</button>
+        </div>
+      </div>
+    `;
   }
 
   async function renderRealToolsList() {
@@ -321,25 +440,37 @@
       const sc = (state.env && state.env.scenario) || "uaf";
       const res = await api.get(`/api/tools?scenario=${encodeURIComponent(sc)}`);
       const tools = res.tools || [];
-      listEl.innerHTML = tools
-        .map(
-          (t) => `
-        <div class="p-3 rounded-xl border border-slate-200 hover:border-emerald-300 bg-white transition flex flex-col justify-between gap-2">
-          <div class="space-y-1">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-bold text-slate-900">${escapeHtml(t.name)}</span>
-              <span class="text-[9.5px] px-1.5 py-0.5 rounded font-semibold ${t.writes_game ? "bg-amber-100 text-amber-800" : "bg-emerald-50 text-emerald-700"}">${t.writes_game ? "操作画面" : "只读/安全"}</span>
+      const commonTools = tools.filter((t) => COMMON_TOOL_IDS.has(t.id));
+      const devTools = tools.filter((t) => !COMMON_TOOL_IDS.has(t.id));
+
+      const sections = [];
+      if (commonTools.length) {
+        sections.push(`
+          <div class="space-y-2">
+            <div class="flex items-center justify-between text-[11px] font-bold text-slate-700">
+              <span>常用工具（${commonTools.length} 项）</span>
+              <span class="text-[10px] font-normal text-slate-400">日常排查、点技能与刷新图鉴</span>
             </div>
-            <p class="text-[11px] text-slate-500 leading-snug">${escapeHtml(t.desc)}</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              ${commonTools.map(renderToolCardHtml).join("")}
+            </div>
           </div>
-          <div class="flex items-center gap-1.5 pt-1">
-            <button data-run-tool="${escapeHtml(t.id)}" type="button" class="flex-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition">直接运行</button>
-            <button data-copy-tool="${escapeHtml(t.cmd_ps)}" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition">复制</button>
-          </div>
-        </div>
-      `
-        )
-        .join("");
+        `);
+      }
+      if (devTools.length) {
+        sections.push(`
+          <details class="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
+            <summary class="px-3 py-2 cursor-pointer select-none flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100/80 transition">
+              <span>🔧 开发者调试与审计工具（${devTools.length} 项 · 默认收起）</span>
+              <span class="text-[10.5px] font-normal text-slate-500">点击展开</span>
+            </summary>
+            <div class="p-2.5 pt-1 grid grid-cols-1 sm:grid-cols-2 gap-2.5 border-t border-slate-200/80 bg-white/60">
+              ${devTools.map(renderToolCardHtml).join("")}
+            </div>
+          </details>
+        `);
+      }
+      listEl.innerHTML = sections.join("");
 
       listEl.querySelectorAll("[data-run-tool]").forEach((btn) => {
         btn.addEventListener("click", async () => {
@@ -440,7 +571,7 @@
       const server = (state.env && state.env.server) || "cn";
       const maxTurns = Math.max(1, Math.min(200, Number(document.getElementById("inputMaxTurns")?.value) || 78));
       const loops = Math.max(1, Math.min(99, Number(document.getElementById("inputLoopCount")?.value) || prof.run?.loopCount || 1));
-      const autoStart = Boolean(document.getElementById("chkAutoStart")?.checked);
+      const autoStart = true;
       const autoSettle = document.getElementById("chkAutoSettle") ? Boolean(document.getElementById("chkAutoSettle").checked) : (prof.run?.autoSettle !== false);
       const saveScreenshots = document.getElementById("chkSaveScreenshots") ? Boolean(document.getElementById("chkSaveScreenshots").checked) : Boolean(prof.run?.saveScreenshots);
       const initDeck = Boolean(document.getElementById("chkInitDeck")?.checked);
@@ -481,6 +612,16 @@
       }
     });
 
+    replaceClick("btnPauseCareer", async () => {
+      try {
+        const res = await api.post("/api/career/pause", {});
+        applyCareerJobState(res.job);
+        showToast("已暂停育成，手动操作完成后点「继续育成」即可恢复");
+      } catch (err) {
+        showToast(`暂停失败：${err.message}`);
+      }
+    });
+
     replaceClick("btnStopCareer", () => openRealStopModal());
 
     replaceClick("btnResumeCareer", async () => {
@@ -488,7 +629,7 @@
         const res = await api.post("/api/career/resume", {});
         applyCareerJobState(res.job);
         switchTab("monitor");
-        showToast("已续跑当前育成");
+        showToast("已恢复育成，正在自动识别当前画面…");
       } catch (err) {
         showToast(`续跑失败：${err.message}`);
       }
@@ -514,23 +655,49 @@
       }
     });
     replaceClick("btnAlertStop", async () => {
-      await api.post("/api/career/stop", { mode: "force" }).catch(() => {});
+      try {
+        const res = await api.post("/api/career/stop", { mode: "force" });
+        applyCareerJobState(res?.job || { status: "idle" });
+      } catch {
+        applyCareerJobState({ status: "idle" });
+      }
       document.getElementById("monAlertBox")?.classList.add("hidden");
       showToast("已停止本局");
     });
 
+    replaceClick("btnToggleLiveScreen", () => {
+      liveScreenEnabled = !liveScreenEnabled;
+      updateLiveScreenToggleUI();
+      if (liveScreenEnabled) {
+        fetchLiveScreenFrame(true);
+      }
+    });
+
+    const selLiveMs = document.getElementById("selLiveScreenInterval");
+    if (selLiveMs) {
+      selLiveMs.value = String(liveScreenIntervalMs);
+      selLiveMs.addEventListener("change", () => {
+        const v = Number(selLiveMs.value) || 250;
+        liveScreenIntervalMs = Math.max(150, Math.min(5000, v));
+        localStorage.setItem("cs_live_screen_ms", String(liveScreenIntervalMs));
+        updateLiveScreenToggleUI();
+        if (liveScreenEnabled) fetchLiveScreenFrame(true);
+      });
+    }
+    updateLiveScreenToggleUI();
+    scheduleLiveScreenLoop();
+
     replaceClick("btnRefreshLiveScreen", async () => {
       try {
-        const info = await api.post("/api/live/screen/refresh", {});
-        refreshLiveScreenImage({ exists: true, name: info.name, mtime: info.mtime });
-        showToast("已通过 ADB 刷新最新游戏画面");
+        await fetchLiveScreenFrame(true);
+        showToast("已刷新最新游戏画面");
       } catch (err) {
         showToast(err.message);
       }
     });
 
     replaceClick("btnPreviewScreen", () => {
-      const url = api.assetUrl("/api/live/screen");
+      const url = api.assetUrl("/api/live/screen?live=1&format=jpeg");
       openModal("当前模拟器真实游戏画面 (720×1280)", `
         <div class="flex flex-col items-center gap-3">
           <img src="${url}" alt="当前游戏画面" class="max-h-[70vh] rounded-xl border border-slate-200 shadow-lg bg-slate-900" />
@@ -617,6 +784,7 @@
       if (payload.jobs) {
         applyCareerJobState(payload.jobs.career);
         applyTrainJobState(payload.jobs.train);
+        applyBenchJobState(payload.jobs.bench);
       }
       if (payload.logs) {
         if (payload.logs.career?.length) {
@@ -631,6 +799,12 @@
           if (pre) {
             pre.textContent = payload.logs.train.map((x) => x.line).join("\n") + "\n";
             document.getElementById("trainLogPanel")?.classList.remove("hidden");
+          }
+        }
+        if (payload.logs.bench?.length) {
+          const pre = document.getElementById("benchLiveLog");
+          if (pre) {
+            pre.textContent = payload.logs.bench.map((x) => x.line).join("\n") + "\n";
           }
         }
       }
@@ -663,6 +837,22 @@
       }
     });
 
+    api.on("bench_log", (d) => {
+      appendLogLine("benchLiveLog", d.line || "", true);
+    });
+
+    api.on("bench_state", async (job) => {
+      applyBenchJobState(job);
+      if (job.status === "done") {
+        if (job.action === "build_bench") {
+          const stRes = await api.get("/api/ai/status").catch(() => null);
+          if (stRes?.ai) hydrateAiPanel(stRes.ai);
+        } else if (window.CrownBenchPanel && typeof window.CrownBenchPanel.onBenchFinished === "function") {
+          window.CrownBenchPanel.onBenchFinished(job.report_id || null);
+        }
+      }
+    });
+
     api.on("tool_log", (d) => {
       appendLogLine("toolLiveOutput", d.line || "", true);
     });
@@ -682,12 +872,16 @@
         (a.kind === "career_stop" && lastAppConfig.notify_on_stop !== false) ||
         (a.kind === "career_finished" && lastAppConfig.notify_on_finish !== false) ||
         a.kind === "train_done" ||
-        a.kind === "train_failed";
+        a.kind === "train_failed" ||
+        a.kind === "bench_done" ||
+        a.kind === "bench_failed" ||
+        a.kind === "bench_build_done" ||
+        a.kind === "bench_build_failed";
       if (shouldNotify) {
         desktop.notify({
           title: a.title || "星冕提醒",
           body: a.message || "",
-          focusTab: a.kind && a.kind.startsWith("train") ? "ai" : "monitor",
+          focusTab: a.kind && (a.kind.startsWith("train") || a.kind.startsWith("bench")) ? "ai" : "monitor",
         });
       }
     });
@@ -844,6 +1038,7 @@
       applyLiveState(boot.live, boot.jobs?.career);
       applyCareerJobState(boot.jobs?.career);
       applyTrainJobState(boot.jobs?.train);
+      applyBenchJobState(boot.jobs?.bench);
       await renderRealToolsList();
 
       wireAllHandlers();

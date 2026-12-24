@@ -238,10 +238,114 @@ class TestDesktopApiServer(unittest.TestCase):
                 req_img = Request(f"{base}/api/assets/uma/100101", headers={"X-CrownStride-Token": token})
                 with urlopen(req_img, timeout=5) as resp:
                     self.assertTrue(resp.read().startswith(b"\x89PNG"))
+
+                # 6. 测分报告列表 / 详情 / 防穿越 / 删除
+                sample_report = {
+                    "timestamp": "20261222_120000",
+                    "nameA": "新训专精脑",
+                    "nameB": "官方原版脑",
+                    "modelA": str((root / "runtime" / "models" / "a.onnx").resolve()),
+                    "modelB": str((root / "runtime" / "models" / "b.onnx").resolve()),
+                    "modelASizeMB": 7.84,
+                    "modelBSizeMB": 3.22,
+                    "deck": {"umaId": 106803, "umaStars": 3, "cards": [301884, 301784, 301614, 301734, 301574, 301874], "zhongmaBlue": [6, 6, 6, 0, 0]},
+                    "rounds": {
+                        "nosearch": {
+                            "A": {"scoreMean": 45200.5, "scoreTop10Mean": 49000.0, "scoreMax": 51000, "meanSkillPt": 3100.0, "uafAllWinRate": 0.92, "allTargetsHitRate": 0.78, "secPerGame": 0.012, "totalGames": 1024, "seed": 20261221, "meanStats": [1650, 1200, 1300, 1100, 1250], "targetStats": [1600, 1100, 1200, 1000, 1200], "targetHitRates": [0.9, 0.9, 0.9, 0.85, 0.88]},
+                            "B": {"scoreMean": 44100.0, "scoreTop10Mean": 48100.0, "scoreMax": 50200, "meanSkillPt": 2980.0, "uafAllWinRate": 0.88, "allTargetsHitRate": 0.70, "secPerGame": 0.008, "totalGames": 1024, "seed": 20261221, "meanStats": [1600, 1150, 1250, 1080, 1200], "targetStats": [1600, 1100, 1200, 1000, 1200], "targetHitRates": [0.8, 0.85, 0.82, 0.80, 0.80]},
+                        }
+                    },
+                }
+                (root / "runtime" / "bench_report_20261222_120000.json").write_text(
+                    json.dumps(sample_report, ensure_ascii=False), encoding="utf-8"
+                )
+                req_br_list = Request(f"{base}/api/ai/bench/reports", headers={"X-CrownStride-Token": token})
+                with urlopen(req_br_list, timeout=5) as resp:
+                    br_list = json.loads(resp.read().decode("utf-8"))
+                    self.assertTrue(br_list["ok"])
+                    self.assertEqual(len(br_list["reports"]), 1)
+                    self.assertEqual(br_list["reports"][0]["winner"], "A")
+                    self.assertAlmostEqual(br_list["reports"][0]["scoreDelta"], 1100.5, places=1)
+
+                req_br_get = Request(
+                    f"{base}/api/ai/bench/reports/bench_report_20261222_120000",
+                    headers={"X-CrownStride-Token": token},
+                )
+                with urlopen(req_br_get, timeout=5) as resp:
+                    br_detail = json.loads(resp.read().decode("utf-8"))
+                    self.assertTrue(br_detail["ok"])
+                    self.assertEqual(br_detail["report"]["nameA"], "新训专精脑")
+
+                # 非法报告 ID 返回 400
+                with self.assertRaises(HTTPError) as ctx_bad:
+                    urlopen(
+                        Request(f"{base}/api/ai/bench/reports/..evil", headers={"X-CrownStride-Token": token}),
+                        timeout=5,
+                    )
+                self.assertEqual(ctx_bad.exception.code, 400)
+
+                # 缺 UmaBench.exe 时启动测分返回 409
+                req_start_missing = Request(
+                    f"{base}/api/ai/bench/start",
+                    data=json.dumps({"model_a": "", "model_b": ""}).encode("utf-8"),
+                    method="POST",
+                    headers={"X-CrownStride-Token": token, "Content-Type": "application/json"},
+                )
+                with self.assertRaises(HTTPError) as ctx_noexe:
+                    urlopen(req_start_missing, timeout=5)
+                self.assertEqual(ctx_noexe.exception.code, 409)
+
+                # 训练运行中禁止启动测分（互斥 409）
+                (root / "runtime" / "umaai_bin" / "UmaBench.exe").write_bytes(b"MZ")
+                srv.proc_mgr._states["train"]["status"] = "running"
+                try:
+                    req_mutex = Request(
+                        f"{base}/api/ai/bench/start",
+                        data=json.dumps({"model_a": "", "model_b": ""}).encode("utf-8"),
+                        method="POST",
+                        headers={"X-CrownStride-Token": token, "Content-Type": "application/json"},
+                    )
+                    with self.assertRaises(HTTPError) as ctx_mutex:
+                        urlopen(req_mutex, timeout=5)
+                    self.assertEqual(ctx_mutex.exception.code, 409)
+                finally:
+                    srv.proc_mgr._states["train"]["status"] = "idle"
+
+                # 删除报告
+                req_del = Request(
+                    f"{base}/api/ai/bench/reports/delete",
+                    data=json.dumps({"id": "bench_report_20261222_120000"}).encode("utf-8"),
+                    method="POST",
+                    headers={"X-CrownStride-Token": token, "Content-Type": "application/json"},
+                )
+                with urlopen(req_del, timeout=5) as resp:
+                    br_after = json.loads(resp.read().decode("utf-8"))
+                    self.assertTrue(br_after["ok"])
+                    self.assertEqual(br_after["reports"], [])
             finally:
                 srv.shutdown()
                 srv.server_close()
                 t.join(timeout=3)
+
+
+class TestBenchModelsCli(unittest.TestCase):
+    def test_build_deck_overrides_uma_cards_and_blue(self):
+        from tools import bench_models
+
+        ap = bench_models.build_arg_parser()
+        args = ap.parse_args([
+            "--uma-id", "102401",
+            "--uma-stars", "5",
+            "--cards", "301884", "301784", "301614", "301734", "301574", "301874",
+            "--blue", "9,9,0,0,0",
+            "--skip-search",
+        ])
+        deck = bench_models.build_deck(args)
+        self.assertEqual(deck["umaId"], 102401)
+        self.assertEqual(deck["umaStars"], 5)
+        self.assertEqual(deck["cards"], [301884, 301784, 301614, 301734, 301574, 301874])
+        self.assertEqual(deck["zhongmaBlue"], [9, 9, 0, 0, 0])
+        self.assertTrue(args.skip_search)
 
 
 if __name__ == "__main__":

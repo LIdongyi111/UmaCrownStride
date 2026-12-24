@@ -88,14 +88,18 @@ def _white_button(shot: str | Path, y0: int = 850, y1: int = 980) -> tuple[int, 
 
 
 def read_chooser(shot: str | Path, friend_names: tuple[str, ...]) -> dict:
-    """认出「选人界面」，返回友人名的位置、事件进度、以及 select/cancel 的点击点。"""
+    """认出「选人界面」，返回友人名的位置、事件进度、以及 select/cancel 的点击点（兼容简繁）。"""
     rows = _ocr_rows(shot)
     title = next((r for r in rows if r["text"] == "外出" and 150 < r["y"] < 700), None)
-    cancel = next((r for r in rows if r["text"] in ("取消", "返回") and r["y"] > 650), None)
+    cancel = next((r for r in rows if r["text"] in ("取消", "返回", "关闭", "關閉") and r["y"] > 650), None)
+    # 友人名支持精确匹配与子串匹配（防国服 OCR 粘连/掉字）
     name = next((r for r in rows if r["text"] in friend_names), None)
-    # 「取消」的 OCR 常常读不出（艺术字），所以用「标题 外出 + 事件進度/友人名」当界面判据，
+    if name is None:
+        name = next((r for r in rows if any(fn and fn in r["text"] for fn in friend_names)), None)
+    # 「取消」的 OCR 常常读不出（艺术字），所以用「标题 外出 + 事件进度/友人名」当界面判据，
     # 取消按钮的位置退化成视觉找白底圆角按钮（和上游一样：不确定就不给点）
-    has_body = any(r["text"] in ("事件進度", "友情槽", "情誼量條") for r in rows) or name is not None
+    _body_words = ("事件進度", "事件进度", "友情槽", "情誼量條", "情谊量条", "羁绊槽", "羈絆槽", "羁绊量条")
+    has_body = any(any(w in r["text"] for w in _body_words) for r in rows) or name is not None
     if title is None or not has_body:
         return {"ok": False, "reason": "not_outing_chooser", "rows": rows}
     cancel_point = None

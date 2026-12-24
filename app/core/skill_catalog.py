@@ -70,7 +70,7 @@ _TRAD_TO_SIMP_PAIRS = (
     ("揮", "挥"), ("展", "展"), ("現", "现"), ("實", "实"), ("際", "际"),
     ("應", "应"), ("變", "变"), ("轉", "转"), ("換", "换"), ("讓", "让"),
     ("絕", "绝"), ("對", "对"), ("壓", "压"), ("倒", "倒"), ("獨", "独"),
-    ("占", "占"), ("奪", "夺"), ("取", "取"), ("獲", "获"), ("得", "得"),
+    ("占", "占"), ("奪", "夺"), ("搶", "抢"), ("取", "取"), ("獲", "获"), ("得", "得"),
     ("給", "给"), ("與", "与"), ("從", "从"), ("來", "来"), ("去", "去"),
     ("處", "处"), ("所", "所"), ("點", "点"), ("線", "线"), ("面", "面"),
     ("邊", "边"), ("緣", "缘"), ("際", "际"), ("間", "间"), ("當", "当"),
@@ -239,6 +239,29 @@ _PHRASE_MAP: list[tuple[str, str]] = [
 
 # 常见符号/OCR 错字统一
 _RE_STRIP_NOISE = re.compile(r"[\s·•・`~_\-—–'\"“”‘’\[\]（）()【】<>《》]")
+_RE_DESC_TAGS = re.compile(r"<([^>]+)>")
+
+
+def _infer_tags_from_desc(desc: str) -> tuple[list[str], list[str]]:
+    """从技能描述尖括号标签 `<...>` 兜底解析距离与跑法，补齐极少数目录漏标。"""
+    if not desc or "<" not in desc:
+        return [], []
+    dists: list[str] = []
+    styles: list[str] = []
+    for tag in _RE_DESC_TAGS.findall(desc):
+        for cn, key in (("短距离", "short"), ("英里", "mile"), ("中距离", "middle"), ("长距离", "long")):
+            if cn in tag and key not in dists:
+                dists.append(key)
+        for cn, key in (
+            ("领跑", "leader"),
+            ("跟前", "front"),
+            ("前列", "front"),
+            ("居中", "betweener"),
+            ("后追", "chaser"),
+        ):
+            if cn in tag and key not in styles:
+                styles.append(key)
+    return dists, styles
 
 
 def normalize_skill_text(text: str | None) -> str:
@@ -282,6 +305,12 @@ class SkillCatalog:
             name = str(raw.get("name") or "").strip()
             if not name:
                 continue
+            # 兜底补齐极少数 desc 含 <距离/跑法> 标签但元数据标为 ["any"] 的条目
+            desc_dists, desc_styles = _infer_tags_from_desc(str(raw.get("desc") or ""))
+            if desc_dists and (not raw.get("distance") or raw.get("distance") == ["any"]):
+                raw = {**raw, "distance": desc_dists}
+            if desc_styles and (not raw.get("style") or raw.get("style") == ["any"]):
+                raw = {**raw, "style": desc_styles}
             self.skills.append(raw)
             self.by_name[name] = raw
             n_key = normalize_skill_text(name)

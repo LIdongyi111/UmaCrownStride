@@ -48,7 +48,7 @@ class PlannedPurchase:
 
     name: str
     cost: int
-    tier: str  # "must" | "priority" | "auto" | "lower_prereq"
+    tier: str  # "must" | "priority" | "auto" | "fallback" | "lower_prereq"
     discount_pct: int
     eval_score: int
     value_ratio: float
@@ -67,6 +67,8 @@ class SkillPlan:
     selected: list[PlannedPurchase] = field(default_factory=list)
     skipped: list[dict[str, Any]] = field(default_factory=list)
     summary_lines: list[str] = field(default_factory=list)
+    min_unbought_cost: int | None = None
+    pt_exhausted: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -74,6 +76,8 @@ class SkillPlan:
             "available_pt": self.available_pt,
             "spent_pt": self.spent_pt,
             "remaining_pt": self.remaining_pt,
+            "min_unbought_cost": self.min_unbought_cost,
+            "pt_exhausted": self.pt_exhausted,
             "selected": [
                 {
                     "name": p.name,
@@ -112,20 +116,33 @@ def extract_good_aptitudes(
                 if aptitudes[idx] in _APT_GRADE_GOOD:
                     good_styles.add(key)
     elif isinstance(aptitudes, Mapping):
+        # 兼容 state["aptitude"] 的嵌套结构 {"distance": {...}, "style": {...}} 与扁平字典
+        dist_src = aptitudes.get("distance") if isinstance(aptitudes.get("distance"), Mapping) else aptitudes
+        style_src = aptitudes.get("style") if isinstance(aptitudes.get("style"), Mapping) else aptitudes
         if not good_dists:
             for key in ("short", "mile", "middle", "long"):
-                if aptitudes.get(key) in _APT_GRADE_GOOD:
+                if dist_src.get(key) in _APT_GRADE_GOOD or aptitudes.get(key) in _APT_GRADE_GOOD:
                     good_dists.add(key)
-            # 兼容中文键名
-            for cn, en in (("短距离", "short"), ("英里", "mile"), ("中距离", "middle"), ("长距离", "long")):
-                if aptitudes.get(cn) in _APT_GRADE_GOOD:
+            # 兼容简繁中文键名
+            for cn, en in (
+                ("短距离", "short"), ("短距離", "short"),
+                ("英里", "mile"), ("一哩", "mile"),
+                ("中距离", "middle"), ("中距離", "middle"),
+                ("长距离", "long"), ("長距離", "long"),
+            ):
+                if dist_src.get(cn) in _APT_GRADE_GOOD or aptitudes.get(cn) in _APT_GRADE_GOOD:
                     good_dists.add(en)
         if not good_styles:
             for key in ("leader", "front", "betweener", "chaser"):
-                if aptitudes.get(key) in _APT_GRADE_GOOD:
+                if style_src.get(key) in _APT_GRADE_GOOD or aptitudes.get(key) in _APT_GRADE_GOOD:
                     good_styles.add(key)
-            for cn, en in (("领跑", "leader"), ("逃", "leader"), ("跟前", "front"), ("先", "front"), ("居中", "betweener"), ("差", "betweener"), ("后追", "chaser"), ("追", "chaser")):
-                if aptitudes.get(cn) in _APT_GRADE_GOOD:
+            for cn, en in (
+                ("领跑", "leader"), ("領頭", "leader"), ("逃", "leader"),
+                ("跟前", "front"), ("前列", "front"), ("先", "front"),
+                ("居中", "betweener"), ("差", "betweener"),
+                ("后追", "chaser"), ("後追", "chaser"), ("追", "chaser"),
+            ):
+                if style_src.get(cn) in _APT_GRADE_GOOD or aptitudes.get(cn) in _APT_GRADE_GOOD:
                     good_styles.add(en)
 
     return good_dists, good_styles
@@ -160,6 +177,11 @@ def _compute_value_ratio(entry: Mapping[str, Any] | None, cost: int, discount_pc
     return eval_score, ratio
 
 
+def _price_discount_sort_key(total_cost: int, discount_pct: int, eval_score: int) -> tuple[int, int, int]:
+    """便宜优先排序键：实际折后价越低越先买；同价时启发等级/打折%越高越先买；仍同则评价分高者先。"""
+    return (int(total_cost), -max(0, int(discount_pct)), -max(0, int(eval_score)))
+
+
 def plan_skill_purchases(
     available_pt: int,
     observed_rows: Sequence[ObservedSkillRow | Mapping[str, Any]],
@@ -175,8 +197,9 @@ def plan_skill_purchases(
     avail = max(0, int(available_pt))
     is_mid = phase == "mid"
 
-    # 归一化观测行，并用目录绑定唯一标准名
+    # 归一化观测行，并用目录绑定唯一标准名；未进词库但有清晰价格的行记入 unknown_by_name 用于终极花光兜底
     by_name: dict[str, tuple[ObservedSkillRow, dict[str, Any] | None]] = {}
+    unknown_by_name: dict[str, ObservedSkillRow] = {}
     acquired_names: set[str] = set()
     skipped: list[dict[str, Any]] = []
 
@@ -199,7 +222,30 @@ def plan_skill_purchases(
         )
         matched = cat.resolve_ocr(row.name, rarity_hint=row.rarity_hint, cost_hint=row.cost)
         if matched is None:
-            skipped.append({"name": row.name or row.ocr_raw, "reason": "unrecognized_ocr"})
+            raw_clean = (row.name or row.ocr_raw or "").strip()
+            if (
+                not row.acquired
+                and row.plus_available
+                and row.cost is not None
+                and row.cost > 0
+                and len(normalize_skill_text(raw_clean)) >= 2
+            ):
+                prev_u = unknown_by_name.get(raw_clean)
+                if prev_u is None or row.cost < (prev_u.cost or 99999):
+                    unknown_by_name[raw_clean] = ObservedSkillRow(
+                        name=raw_clean,
+                        cost=int(row.cost),
+                        acquired=False,
+                        plus_available=True,
+                        discount_pct=max(0, min(40, int(row.discount_pct or 0))),
+                        rarity_hint=row.rarity_hint,
+                        page_index=row.page_index,
+                        row_index=row.row_index,
+                        ocr_raw=row.ocr_raw or raw_clean,
+                        confidence=0.0,
+                    )
+            else:
+                skipped.append({"name": raw_clean, "reason": "unrecognized_ocr"})
             continue
         entry = matched["skill"]
         std_name = entry["name"]
@@ -334,41 +380,53 @@ def plan_skill_purchases(
             spent += c
         return True
 
-    # === 档位 ①：必点技能（严格按手工顺序） ===
+    # === 档位 ①：必点技能（无视价格、打折与跑法/距离过滤，严格按手工顺序） ===
     for nm in must_list:
         _try_buy(nm, "must", "① 必点技能")
 
-    # === 档位 ②：优先技能 ===
-    prio_candidates = [nm for nm in prio_list if nm in by_name and nm not in chosen_names]
+    # === 档位 ②：优先技能（受跑法/距离过滤，默认按折后价从低到高、同价高启发优先） ===
+    prio_candidates: list[str] = []
+    for nm in prio_list:
+        if nm not in by_name or nm in chosen_names:
+            continue
+        if cfg["filter_by_aptitude"]:
+            ok_apt, why = _aptitude_matches(by_name[nm][1], good_dists, good_styles)
+            if not ok_apt:
+                skipped.append({"name": nm, "reason": f"priority_{why}"})
+                continue
+        prio_candidates.append(nm)
+
     if cfg["priority_sort_mode"] == "cheapest":
-        prio_candidates.sort(
-            key=lambda nm: (
-                (_build_bundle(nm)[1] if _build_bundle(nm) else 99999),
-                -_compute_value_ratio(by_name[nm][1], int(by_name[nm][0].cost or 1), by_name[nm][0].discount_pct)[0],
-            )
-        )
+        def _prio_cheap_key(nm: str) -> tuple[int, int, int]:
+            b = _build_bundle(nm)
+            tc = b[1] if b else 99999
+            row, ent = by_name[nm]
+            ev, _ = _compute_value_ratio(ent, max(1, tc), row.discount_pct)
+            return _price_discount_sort_key(tc, row.discount_pct, ev)
+
+        prio_candidates.sort(key=_prio_cheap_key)
     elif cfg["priority_sort_mode"] == "value":
-        def _prio_val_key(nm: str) -> float:
+        def _prio_val_key(nm: str) -> tuple[float, int, int]:
             b = _build_bundle(nm)
             if not b:
-                return -1.0
+                return (99999.0, 99999, 0)
             _, tc = b
             row, ent = by_name[nm]
             _, ratio = _compute_value_ratio(ent, max(1, tc), row.discount_pct)
-            return ratio
+            return (-ratio, tc, -row.discount_pct)
 
-        prio_candidates.sort(key=_prio_val_key, reverse=True)
+        prio_candidates.sort(key=_prio_val_key)
 
     for nm in prio_candidates:
         _try_buy(nm, "priority", f"② 优先技能({cfg['priority_sort_mode']})")
 
-    # === 档位 ③：终局自动按价格/性价比扫尾 ===
+    # === 档位 ③：终局符合跑法/距离与通用的自动扫尾（含单圈→双圈与绿技能） ===
     if not is_mid and cfg["auto_fill_mode"] != "none" and budget > 0:
-        # 多轮贪心：每次重新评估未选技能（因为买完白技能后，上位金技能边际成本会立刻下降！）
+        # 多轮贪心：每次重新评估未选技能（因为买完白技能/单圈后，上位金技能/双圈边际成本会立刻下降）
         for _ in range(len(by_name) + 1):
             if budget <= 0:
                 break
-            cands: list[tuple[float, int, str, str]] = []
+            cands: list[tuple[tuple[Any, ...], str, str]] = []
             for nm, (row, ent) in by_name.items():
                 if nm in chosen_names or nm in acquired_names or nm in blacklist_set:
                     continue
@@ -394,19 +452,96 @@ def plan_skill_purchases(
                 if cfg["min_eval_value_ratio"] > 0 and ratio < cfg["min_eval_value_ratio"]:
                     continue
                 if cfg["auto_fill_mode"] == "cheapest_first":
-                    sort_key = -float(tc) + (ev / 100000.0)
-                    reason = f"③ 便宜优先({tc}Pt)"
+                    sort_key = _price_discount_sort_key(tc, row.discount_pct, ev)
+                    disc_s = f", -{row.discount_pct}%" if row.discount_pct else ""
+                    reason = f"③ 便宜优先({tc}Pt{disc_s})"
                 else:
-                    sort_key = ratio
+                    sort_key = (-ratio, tc, -row.discount_pct)
                     reason = f"③ 性价比优先({ratio:.2f}分/Pt, {tc}Pt)"
-                cands.append((sort_key, -tc, nm, reason))
+                cands.append((sort_key, nm, reason))
 
             if not cands:
                 break
-            cands.sort(key=lambda x: (x[0], x[1]), reverse=True)
-            _, _, best_nm, best_reason = cands[0]
+            cands.sort(key=lambda x: x[0])
+            _, best_nm, best_reason = cands[0]
             if not _try_buy(best_nm, "auto", best_reason):
                 break
+
+    # === 档位 ④：终极花光 Pt 兜底铁律（仅当①②③全部买光或买不起时，用其他跑法/距离或新技能便宜优先买光） ===
+    if not is_mid and cfg["auto_fill_mode"] != "none" and budget > 0:
+        for _ in range(len(by_name) + len(unknown_by_name) + 1):
+            if budget <= 0:
+                break
+            fb_cands: list[tuple[tuple[int, int, int], str, bool, str]] = []
+            for nm, (row, ent) in by_name.items():
+                if nm in chosen_names or nm in acquired_names or nm in blacklist_set:
+                    continue
+                b = _build_bundle(nm)
+                if b is None:
+                    continue
+                _, tc = b
+                if tc > budget or tc <= 0:
+                    continue
+                ev, _ = _compute_value_ratio(ent, tc, row.discount_pct)
+                disc_s = f", -{row.discount_pct}%" if row.discount_pct else ""
+                fb_cands.append((_price_discount_sort_key(tc, row.discount_pct, ev), nm, False, f"④ 花光Pt兜底({tc}Pt{disc_s})"))
+
+            for u_nm, u_row in unknown_by_name.items():
+                if u_nm in chosen_names or u_nm in blacklist_set:
+                    continue
+                tc = int(u_row.cost or 0)
+                if tc <= 0 or tc > budget:
+                    continue
+                disc_s = f", -{u_row.discount_pct}%" if u_row.discount_pct else ""
+                # 未知词库技能排在同价已知技能之后
+                fb_cands.append((_price_discount_sort_key(tc, u_row.discount_pct, 0), u_nm, True, f"④ 未知技兜底({tc}Pt{disc_s})"))
+
+            if not fb_cands:
+                break
+            fb_cands.sort(key=lambda x: x[0])
+            _, best_nm, is_unknown, best_reason = fb_cands[0]
+            if not is_unknown:
+                if not _try_buy(best_nm, "fallback", best_reason):
+                    break
+            else:
+                u_row = unknown_by_name[best_nm]
+                c = int(u_row.cost or 0)
+                selected.append(
+                    PlannedPurchase(
+                        name=best_nm,
+                        cost=c,
+                        tier="fallback",
+                        discount_pct=u_row.discount_pct,
+                        eval_score=0,
+                        value_ratio=0.0,
+                        reason=best_reason,
+                        bundled_for=None,
+                        page_index=u_row.page_index,
+                        row_index=u_row.row_index,
+                    )
+                )
+                chosen_names.add(best_nm)
+                budget -= c
+                spent += c
+
+    # 计算剩余未购（非黑名单）技能的最低价格，用于检验「残余Pt买不起任何技能」铁律
+    remaining = max(0, avail - spent)
+    unbought_costs: list[int] = []
+    for nm, (row, ent) in by_name.items():
+        if nm in chosen_names or nm in acquired_names or nm in blacklist_set:
+            continue
+        b = _build_bundle(nm)
+        if b is not None and b[1] > 0:
+            unbought_costs.append(b[1])
+        elif row.plus_available and row.cost and row.cost > 0:
+            unbought_costs.append(int(row.cost))
+    for u_nm, u_row in unknown_by_name.items():
+        if u_nm in chosen_names or u_nm in blacklist_set:
+            continue
+        if u_row.cost and u_row.cost > 0:
+            unbought_costs.append(int(u_row.cost))
+    min_unbought_cost = min(unbought_costs) if unbought_costs else None
+    pt_exhausted = (min_unbought_cost is None) or (remaining < min_unbought_cost)
 
     # 记录被黑名单/适性跳过的条目以便日志透明展示
     for nm, (row, ent) in by_name.items():
@@ -419,9 +554,8 @@ def plan_skill_purchases(
             if not ok_apt:
                 skipped.append({"name": nm, "reason": why})
 
-    remaining = max(0, avail - spent)
     summary_lines = [
-        f"[skill-plan] phase={phase} 可用Pt={avail} 计划花费={spent} 剩余={remaining} 拟购={len(selected)}个"
+        f"[skill-plan] phase={phase} 可用Pt={avail} 计划花费={spent} 剩余={remaining} 拟购={len(selected)}个 最低未购价={min_unbought_cost} 铁律达标={pt_exhausted}"
     ]
     for idx, item in enumerate(selected, 1):
         disc = f" -{item.discount_pct}%" if item.discount_pct else ""
@@ -437,4 +571,6 @@ def plan_skill_purchases(
         selected=selected,
         skipped=skipped,
         summary_lines=summary_lines,
+        min_unbought_cost=min_unbought_cost,
+        pt_exhausted=pt_exhausted,
     )

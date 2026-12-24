@@ -55,6 +55,53 @@ def is_continue(point: tuple[int, int] | None) -> bool:
     return not (point[1] >= BOTTOM_BAR_Y and point[0] <= BOTTOM_BAR_X)
 
 
+def _find_landscape_green_confirm(rgb) -> tuple[int, int] | None:
+    """在横屏画面（如 1280x720 演唱会「跳过确认」弹窗）下半屏右侧定位绿色「确定」按钮。"""
+    import cv2
+    import numpy as np
+
+    h_img, w_img = rgb.shape[:2]
+    if w_img <= h_img:
+        return None
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    mask = (
+        (hsv[:, :, 0] >= 35)
+        & (hsv[:, :, 0] <= 78)
+        & (hsv[:, :, 1] >= 110)
+        & (hsv[:, :, 2] >= 110)
+    )
+    y0, y1 = int(h_img * 0.55), int(h_img * 0.92)
+    x0 = int(w_img * 0.45)
+    roi = mask[y0:y1, x0:w_img].astype(np.uint8)
+    num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(roi, connectivity=8)
+    best_pt: tuple[int, int] | None = None
+    best_area = 0
+    for idx in range(1, num_labels):
+        area = int(stats[idx, cv2.CC_STAT_AREA])
+        bw = int(stats[idx, cv2.CC_STAT_WIDTH])
+        bh = int(stats[idx, cv2.CC_STAT_HEIGHT])
+        if area >= 5000 and bw >= 120 and bh >= 35 and area > best_area:
+            best_area = area
+            best_pt = (x0 + int(round(centroids[idx][0])), y0 + int(round(centroids[idx][1])))
+    return best_pt
+
+
+def _find_portrait_skip_live_button(p: Path) -> tuple[int, int] | None:
+    """在进入横屏 Live 前的竖屏页，优先寻找「跳过演出 / 跳過演出」按钮，避免点绿按钮看演唱会。"""
+    from app.core import locale_rules as lr, ocr
+
+    try:
+        lines = ocr.ocr_region(p, (20, 920, 700, 1235), scale=2)
+    except Exception:  # noqa: BLE001
+        return None
+    keywords = ("跳过演出", "跳過演出", "跳过演唱会", "跳過演唱會", "跳过live", "跳過live")
+    for ln in lines:
+        txt = lr.compact(ln.text).lower()
+        if any(k in txt for k in keywords):
+            return (int(ln.cx), int(ln.cy))
+    return None
+
+
 def shot(adb: Adb, name: str = "uaf_step.png") -> Path:
     p = IMG / name
     adb.screenshot(p)
@@ -115,19 +162,30 @@ def run_uaf(adb: Adb, *, go: bool = True, wait: float = 0.0, max_seconds: float 
     saw_continue = 0
     deadline = time.monotonic() + max_seconds
     last_ff = 0.0
+    live_skip_attempts = 0
     step = 0
     while time.monotonic() < deadline:
         step += 1
         p = shot(adb, "uaf_step.png")
-        # 0) 横屏演唱会过场（例如第 5 场 U.A.F. 全胜后的胜利 Live）：呼出菜单点跳过
+        # 0) 横屏演唱会过场（例如第 5 场 U.A.F. 全胜后的胜利 Live）：优先识别横屏「跳过确认」绿按钮，否则呼出菜单点跳过
         try:
             rgb = frame_store.read_rgb(p)
             h_img, w_img = rgb.shape[:2]
             if w_img > h_img:
-                print(f"[{step}] 检测到横屏演唱会画面 ({w_img}x{h_img}) → 呼出右下菜单并点「跳過」")
-                adb.tap(w_img // 2, h_img // 2, settle=0.45)
-                adb.tap(int(w_img * 0.946), int(h_img * 0.910), settle=0.60)
-                adb.tap(int(w_img * 0.940), int(h_img * 0.579), settle=1.20)
+                live_skip_attempts += 1
+                g_live = _find_landscape_green_confirm(rgb)
+                if g_live is not None:
+                    # 勾选「今后不再弹出该提示」复选框（1280x720 实测 (525, 433)）再点绿色「确定」
+                    cb_x, cb_y = int(w_img * 0.410), int(h_img * 0.601)
+                    print(f"[{step}] 横屏演唱会跳过确认窗 → 勾不再弹出 ({cb_x},{cb_y}) 并点确定 {g_live}")
+                    adb.tap(cb_x, cb_y, settle=0.25)
+                    adb.tap(*g_live, settle=1.0)
+                else:
+                    print(f"[{step}] 检测到横屏演唱会画面 ({w_img}x{h_img}, 第 {live_skip_attempts} 次) → 呼出菜单并点跳过")
+                    adb.tap(w_img // 2, h_img // 2, settle=0.45)
+                    adb.tap(int(w_img * 0.946), int(h_img * 0.910), settle=0.60)
+                    adb.tap(int(w_img * 0.940), int(h_img * 0.579), settle=1.50)
+                time.sleep(0.6)
                 continue
         except Exception:  # noqa: BLE001
             pass
@@ -145,13 +203,27 @@ def run_uaf(adb: Adb, *, go: bool = True, wait: float = 0.0, max_seconds: float 
             print(f"[{step}] 仍在舞台页 → 再点一次「上場」")
             adb.tap(*STAGE_BTN, settle=0.45)
             continue
-        # 3.5) 事件对话框（走策略引擎）
+        # 3.5) 事件对话框（走策略引擎，读取 state.json 注入卡组与体力上下文）
         try:
             info = _events.parse_event(p)
             if info.get("is_event"):
                 opts = info.get("options") or []
                 if opts:
-                    d = _events.decide_with_strategy(info, context={}, strategy=load_strategy_config())
+                    import json as _json
+
+                    ev_ctx: dict = {}
+                    st_path = ROOT / "runtime" / "state.json"
+                    if st_path.is_file():
+                        try:
+                            st = _json.loads(st_path.read_text(encoding="utf-8"))
+                            mx = st.get("maxVital") or 100
+                            if isinstance(st.get("vital"), (int, float)) and mx:
+                                ev_ctx["vitality"] = round(float(st["vital"]) * 100.0 / float(mx), 1)
+                                ev_ctx["max_vitality"] = float(mx)
+                            ev_ctx["deck_card_ids"] = [str(c) for c in (st.get("cardId") or []) if c]
+                        except Exception:  # noqa: BLE001
+                            pass
+                    d = _events.decide_with_strategy(info, context=ev_ctx, strategy=load_strategy_config())
                     if d.get("action") == "pause":
                         print(f"[stop] 大会后事件触发暂停策略：{d.get('reason')}")
                         return 1
@@ -166,8 +238,15 @@ def run_uaf(adb: Adb, *, go: bool = True, wait: float = 0.0, max_seconds: float 
                 continue
         except Exception:  # noqa: BLE001
             pass
-        # 4) 绿色「繼續」
+        # 4) 绿色「繼續」（若当前是进入 Live 前的竖屏页且有「跳过演出」，优先点「跳过演出」避免进横屏演唱会）
         g = uaf.find_green_button(p)
+        if g is not None:
+            skip_live = _find_portrait_skip_live_button(p)
+            if skip_live is not None:
+                print(f"[{step}] 检测到竖屏「跳过演出」按钮 {skip_live} → 直接跳过演出")
+                adb.tap(*skip_live, settle=0.5)
+                last_ff = time.monotonic()
+                continue
         if is_continue(g):
             print(f"[{step}] 继续按钮 {g} → 点它")
             adb.tap(*g, settle=SETTLE)

@@ -184,8 +184,8 @@
     must_buy: [],
     priority_buy: [],
     blacklist: [],
-    priority_sort_mode: "manual",
-    auto_fill_mode: "value_per_pt",
+    priority_sort_mode: "cheapest",
+    auto_fill_mode: "cheapest_first",
     bundle_lower_for_upper: true,
     filter_by_aptitude: true,
     preferred_distances: [],
@@ -569,6 +569,8 @@
   let fixedPickerMode = "uma"; // "uma" | "card"
   let fixedPickerSlot = 0;
   let fixedPickerCardType = "";
+  let fixedPickerOnPick = null;
+  let fixedPickerCurrentId = null;
 
   async function ensureCnCatalogForFixedDeck() {
     if (cnCatalogCache && (cnCatalogCache.umas.length || cnCatalogCache.cards.length)) return cnCatalogCache;
@@ -594,7 +596,9 @@
     const q = (byId("fixedPickerSearch")?.value || "").trim().toLowerCase();
     const isUma = fixedPickerMode === "uma";
     const rawList = isUma ? cnCatalogCache.umas : cnCatalogCache.cards;
-    const curId = isUma ? Number(fixedDeckState.umaId) : Number(fixedDeckState.cards[fixedPickerSlot]?.id || 0);
+    const curId = fixedPickerCurrentId !== null
+      ? Number(fixedPickerCurrentId)
+      : (isUma ? Number(fixedDeckState.umaId) : Number(fixedDeckState.cards[fixedPickerSlot]?.id || 0));
 
     const matched = [];
     for (let i = 0; i < rawList.length; i++) {
@@ -645,19 +649,25 @@
       btn.addEventListener("click", () => {
         const picked = Number(btn.dataset.fpPick) || 0;
         if (picked > 0) {
-          if (isUma) fixedDeckState.umaId = picked;
-          else fixedDeckState.cards[fixedPickerSlot].id = picked;
-          renderFixedDeckUI();
+          if (typeof fixedPickerOnPick === "function") {
+            fixedPickerOnPick(picked);
+          } else {
+            if (isUma) fixedDeckState.umaId = picked;
+            else fixedDeckState.cards[fixedPickerSlot].id = picked;
+            renderFixedDeckUI();
+          }
         }
         closeFixedPicker();
       });
     });
   }
 
-  async function openFixedPicker(mode, slotIdx = 0) {
+  async function openFixedPicker(mode, slotIdx = 0, opts = null) {
     fixedPickerMode = mode;
     fixedPickerSlot = slotIdx;
     fixedPickerCardType = "";
+    fixedPickerOnPick = opts && typeof opts.onPick === "function" ? opts.onPick : null;
+    fixedPickerCurrentId = opts && opts.currentId !== undefined ? Number(opts.currentId) : null;
     const modal = byId("fixedDeckPickerModal");
     if (!modal) return;
     const title = byId("fixedPickerTitle");
@@ -683,6 +693,8 @@
   function closeFixedPicker() {
     byId("fixedDeckPickerModal")?.classList.add("hidden");
     document.body.style.overflow = "";
+    fixedPickerOnPick = null;
+    fixedPickerCurrentId = null;
   }
 
   function renderFixedDeckUI() {
@@ -1006,8 +1018,8 @@
       must_buy: must,
       priority_buy: prio,
       blacklist: bl,
-      priority_sort_mode: ["manual", "cheapest", "value"].includes(s.priority_sort_mode) ? s.priority_sort_mode : "manual",
-      auto_fill_mode: ["value_per_pt", "cheapest_first", "none"].includes(s.auto_fill_mode) ? s.auto_fill_mode : "value_per_pt",
+      priority_sort_mode: ["manual", "cheapest", "value"].includes(s.priority_sort_mode) ? s.priority_sort_mode : "cheapest",
+      auto_fill_mode: ["value_per_pt", "cheapest_first", "none"].includes(s.auto_fill_mode) ? s.auto_fill_mode : "cheapest_first",
       bundle_lower_for_upper: s.bundle_lower_for_upper !== false,
       filter_by_aptitude: s.filter_by_aptitude !== false,
       preferred_distances: Array.isArray(s.preferred_distances) ? s.preferred_distances : [],
@@ -1269,10 +1281,18 @@
     setVal("skMidBeforeRacePt", skillConfig.mid_career_before_race_pt ?? 600);
     setVal("skMidMinDiscount", skillConfig.mid_career_min_discount ?? 20);
     setVal("skMidReservePt", skillConfig.mid_career_reserve_pt ?? 150);
-    setVal("skPrioSortMode", skillConfig.priority_sort_mode || "manual");
-    setVal("skAutoFillMode", skillConfig.auto_fill_mode || "value_per_pt");
+    setVal("skPrioSortMode", skillConfig.priority_sort_mode || "cheapest");
+    setVal("skAutoFillMode", skillConfig.auto_fill_mode || "cheapest_first");
     setChk("skBundleLower", skillConfig.bundle_lower_for_upper);
     setChk("skFilterApt", skillConfig.filter_by_aptitude);
+    const distSet = new Set(skillConfig.preferred_distances || []);
+    document.querySelectorAll("input[data-sk-dist]").forEach((el) => {
+      el.checked = distSet.has(el.dataset.skDist);
+    });
+    const styleSet = new Set(skillConfig.preferred_styles || []);
+    document.querySelectorAll("input[data-sk-style]").forEach((el) => {
+      el.checked = styleSet.has(el.dataset.skStyle);
+    });
     const midBox = byId("skMidBox");
     if (midBox) midBox.classList.toggle("hidden", !skillConfig.mid_career_enabled);
     renderSkillListsUI();
@@ -1284,6 +1304,12 @@
       .split(",")
       .map((x) => Math.round(Number(x.trim())))
       .filter((n) => n >= 1 && n <= 77);
+    const preferred_distances = Array.from(document.querySelectorAll("input[data-sk-dist]"))
+      .filter((el) => el.checked && el.dataset.skDist)
+      .map((el) => el.dataset.skDist);
+    const preferred_styles = Array.from(document.querySelectorAll("input[data-sk-style]"))
+      .filter((el) => el.checked && el.dataset.skStyle)
+      .map((el) => el.dataset.skStyle);
     skillConfig = normalizeSkillConfig({
       ...skillConfig,
       enabled: Boolean(byId("skEnabled")?.checked),
@@ -1294,10 +1320,12 @@
       mid_career_before_race_pt: Number(byId("skMidBeforeRacePt")?.value) || 0,
       mid_career_min_discount: Number(byId("skMidMinDiscount")?.value) || 0,
       mid_career_reserve_pt: Number(byId("skMidReservePt")?.value) || 0,
-      priority_sort_mode: byId("skPrioSortMode")?.value || "manual",
-      auto_fill_mode: byId("skAutoFillMode")?.value || "value_per_pt",
+      priority_sort_mode: byId("skPrioSortMode")?.value || "cheapest",
+      auto_fill_mode: byId("skAutoFillMode")?.value || "cheapest_first",
       bundle_lower_for_upper: Boolean(byId("skBundleLower")?.checked),
       filter_by_aptitude: Boolean(byId("skFilterApt")?.checked),
+      preferred_distances,
+      preferred_styles,
     });
     return skillConfig;
   }
@@ -1526,9 +1554,9 @@
       });
     }
 
-    // 顶部 3 个子标签切换（权重与点技能 / 引擎与思考 / 训练专属脑子）
+    // 顶部 4 个子标签切换（权重与点技能 / 引擎与思考 / 训练专属脑子 / 模型测分）
     const switchAiSubtab = (target) => {
-      ["weights", "engine", "train"].forEach((k) => {
+      ["weights", "engine", "train", "bench"].forEach((k) => {
         byId(`aiSubtab-${k}`)?.classList.toggle("hidden", k !== target);
       });
       document.querySelectorAll("[data-ai-subtab]").forEach((btn) => {
@@ -1537,6 +1565,9 @@
           ? "px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition bg-slate-900 text-white shadow-sm inline-flex items-center gap-1.5"
           : "px-3.5 py-1.5 rounded-xl text-xs font-bold transition bg-slate-100 hover:bg-slate-200 text-slate-700 inline-flex items-center gap-1.5";
       });
+      if (target === "bench" && window.CrownBenchPanel && typeof window.CrownBenchPanel.onSubtabShow === "function") {
+        window.CrownBenchPanel.onSubtabShow();
+      }
     };
     document.querySelectorAll("[data-ai-subtab]").forEach((btn) => {
       btn.addEventListener("click", () => switchAiSubtab(btn.dataset.aiSubtab));
@@ -1751,6 +1782,12 @@
   window.CrownAiPanel = {
     hydrate,
     updateTrainState,
+    openFixedPicker,
+    ensureCnCatalog: ensureCnCatalogForFixedDeck,
+    getCnCatalog: () => cnCatalogCache,
+    formatCatalogLabel,
+    parseLeadingId,
+    getModels: () => modelsList.slice(),
     getWeightConfig: () => JSON.parse(JSON.stringify(weightConfig)),
     getAiConfig: () => JSON.parse(JSON.stringify(aiConfig)),
   };

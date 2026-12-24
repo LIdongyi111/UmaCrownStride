@@ -16,70 +16,70 @@
     const PRESET_UMAS = [
       {
         id: 'kitasan', name: '北部玄驹', en: '北部玄驹', stars: 5,
-        img: 'assets/asset_05_7bd11a4a3ca5.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         bonuses: ['速 +20%', '耐 +10%'],
         apt: { turf: 'A', dirt: 'G', short: 'E', mile: 'B', mid: 'A', long: 'A', front: 'A', pace: 'B', late: 'C', end: 'G' },
         hiddenRaces: ['皋月赏', '东京优骏', '菊花赏', '有马纪念', '大阪杯', '天皇赏(春)', '宝冢纪念']
       },
       {
         id: 'oguri', name: '小栗帽', en: 'Oguri Cap', stars: 4,
-        img: 'assets/asset_09_dd561e1c90db.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         bonuses: ['速 +20%', '力 +10%'],
         apt: { turf: 'A', dirt: 'B', short: 'E', mile: 'A', mid: 'A', long: 'B', front: 'F', pace: 'A', late: 'A', end: 'D' },
         hiddenRaces: ['英里冠军赛', '有马纪念', '安田纪念']
       },
       {
         id: 'duramente', name: '大鸣大放', en: 'Duramente', stars: 3,
-        img: 'assets/asset_10_2ee4795a7541.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         bonuses: ['速 +10%', '力 +10%', '智 +10%'],
         apt: { turf: 'A', dirt: 'G', short: 'G', mile: 'C', mid: 'A', long: 'B', front: 'G', pace: 'B', late: 'A', end: 'A' },
         hiddenRaces: ['皋月赏', '东京优骏']
       },
       {
         id: 'condor', name: '神鹰', en: 'El Condor Pasa', stars: 4,
-        img: 'assets/asset_11_2f407ff6b9f3.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         bonuses: ['速 +20%', '智 +10%'],
         apt: { turf: 'A', dirt: 'B', short: 'F', mile: 'A', mid: 'A', long: 'B', front: 'E', pace: 'A', late: 'A', end: 'C' },
         hiddenRaces: ['NHK英里杯', '日本杯']
       },
       {
         id: 'cafe', name: '曼城茶座', en: 'Manhattan Cafe', stars: 3,
-        img: 'assets/asset_12_f224316818a3.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         bonuses: ['耐 +30%'],
         apt: { turf: 'A', dirt: 'G', short: 'G', mile: 'F', mid: 'B', long: 'A', front: 'G', pace: 'C', late: 'A', end: 'B' },
         hiddenRaces: ['菊花赏', '有马纪念', '天皇赏(春)']
       },
       {
         id: 'teio', name: '东海帝王', en: 'Tokai Teio', stars: 3,
-        img: 'assets/asset_13_d94b1a9266d0.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         bonuses: ['速 +20%', '耐 +10%'],
         apt: { turf: 'A', dirt: 'G', short: 'F', mile: 'E', mid: 'A', long: 'B', front: 'D', pace: 'A', late: 'C', end: 'E' },
         hiddenRaces: ['皋月赏', '东京优骏', '有马纪念']
       },
       {
         id: 'mcqueen', name: '目白麦昆', en: 'Mejiro McQueen', stars: 3,
-        img: 'assets/asset_14_7537fe72bcee.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         bonuses: ['耐 +20%', '智 +10%'],
         apt: { turf: 'A', dirt: 'E', short: 'G', mile: 'F', mid: 'A', long: 'A', front: 'B', pace: 'A', late: 'D', end: 'F' },
         hiddenRaces: ['菊花赏', '天皇赏(春)', '宝冢纪念']
       },
       {
         id: 'spe', name: '特别周', en: 'Special Week', stars: 3,
-        img: 'assets/asset_15_ab86e39d3f44.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         bonuses: ['耐 +20%', '智 +10%'],
         apt: { turf: 'A', dirt: 'G', short: 'F', mile: 'C', mid: 'A', long: 'A', front: 'G', pace: 'A', late: 'A', end: 'C' },
         hiddenRaces: ['东京优骏', '日本杯', '天皇赏(春)']
       },
       {
         id: 'suzuka', name: '无声铃鹿', en: 'Silence Suzuka', stars: 3,
-        img: 'assets/asset_16_76da1440addc.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         bonuses: ['速 +20%', '根 +10%'],
         apt: { turf: 'A', dirt: 'G', short: 'D', mile: 'A', mid: 'A', long: 'E', front: 'A', pace: 'C', late: 'E', end: 'G' },
         hiddenRaces: ['宝冢纪念', '每日王冠', '天皇赏(秋)']
       },
       {
         id: 'golshi', name: '黄金船', en: 'Gold Ship', stars: 3,
-        img: 'assets/asset_17_82b858575e5d.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         bonuses: ['耐 +20%', '力 +10%'],
         apt: { turf: 'A', dirt: 'G', short: 'G', mile: 'C', mid: 'A', long: 'A', front: 'G', pace: 'B', late: 'B', end: 'A' },
         hiddenRaces: ['皋月赏', '菊花赏', '宝冢纪念']
@@ -116,7 +116,7 @@
       {
         id: '30188', name: '都留岐凉花', title: 'SSR 友人 · 【共同描绘闪闪的光辉】', type: 'frd', lb: 4,
         aliases: ['凉花', '友凉花', '都留岐', 'UAF友人', 'ryoka'],
-        img: 'assets/asset_18_ad2b90a14ac1.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         events: [
           { name: '射穿的是……', type: '随机事件', options: ['选 1：体力上限+4 / 体力+32 / 干劲+1（解锁外出）', '选 2：耐力+37 / 力量+37 / 对抗意识○ Lv+5（中断外出）'] },
           { name: '忙碌令人开心！', type: '随机事件', options: ['选 1：速度+18 / 羁绊+5', '选 2：体力+24 / 羁绊+5'] },
@@ -130,7 +130,7 @@
       {
         id: '30161', name: '神鹰', title: 'SSR 速度 · 【飞向宏图大志】', type: 'spd', lb: 4,
         aliases: ['速神鹰', '飞鹰', '神鹰', '速鹰', 'el condor pasa'],
-        img: 'assets/asset_19_af66348e1270.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         events: [
           { name: 'Bon appétit♪法国菜！', type: '连续事件', options: ['选 1：速度+5~15 / 加快节奏 Lv+1~3 / 羁绊+5~15', '选 2：体力+15 / 技能Pt+15 / 羁绊+5'] },
           { name: '为了有一天能站上顶点！', type: '连续事件', options: ['无分支：体力+10 / 干劲+1 / 技能Pt+10 / 紧咬不放 Lv+1'] },
@@ -142,7 +142,7 @@
       {
         id: '30178', name: '大鸣大放', title: 'SSR 速度 · 【血脉的胎动】', type: 'spd', lb: 4,
         aliases: ['速大鸣', '大鸣', '大鸣大放', 'duramente'],
-        img: 'assets/asset_20_db15ba7f097d.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         events: [
           { name: 'Vol.1『禁欲的彼岸』', type: '连续事件', options: ['无分支：全属性+5 / 羁绊+10'] },
           { name: 'Vol.2『脉脉相承』', type: '连续事件', options: ['选 1：体力+15 / 速度+15 / 羁绊+5（继续连锁）', '选 2：速度+7 / 力量+7 / 永不放弃 Lv+1（中断连锁）'] },
@@ -154,7 +154,7 @@
       {
         id: '30173', name: '万籁争鸣', title: 'SSR 耐力 · 【大地与我们的ensemble】', type: 'sta', lb: 4,
         aliases: ['万籁', '根万籁', '耐万籁', '万籁争鸣', 'sounds of earth'],
-        img: 'assets/asset_21_932d5360a7cd.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         events: [
           { name: '你是tempo giusto的andante', type: '连续事件', options: ['选 1：耐力+10 / 直线巧者 Lv+2（3段→疾风一文字）', '选 2：毅力+10 / 直线回复 Lv+2（3段→好转一息）'] },
           { name: '从quindicesima到loco……但是……', type: '连续事件', options: ['选 1：体力+10 / 耐力+10 / 毅力+10 / 正向思考（继续）', '选 2：体力+25 / 技能Pt+25（中断连锁）'] },
@@ -166,7 +166,7 @@
       {
         id: '30157', name: '曼城茶座', title: 'SSR 智力 · 【与你共赏的泡沫】', type: 'wis', lb: 4,
         aliases: ['智茶座', '茶座', '咖啡', '曼城茶座', 'manhattan cafe'],
-        img: 'assets/asset_22_f11fcd91dfd4.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         events: [
           { name: '没入寂静', type: '连续事件', options: ['选 1：体力+10 / 耐力+5 / 智力+5（继续连锁）', '选 2：技能Pt+25 / 竖起尾巴 Lv+2（中断连锁）'] },
           { name: '温暖的呼唤声', type: '连续事件', options: ['选 1：体力+15 / 居中弯道○ Lv+1（继续连锁）', '选 2：智力+30 / 技能Pt+15（中断连锁）'] },
@@ -178,7 +178,7 @@
       {
         id: '30187', name: '黄金巨匠', title: 'SSR 根性 · 【唯有君临】', type: 'gut', lb: 4,
         aliases: ['根巨匠', '巨匠', '黄金巨匠', 'orfevre'],
-        img: 'assets/asset_23_ea3ac9870e90.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         events: [
           { name: '王的气质', type: '连续事件', options: ['选 1：干劲+1 / 全属性+3 / 羁绊+10', '选 2：体力+15 / 技能Pt+10 / 羁绊+5'] },
           { name: '王的命令', type: '连续事件', options: ['选 1：毅力+20 / 快速 Lv+1（继续连锁）', '选 2：全属性+3 / 神速 Lv+1（中断连锁）'] },
@@ -190,7 +190,7 @@
       {
         id: '30172', name: '目白麦昆', title: 'SSR 智力 · 【轰出去吧——！！？】', type: 'wis', lb: 4,
         aliases: ['智麦昆', '麦昆', '目白麦昆', 'mcqueen'],
-        img: 'assets/asset_24_b23b46982f2a.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         events: [
           { name: '直球，完投的勇气', type: '连续事件', options: ['无分支：体力+10~15 / 干劲+1 / 羁绊+5~15'] },
           { name: '享受棒球！', type: '连续事件', options: ['无分支：体力+10 / 智力+10 / 阪神赛场○ Lv+2 / 迈向胜利 Lv+2'] },
@@ -202,7 +202,7 @@
       {
         id: '30010', name: '美妙姿势', title: 'SSR 智力 · 【满溢的感谢之情】', type: 'wis', lb: 4,
         aliases: ['智美妙', '美妙', '美妙姿势', 'fine motion'],
-        img: 'assets/asset_25_0e93094056af.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         events: [
           { name: '很棒的♪练习好日子', type: '连续事件', options: ['选 1：智力+5 / 技能Pt+20 / 羁绊+5', '选 2：速度+10 / 耐力+5', '选 3：获得「擅长练习○」 / 羁绊+5'] },
           { name: '很棒的♪演唱会好日子', type: '连续事件', options: ['无分支：体力+10 / 技能Pt+10'] },
@@ -214,7 +214,7 @@
       {
         id: '30016', name: '超级小海湾', title: 'SSR 耐力 · 【一粒的安适感】', type: 'sta', lb: 4,
         aliases: ['耐小海湾', '小海湾', '小溪', '超级小海湾', 'super creek'],
-        img: 'assets/asset_26_2784fcb150f1.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         events: [
           { name: '刚煮好的满满一锅', type: '连续事件', options: ['无分支：体力+10 / 耐力+5'] },
           { name: '煮出浓稠温润好滋味', type: '连续事件', options: ['无分支：耐力+5 / 力量+5'] },
@@ -226,7 +226,7 @@
       {
         id: '30028', name: '北部玄驹', title: 'SSR 速度 · 【被逼近的热情推着】', type: 'spd', lb: 4,
         aliases: ['速北黑', '北黑', '北部玄驹', 'kitasan'],
-        img: 'assets/asset_27_e9ef174249cb.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         events: [
           { name: '追逐闪耀的身影', type: '连续事件', options: ['无分支：干劲+1 / 速力智+2 / 羁绊+5'] },
           { name: '好心终会有好报', type: '连续事件', options: ['选 1：体力+10 / 干劲+1 / 羁绊+5', '选 2：速度+5~10 / 直线巧者 Lv+1~3 / 羁绊+5'] },
@@ -238,7 +238,7 @@
       {
         id: '30146', name: '小栗帽', title: 'SSR 智力 · 【奔跑吧，奔跑啊，奔跑吧！！】', type: 'wis', lb: 4,
         aliases: ['小栗帽', '力小栗帽', '智小栗帽', 'oguri'],
-        img: 'assets/asset_28_86e65992b8a8.webp',
+        img: 'assets/asset_02_e3afd9d22d8f.webp',
         events: [
           { name: '想要听到那句谢谢', type: '连续事件', options: ['无分支：技能Pt+30 / 羁绊+5'] },
           { name: '想化作喜悦的笑容', type: '连续事件', options: ['选 1：体力+10~30 / 速度+10 / 777 Lv+1', '选 2：速度+7 / 智力+7 / 技能Pt+20 / 羁绊+5'] },
@@ -665,9 +665,6 @@
       if (prof.run.initApt) parts.push(`${py} tools/read_aptitude.py`);
       const maxTurns = Number(document.getElementById('inputMaxTurns')?.value) || prof.run.maxTurns || 78;
       let loopCmd = `${py} tools/auto_loop.py --scenario ${sc} --max ${maxTurns} --deck ${prof.activeDeckSlot || 1}`;
-      if (document.getElementById('chkAutoStart')?.checked) {
-        loopCmd += ' --auto-start';
-      }
       if (prof.run.runName && prof.run.runName.trim()) {
         loopCmd += ` --run-name ${prof.run.runName.trim()}`;
       }
@@ -682,9 +679,8 @@
       renderOverview(prof);
       renderStrategy(prof);
       renderRaceScheduler(prof);
-      renderAdvanced(prof);
       renderTools();
-      if (typeof renderAiPanel === 'function') renderAiPanel();
+      if (typeof applyScenarioVisibility === 'function') applyScenarioVisibility();
       switchTab(state.activeTab, false);
       window.lucide && lucide.createIcons();
     }
@@ -820,7 +816,7 @@
             <p class="text-[11px] text-slate-400">当前自动开局在「选择继承马娘」页面会直接沿用游戏里已选好的默认种马，不影响首页开局与策略事件运行。</p>
           </div>
         `;
-        document.getElementById('factorTotalBar').innerHTML = '<span class="text-[11px] text-slate-400">暂未配置</span>';
+        document.getElementById('factorTotalBar').innerHTML = renderBlueFactorBadges(prof);
         const whiteBarEmpty = document.getElementById('whiteFactorTotalBar');
         if (whiteBarEmpty) whiteBarEmpty.innerHTML = '<span class="text-[11px] text-slate-400">暂未配置</span>';
       } else {
@@ -874,6 +870,8 @@
           ).join('') : '<span class="text-[11px] text-slate-400">暂无白因子记录</span>';
         }
       }
+
+      syncBlueFactorInputs(prof);
 
       // 卡组选择 1-10 按钮条（显示编号 + 备注名）
       const slotBar = document.getElementById('deckSlotSelector');
@@ -1363,7 +1361,6 @@
       document.getElementById('strAutoBlockers').checked = !!s.autoBlockers;
       const stopAtEnd = prof.run && prof.run.autoSettle === false;
       s.stopAtEnd = stopAtEnd;
-      document.getElementById('strStopAtEnd').checked = stopAtEnd;
 
       const races = s.customRaces || [];
       const forcedCount = Object.keys(s.forcedRaces || {}).length;
@@ -1381,46 +1378,6 @@
           prof.strategy.customRaces.splice(Number(btn.dataset.delRace), 1);
           saveState();
           renderStrategy(prof);
-        });
-      });
-    }
-
-    function renderAdvanced(prof) {
-      const a = prof.advanced || defaultProfile().advanced;
-      prof.advanced = a;
-      document.getElementById('advHomeThresh').value = a.homeThresh;
-      document.getElementById('advRaceThresh').value = a.raceThresh;
-      document.getElementById('advBuffThresh').value = a.buffThresh;
-      document.getElementById('advMultiScaleOcr').checked = !!a.multiScaleOcr;
-      document.getElementById('advStatGuard').checked = !!a.statGuard;
-      document.getElementById('advEventPolicy').value = a.eventPolicy;
-      document.getElementById('advUnknownAction').value = a.unknownAction;
-      document.getElementById('advMaxFailRate').value = a.maxFailRate;
-      document.getElementById('advConnectTimeout').value = a.connectTimeout;
-      document.getElementById('advSkipRaceAnim').checked = !!a.skipRaceAnim;
-      document.getElementById('advAutoInfirmary').checked = !!a.autoInfirmary;
-      document.getElementById('advSaveShots').checked = !!a.saveShots;
-      document.getElementById('advAutoZip').checked = !!a.autoZip;
-      document.getElementById('advAutoVerify').checked = !!a.autoVerify;
-
-      const kvList = document.getElementById('customKvList');
-      const items = a.customParams || [];
-      kvList.innerHTML = items.length ? items.map((item, idx) => `
-        <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs">
-          <div class="font-mono truncate">
-            <span class="font-semibold text-slate-800">${escapeHtml(item.key)}</span>
-            <span class="text-slate-400 mx-1">=</span>
-            <span class="text-emerald-700">${escapeHtml(item.value)}</span>
-          </div>
-          <button data-del-kv="${idx}" class="text-slate-400 hover:text-rose-600 shrink-0 text-sm font-bold px-1">&times;</button>
-        </div>
-      `).join('') : '<div class="text-xs text-slate-400 py-2">暂无自定义扩展参数</div>';
-
-      kvList.querySelectorAll('[data-del-kv]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          prof.advanced.customParams.splice(Number(btn.dataset.delKv), 1);
-          saveState();
-          renderAdvanced(prof);
         });
       });
     }
@@ -2233,22 +2190,20 @@
       });
     }
 
-    // ================= 运行监控图表与模拟 =================
-    const BENCHMARK_SNAPSHOT = {
-      turn: 77,
-      finished: true,
-      date: '已安全停手 (career_finished)',
-      stats: [1364, 1129, 1270, 1337, 1187],
-      pt: 3341,
-      uaf: [352, 320, 335],
-      fanVerify: 'PASS',
-      runVerify: '待核验（未落盘T77）',
-      logs: [
-        `---------------- 回合 76 → 77（URA决胜系列赛 决胜 · 已安全停手） ----------------\n  读数：剩余 0 · U.A.F. URA · 技能Pt 3341 · 体力 68.4%\n  五维：1364/1129/1270/1337/1187（总 6287）\n  大会：5/5 全部 15/15 满贯 · 友人 5/5 已走完\n  粉丝策略校验：verify_fan_plan_log PASS (0 err)\n  整局日志校验：_verify_run 待执行（turn 77 仅识别终局状态，未单独落盘回合记录）\n  状态：turn 77 赛后识别「培育结束确认」→ 安全停手 (career_finished)`
-      ]
+    // ================= 运行监控图表状态 =================
+    const EMPTY_MONITOR_STATE = {
+      turn: 0,
+      finished: false,
+      date: '等待启动育成',
+      stats: [0, 0, 0, 0, 0],
+      pt: 0,
+      uaf: [0, 0, 0],
+      fanVerify: '待机',
+      runVerify: '未启动',
+      logs: []
     };
 
-    let simState = JSON.parse(JSON.stringify(BENCHMARK_SNAPSHOT));
+    let simState = JSON.parse(JSON.stringify(EMPTY_MONITOR_STATE));
     let statsChart = null;
 
     const barValueLabelsPlugin = {
@@ -2382,55 +2337,21 @@
       });
     }
 
-    document.getElementById('btnSimStep').addEventListener('click', () => {
-      if (simState.finished || simState.turn >= 77) {
-        simState = {
-          turn: 1, finished: false, date: '新手级 7月前半', stats: [260, 185, 220, 210, 195], pt: 180, uaf: [18, 12, 24], fanVerify: '进行中', runVerify: '育成中未校验', logs: []
-        };
-      } else {
-        simState.turn += 1;
-        if (simState.turn >= 77) {
-          simState.finished = true;
-          simState.fanVerify = 'PASS';
-          simState.runVerify = '待核验（未落盘T77）';
-        }
-        const gains = [24, 14, 18, 16, 15].map(g => g + Math.floor(Math.random() * 14));
-        simState.stats = simState.stats.map((v, i) => Math.min(1600, v + gains[i]));
-        simState.pt += 35 + Math.floor(Math.random() * 25);
-        simState.uaf = simState.uaf.map(v => v + Math.floor(Math.random() * 8));
-        simState.date = simState.turn <= 23 ? '新手级 育成中' : simState.turn <= 47 ? '经典级 育成中' : simState.turn <= 71 ? '资深级 育成中' : 'URA决胜系列赛';
-      }
-      const actions = ['速', '耐', '力', '根', '智'];
-      const pick = actions[simState.turn % 5];
-      const entry =
-        `---------------- 回合 ${simState.turn}（${simState.date}） ----------------\n` +
-        `  读数：技能Pt ${simState.pt} · 体力 ${55 + (simState.turn * 7) % 40}%\n` +
-        `  五维：${simState.stats.join('/')}（总 ${simState.stats.reduce((a, b) => a + b, 0)}）\n` +
-        `  UmaAi：推荐 ${pick} · MC 相谈 无 · 执行：确认缎带命中并训练`;
-      simState.logs.unshift(entry);
-      initOrUpdateChart();
-    });
-
-    document.getElementById('btnSimReset').addEventListener('click', () => {
-      simState = JSON.parse(JSON.stringify(BENCHMARK_SNAPSHOT));
-      initOrUpdateChart();
-      showToast('已恢复参考快照 20261217_newcareer3');
-    });
-
     // ================= Tab 切换 =================
     function switchTab(tabName, save = true) {
-      state.activeTab = tabName;
+      const targetTab = document.getElementById(`tab-${tabName}`) ? tabName : 'overview';
+      state.activeTab = targetTab;
       if (save) saveState();
       document.querySelectorAll('.tab-panel').forEach(p => {
-        p.classList.toggle('hidden', p.id !== `tab-${tabName}`);
+        p.classList.toggle('hidden', p.id !== `tab-${targetTab}`);
       });
       document.querySelectorAll('[data-tab]').forEach(btn => {
-        const isActive = btn.dataset.tab === tabName;
+        const isActive = btn.dataset.tab === targetTab;
         btn.classList.toggle('active', isActive);
         if (!isActive) btn.classList.add('text-slate-600');
         else btn.classList.remove('text-slate-600');
       });
-      if (tabName === 'monitor') {
+      if (targetTab === 'monitor') {
         setTimeout(initOrUpdateChart, 30);
       }
     }
@@ -2753,8 +2674,7 @@
       ['strAlarmLimit', 'alarmLimit', 'number'],
       ['strTpRefill', 'tpRefill', 'value'],
       ['strFriendCapTrain', 'friendCapTrain', 'checked'],
-      ['strAutoBlockers', 'autoBlockers', 'checked'],
-      ['strStopAtEnd', 'stopAtEnd', 'checked']
+      ['strAutoBlockers', 'autoBlockers', 'checked']
     ];
     strategyBindings.forEach(([elId, key, kind]) => {
       const el = document.getElementById(elId);
@@ -2763,54 +2683,11 @@
       el.addEventListener(evt, () => {
         const prof = getActiveProfile();
         prof.strategy[key] = kind === 'checked' ? el.checked : kind === 'number' ? Number(el.value) : el.value;
-        if (key === 'stopAtEnd') {
-          prof.run.autoSettle = !el.checked;
-        }
         saveState();
         renderStrategy(prof);
         renderOverview(prof);
         renderHeaderAndSidebar(prof);
       });
-    });
-
-    const advancedBindings = [
-      ['advHomeThresh', 'homeThresh', 'number'],
-      ['advRaceThresh', 'raceThresh', 'number'],
-      ['advBuffThresh', 'buffThresh', 'number'],
-      ['advMultiScaleOcr', 'multiScaleOcr', 'checked'],
-      ['advStatGuard', 'statGuard', 'checked'],
-      ['advEventPolicy', 'eventPolicy', 'value'],
-      ['advUnknownAction', 'unknownAction', 'value'],
-      ['advMaxFailRate', 'maxFailRate', 'number'],
-      ['advConnectTimeout', 'connectTimeout', 'number'],
-      ['advSkipRaceAnim', 'skipRaceAnim', 'checked'],
-      ['advAutoInfirmary', 'autoInfirmary', 'checked'],
-      ['advSaveShots', 'saveShots', 'checked'],
-      ['advAutoZip', 'autoZip', 'checked'],
-      ['advAutoVerify', 'autoVerify', 'checked']
-    ];
-    advancedBindings.forEach(([elId, key, kind]) => {
-      const el = document.getElementById(elId);
-      const evt = kind === 'checked' || el.tagName === 'SELECT' ? 'change' : 'input';
-      el.addEventListener(evt, () => {
-        const prof = getActiveProfile();
-        prof.advanced[key] = kind === 'checked' ? el.checked : kind === 'number' ? Number(el.value) : el.value;
-        saveState();
-      });
-    });
-
-    document.getElementById('btnAddKv').addEventListener('click', () => {
-      const k = document.getElementById('newKvKey').value.trim();
-      const v = document.getElementById('newKvVal').value.trim();
-      if (!k) { showToast('请输入参数名'); return; }
-      const prof = getActiveProfile();
-      prof.advanced.customParams = prof.advanced.customParams || [];
-      prof.advanced.customParams.push({ key: k, value: v || 'true' });
-      document.getElementById('newKvKey').value = '';
-      document.getElementById('newKvVal').value = '';
-      saveState();
-      renderAdvanced(prof);
-      showToast(`已添加扩展参数：${k}`);
     });
 
     [
@@ -3815,67 +3692,9 @@
     updateGlobalHeaderStatus();
 
 
-    // ================= v12 运维与体验增强模块 =================
+    // ================= 运维与辅助交互 =================
     let logFollowEnabled = true;
     let notifyEnabled = false;
-    let baselineRunId = '20261217_newcareer3';
-
-    const RUN_HISTORY = [
-      {
-        id: '20261217_newcareer3',
-        summary: '黄金船 · 国服 U.A.F. 速耐力（卡组1）',
-        date: '2026-12-17 19:42',
-        turn: 77,
-        maxTurn: 77,
-        races: 15,
-        uaf: '5/5 满贯',
-        fans: 312400,
-        pt: 3341,
-        stats: [1364, 1129, 1270, 1337, 1187],
-        stopReason: 'career_finished',
-        fanVerify: 'PASS',
-        runVerify: '待核验（未落盘T77）',
-        archiveSize: '2.4 MB',
-        summaryMd: `# 星冕育成报告 · 20261217_newcareer3\n\n- 角色：黄金船（国服 U.A.F.）\n- 卡组：卡组1 · 速耐力标准编队\n- 回合：77 / 77（URA决胜系列赛 第1名）\n- 五维：1364 / 1129 / 1270 / 1337 / 1187（总计 6,287）\n- 技能Pt（未花）：3,341\n- 比赛：15 场 · 粉丝：312,400 · U.A.F.：5/5 满贯\n- 停手原因：career_finished（识别培育结束确认，安全停手）\n- 粉丝策略校验：PASS (0 err)\n- 整局日志校验：待核验（T77 仅记录终局状态未单独落盘）`,
-        turnsJsonl: `{"turn":75,"date":"第3年 12月下","action":"train_speed","stats":[1328,1112,1245,1315,1164],"pt":3180,"energy":74.2}\n{"turn":76,"date":"URA决胜·半决赛","action":"race_ura_semi","stats":[1346,1120,1258,1326,1176],"pt":3255,"energy":71.0}\n{"turn":77,"date":"URA决胜·决赛","action":"career_end_confirm","stop_reason":"career_finished","stats":[1364,1129,1270,1337,1187],"pt":3341}`
-      },
-      {
-        id: '20261216_newcareer2',
-        summary: '小栗帽 · 国服 U.A.F. 先行（卡组2）',
-        date: '2026-12-16 23:15',
-        turn: 77,
-        maxTurn: 77,
-        races: 13,
-        uaf: '4/5',
-        fans: 268900,
-        pt: 2980,
-        stats: [1298, 1085, 1210, 1265, 1140],
-        stopReason: 'career_finished',
-        fanVerify: 'PASS',
-        runVerify: 'PASS',
-        archiveSize: '2.1 MB',
-        summaryMd: `# 星冕育成报告 · 20261216_newcareer2\n\n- 角色：小栗帽（国服 U.A.F.）\n- 回合：77 / 77（URA决胜 第1名）\n- 五维：1298 / 1085 / 1210 / 1265 / 1140（总计 5,998）\n- 技能Pt（未花）：2,980\n- 比赛：13 场 · 粉丝：268,900 · U.A.F.：4/5\n- 停手原因：career_finished\n- 校验：粉丝策略 PASS · 整局日志 PASS`,
-        turnsJsonl: `{"turn":76,"date":"URA决胜·半决赛","action":"race_ura_semi","stats":[1282,1076,1198,1254,1129],"pt":2890}\n{"turn":77,"date":"URA决胜·决赛","action":"career_end_confirm","stop_reason":"career_finished","stats":[1298,1085,1210,1265,1140],"pt":2980}`
-      },
-      {
-        id: '20261215_testrun1',
-        summary: '东海帝王 · 粉丝策略测试',
-        date: '2026-12-15 16:08',
-        turn: 42,
-        maxTurn: 77,
-        races: 7,
-        uaf: '2/5',
-        fans: 94200,
-        pt: 1410,
-        stats: [812, 654, 730, 690, 645],
-        stopReason: 'unknown_page',
-        fanVerify: 'PASS',
-        runVerify: 'WARN（中断）',
-        archiveSize: '1.2 MB',
-        summaryMd: `# 星冕育成报告 · 20261215_testrun1\n\n- 角色：东海帝王\n- 回合：42 / 77（中途触发未知页面停手）\n- 五维：812 / 654 / 730 / 690 / 645（总计 3,531）\n- 停手原因：unknown_page（活动公告弹窗遮挡）\n- 建议：手动关闭弹窗后可继续育成`,
-        turnsJsonl: `{"turn":41,"date":"第2年 9月下","action":"train_stamina","stats":[812,654,730,690,645],"pt":1410}\n{"turn":42,"date":"第2年 10月上","action":"pause_unknown_page","stop_reason":"unknown_page"}`
-      }
-    ];
 
     function openConfirmActionModal({ title, message, confirmText = '确认', cancelText = '取消', tone = 'amber', onConfirm, onCancel }) {
       const toneCls = tone === 'red'
@@ -3938,124 +3757,7 @@
     }
 
     function syncFinishedBanner() {
-      const banner = document.getElementById('monFinishedBanner');
-      if (!banner) return;
-      const show = careerRunState === 'finished' || !!simState.finished;
-      banner.classList.toggle('hidden', !show);
-      if (show) {
-        const sSum = simState.stats.reduce((a, b) => a + b, 0);
-        const elSum = document.getElementById('monEndStatSum');
-        const elLine = document.getElementById('monEndStatLine');
-        const elPt = document.getElementById('monEndSkillPt');
-        if (elSum) elSum.textContent = sSum.toLocaleString();
-        if (elLine) elLine.textContent = simState.stats.join('/');
-        if (elPt) elPt.textContent = (simState.pt || 0).toLocaleString();
-      }
-    }
-
-    function renderRunHistoryAndCompare() {
-      const tbody = document.getElementById('runHistoryTableBody');
-      const compareBox = document.getElementById('runCompareBox');
-      const baseLbl = document.getElementById('baselineRunLabel');
-      if (!tbody || !compareBox) return;
-
-      const baseRun = RUN_HISTORY.find(r => r.id === baselineRunId) || RUN_HISTORY[0];
-      if (baseLbl) baseLbl.textContent = baseRun.id;
-
-      const curStats = simState.stats || [1364, 1129, 1270, 1337, 1187];
-      const curSum = curStats.reduce((a, b) => a + b, 0);
-      const baseSum = baseRun.stats.reduce((a, b) => a + b, 0);
-      const statNames = ['速', '耐', '力', '毅', '智'];
-      const diffBadge = (d) => {
-        if (d === 0) return '<span class="text-slate-400 font-mono">±0</span>';
-        return d > 0
-          ? `<span class="text-emerald-700 font-mono font-bold">+${d}</span>`
-          : `<span class="text-rose-600 font-mono font-bold">${d}</span>`;
-      };
-
-      compareBox.innerHTML = `
-        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div class="font-bold text-slate-800">基准局 vs 当前实时快照对比</div>
-          <div class="text-[11px] text-slate-500">基准：<span class="font-mono text-amber-800 font-semibold">${escapeHtml(baseRun.id)}</span>（总 ${baseSum.toLocaleString()}） vs 当前（总 ${curSum.toLocaleString()} · 差值 ${diffBadge(curSum - baseSum)}）</div>
-        </div>
-        <div class="grid grid-cols-3 sm:grid-cols-6 gap-2 text-[11px]">
-          ${statNames.map((n, i) => `
-            <div class="p-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between">
-              <span class="font-bold text-slate-600">${n}</span>
-              <span class="font-mono text-slate-900">${curStats[i]} <span class="text-[10px]">(${diffBadge(curStats[i] - baseRun.stats[i])})</span></span>
-            </div>
-          `).join('')}
-          <div class="p-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between">
-            <span class="font-bold text-amber-700">Pt</span>
-            <span class="font-mono text-slate-900">${simState.pt} <span class="text-[10px]">(${diffBadge(simState.pt - baseRun.pt)})</span></span>
-          </div>
-        </div>
-      `;
-
-      tbody.innerHTML = RUN_HISTORY.map(r => {
-        const isBase = r.id === baseRun.id;
-        const sum = r.stats.reduce((a, b) => a + b, 0);
-        const stopCls = r.stopReason === 'career_finished'
-          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-          : (r.stopReason === 'unknown_page' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-slate-100 text-slate-700 border-slate-200');
-        return `
-          <tr class="hover:bg-slate-50/80 transition ${isBase ? 'bg-amber-50/30' : ''}">
-            <td class="py-2.5 pr-3">
-              <div class="flex items-center gap-1.5">
-                <span class="font-mono font-bold text-slate-900">${escapeHtml(r.id)}</span>
-                ${isBase ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">基准</span>' : ''}
-              </div>
-              <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(r.summary)} · ${escapeHtml(r.date)} · 总五维 ${sum.toLocaleString()}</div>
-            </td>
-            <td class="py-2.5 px-2 font-mono font-semibold text-slate-700 whitespace-nowrap">${r.turn}/${r.maxTurn}</td>
-            <td class="py-2.5 px-2 whitespace-nowrap">
-              <div class="font-semibold text-slate-800">${r.races} 场</div>
-              <div class="text-[10px] text-slate-500">${r.fans.toLocaleString()} 粉</div>
-            </td>
-            <td class="py-2.5 px-2 font-semibold text-slate-700 whitespace-nowrap">${escapeHtml(r.uaf)}</td>
-            <td class="py-2.5 px-2 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded border text-[10px] font-mono font-semibold ${stopCls}">${escapeHtml(r.stopReason)}</span></td>
-            <td class="py-2.5 px-2 whitespace-nowrap text-[10px]">
-              <div class="text-emerald-700 font-bold">粉丝: ${escapeHtml(r.fanVerify)}</div>
-              <div class="${r.runVerify === 'PASS' ? 'text-emerald-700' : 'text-amber-700'}">日志: ${escapeHtml(r.runVerify)}</div>
-            </td>
-            <td class="py-2.5 pl-2 text-right whitespace-nowrap space-x-1">
-              ${!isBase ? `<button type="button" data-set-base="${r.id}" class="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-semibold">设为基准</button>` : ''}
-              <button type="button" data-view-summary="${r.id}" class="px-2 py-1 rounded-lg bg-white hover:bg-emerald-50 text-slate-700 border border-slate-200 text-[10px] font-semibold">summary.md</button>
-              <button type="button" data-view-jsonl="${r.id}" class="px-2 py-1 rounded-lg bg-white hover:bg-indigo-50 text-slate-700 border border-slate-200 text-[10px] font-semibold">turns.jsonl</button>
-              <button type="button" data-dl-run="${r.id}" title="下载该局归档（${r.archiveSize} 示例）" class="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-semibold">下载</button>
-            </td>
-          </tr>
-        `;
-      }).join('');
-
-      tbody.querySelectorAll('[data-set-base]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          baselineRunId = btn.dataset.setBase;
-          renderRunHistoryAndCompare();
-          showToast(`已将 ${baselineRunId} 设为对比基准局`);
-        });
-      });
-      tbody.querySelectorAll('[data-view-summary]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const r = RUN_HISTORY.find(x => x.id === btn.dataset.viewSummary);
-          if (r) openFilePreviewModal(`报告预览 · ${r.id}/summary.md`, r.summaryMd, `${r.id}_summary.md`);
-        });
-      });
-      tbody.querySelectorAll('[data-view-jsonl]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const r = RUN_HISTORY.find(x => x.id === btn.dataset.viewJsonl);
-          if (r) openFilePreviewModal(`日志预览 · ${r.id}/turns.jsonl`, r.turnsJsonl, `${r.id}_turns.jsonl`);
-        });
-      });
-      tbody.querySelectorAll('[data-dl-run]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const r = RUN_HISTORY.find(x => x.id === btn.dataset.dlRun);
-          if (!r) return;
-          const payload = JSON.stringify({ run: r, exportedAt: new Date().toISOString() }, null, 2);
-          downloadTextFile(`${r.id}_archive.json`, payload, 'application/json');
-          showToast(`已下载 ${r.id} 归档包`);
-        });
-      });
+      // 真实终局横幅与历史运行列表由 desktop_bridge.js 驱动
     }
 
     function openFilePreviewModal(title, content, filename) {
@@ -4300,25 +4002,7 @@
       copyText('runtime/logs/', '浏览器安全限制无法直接打开本地目录，已复制相对路径：runtime/logs/');
     });
 
-    // 结束页快捷操作
-    document.getElementById('btnEndViewReport').addEventListener('click', () => {
-      const r = RUN_HISTORY[0];
-      openFilePreviewModal(`终局报告 · ${r.id}/summary.md`, r.summaryMd, `${r.id}_summary.md`);
-    });
-    document.getElementById('btnEndViewLog').addEventListener('click', () => {
-      const r = RUN_HISTORY[0];
-      openFilePreviewModal(`终局日志 · ${r.id}/turns.jsonl`, r.turnsJsonl, `${r.id}_turns.jsonl`);
-    });
-    document.getElementById('btnEndDownloadArchive').addEventListener('click', () => {
-      const r = RUN_HISTORY[0];
-      downloadTextFile(`${r.id}_archive.json`, JSON.stringify({ run: r, exportedAt: new Date().toISOString() }, null, 2), 'application/json');
-      showToast('已下载本局终局归档包');
-    });
-    document.getElementById('btnEndNextRun').addEventListener('click', () => {
-      document.getElementById('btnStartCareer').click();
-    });
-
-    // 桌面提醒 & 红线/未知页介入条
+    // 桌面提醒与介入条
     document.getElementById('btnToggleNotify').addEventListener('click', () => {
       if (!notifyEnabled && 'Notification' in window && Notification.permission === 'default') {
         try {
@@ -4332,17 +4016,6 @@
       notifyEnabled = !notifyEnabled;
       document.getElementById('btnToggleNotifyText').textContent = notifyEnabled ? '桌面提醒：开' : '桌面提醒：关';
       showToast(notifyEnabled ? '已开启桌面通知与停手提示音' : '已关闭桌面通知');
-    });
-    document.getElementById('btnSimAlertPopup').addEventListener('click', () => {
-      const box = document.getElementById('monAlertBox');
-      if (box) box.classList.remove('hidden');
-      careerRunState = 'paused';
-      simState.retryCount = (simState.retryCount || 0) + 1;
-      updateCareerControlUI();
-      updateGlobalHeaderStatus();
-      playAlertBeep();
-      triggerDesktopNotify('星冕 · 人工介入提醒', '识别到未知页面或触发安全红线，已自动暂停育成。');
-      showToast('模拟告警：已暂停并播放提示音', 'pout');
     });
     document.getElementById('btnAlertResolved').addEventListener('click', () => {
       document.getElementById('monAlertBox').classList.add('hidden');
@@ -4380,8 +4053,6 @@
 
     // 初始化
     lastSavedSnapshot = JSON.stringify(state);
-    renderRunHistoryAndCompare();
-    syncFinishedBanner();
     updateAutoSaveBadge();
 
 
@@ -4416,38 +4087,10 @@
     })();
 
 
-    // ================= v13 剧本卡带切换 + AI 引擎与权重调参 =================
+    // ================= 剧本卡带切换（AI 与测分面板由 ai_panel.js / bench_panel.js 全权接管） =================
     function ensureAiAndScenarioState() {
       if (!state.env) state.env = { server: 'cn', scenario: 'uaf', device: '127.0.0.1:16384', resolution: '720×1280' };
       if (!state.env.scenario) state.env.scenario = 'uaf';
-      if (!state.ai) {
-        state.ai = {
-          engine: 'custom',
-          maxDepth: 16,
-          radicalFactor: 3,
-          searchSingleMax: 5000,
-          weights: {
-            statScales: [1.0, 1.0, 1.0, 1.0, 1.0],
-            statTargets: [0, 0, 0, 0, 0],
-            statTargetPenalty: 2.0,
-            skillScoreScale: 1.0,
-            ptScoreRateOverride: 0,
-            uafAllWinBonus: 600,
-            uafWinPerColorBonus: 120
-          }
-        };
-      }
-      if (!state.ai.weights) {
-        state.ai.weights = {
-          statScales: [1.0, 1.0, 1.0, 1.0, 1.0],
-          statTargets: [0, 0, 0, 0, 0],
-          statTargetPenalty: 2.0,
-          skillScoreScale: 1.0,
-          ptScoreRateOverride: 0,
-          uafAllWinBonus: 600,
-          uafWinPerColorBonus: 120
-        };
-      }
     }
 
     function applyScenarioVisibility() {
@@ -4466,150 +4109,8 @@
         const scText = sc === 'uaf' ? 'U.A.F. 卡带' : '预留新剧本卡带';
         sub.textContent = `${srvText} · 通用底座 + ${scText}`;
       }
-
-      const cmdSmoke = document.getElementById('cmdTrainSmoke');
-      const cmdFull = document.getElementById('cmdTrainFull');
-      if (cmdSmoke) cmdSmoke.textContent = `python tools/train_pipeline.py --smoke`;
-      if (cmdFull) cmdFull.textContent = `python tools/train_pipeline.py --selfplay --deploy`;
     }
 
-    function buildWeightConfigPayload() {
-      ensureAiAndScenarioState();
-      const w = state.ai.weights;
-      const pen = Number(w.statTargetPenalty || 0);
-      const col = Number(w.uafWinPerColorBonus || 0);
-      const ptRaw = Number(w.ptScoreRateOverride ?? -1);
-      return {
-        fiveStatusWeight: w.statScales.map(Number),
-        fiveStatusTarget: w.statTargets.map(v => Math.round(Number(v) || 0)),
-        fiveStatusBelowTargetPenalty: [pen, pen, pen, pen, pen],
-        skillScoreScale: Number(w.skillScoreScale ?? 1.0),
-        ptScoreRateOverride: ptRaw <= 0 ? -1.0 : ptRaw,
-        uafAllWinBonus: Number(w.uafAllWinBonus || 0),
-        uafWinPerColorBonus: [col, col, col]
-      };
-    }
-
-    function buildAiConfigPayload() {
-      ensureAiAndScenarioState();
-      return {
-        maxDepth: Number(state.ai.maxDepth || 16),
-        radicalFactor: Number(state.ai.radicalFactor ?? 3),
-        searchSingleMax: Number(state.ai.searchSingleMax || 5000)
-      };
-    }
-
-    function renderAiPanel() {
-      ensureAiAndScenarioState();
-      const ai = state.ai;
-      const w = ai.weights;
-
-      // 引擎状态
-      const isCustom = ai.engine !== 'official';
-      const btnCustom = document.getElementById('btnEngineCustom');
-      const btnOfficial = document.getElementById('btnEngineOfficial');
-      const badge = document.getElementById('aiEngineBadge');
-      const modelPath = document.getElementById('aiModelPath');
-      const modelSize = document.getElementById('aiModelSize');
-      if (btnCustom && btnOfficial) {
-        btnCustom.className = `text-left p-3.5 rounded-xl transition space-y-1 ${isCustom ? 'border-2 border-indigo-500 bg-indigo-50/50' : 'border border-slate-200 bg-white hover:border-slate-300'}`;
-        btnOfficial.className = `text-left p-3.5 rounded-xl transition space-y-1 ${!isCustom ? 'border-2 border-indigo-500 bg-indigo-50/50' : 'border border-slate-200 bg-white hover:border-slate-300'}`;
-      }
-      if (badge) badge.textContent = isCustom ? 'custom' : 'official';
-      if (modelPath) modelPath.textContent = isCustom ? 'runtime/umaai_bin/custom/model.onnx' : 'runtime/umaai_bin/official/model.onnx';
-      if (modelSize) modelSize.textContent = isCustom ? '48.6 MB（本地自训）' : '36.2 MB（官方基准）';
-
-      // 搜索参数
-      const isFast = Number(ai.maxDepth) !== 78;
-      const btnFast = document.getElementById('btnDepthFast');
-      const btnDirect = document.getElementById('btnDepthDirect');
-      const depthBadge = document.getElementById('aiDepthBadge');
-      if (btnFast && btnDirect) {
-        btnFast.className = `p-3 rounded-xl text-left transition ${isFast ? 'border-2 border-emerald-500 bg-emerald-50/60' : 'border border-slate-200 bg-white hover:border-emerald-300'}`;
-        btnDirect.className = `p-3 rounded-xl text-left transition ${!isFast ? 'border-2 border-amber-500 bg-amber-50/70' : 'border border-slate-200 bg-white hover:border-amber-300'}`;
-      }
-      if (depthBadge) depthBadge.textContent = `maxDepth = ${isFast ? 16 : 78}`;
-
-      const radSlider = document.getElementById('aiRadicalFactor');
-      const radNum = document.getElementById('aiRadicalFactorNum');
-      if (radSlider && radNum) { radSlider.value = ai.radicalFactor; radNum.value = ai.radicalFactor; }
-
-      const srchSlider = document.getElementById('aiSearchSingleMax');
-      const srchNum = document.getElementById('aiSearchSingleMaxNum');
-      if (srchSlider && srchNum) { srchSlider.value = Math.min(20000, ai.searchSingleMax); srchNum.value = ai.searchSingleMax; }
-
-      // 五维权重与保底目标
-      const grid = document.getElementById('aiFiveStatWeightsGrid');
-      if (grid) {
-        const meta = [
-          { name: '速度', cls: 'text-sky-700 bg-sky-50 border-sky-200' },
-          { name: '耐力', cls: 'text-rose-700 bg-rose-50 border-rose-200' },
-          { name: '力量', cls: 'text-amber-800 bg-amber-50 border-amber-200' },
-          { name: '毅力', cls: 'text-pink-700 bg-pink-50 border-pink-200' },
-          { name: '智力', cls: 'text-emerald-700 bg-emerald-50 border-emerald-200' }
-        ];
-        grid.innerHTML = meta.map((m, i) => `
-          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 grid grid-cols-12 items-center gap-2">
-            <span class="col-span-2 sm:col-span-2 text-center text-[11px] font-bold px-1.5 py-0.5 rounded border ${m.cls}">${m.name}</span>
-            <div class="col-span-5 sm:col-span-5 flex items-center gap-2">
-              <input data-stat-scale-range="${i}" type="range" min="0" max="3" step="0.05" value="${w.statScales[i]}" class="w-full accent-indigo-600" />
-              <input data-stat-scale-num="${i}" type="number" min="0" max="3" step="0.05" value="${w.statScales[i]}" class="w-14 text-right font-mono font-bold bg-white border border-slate-300 rounded px-1 py-0.5 text-[11px]" />
-            </div>
-            <div class="col-span-5 sm:col-span-5 flex items-center justify-end gap-1.5">
-              <span class="text-[10px] text-slate-500 whitespace-nowrap">保底</span>
-              <input data-stat-target="${i}" type="number" min="0" max="2000" step="50" value="${w.statTargets[i]}" class="w-20 text-right font-mono font-bold bg-white border border-slate-300 rounded px-1.5 py-0.5 text-[11px]" />
-            </div>
-          </div>
-        `).join('');
-
-        grid.querySelectorAll('[data-stat-scale-range]').forEach(el => {
-          el.addEventListener('input', () => {
-            const idx = Number(el.dataset.statScaleRange);
-            const val = Number(el.value);
-            state.ai.weights.statScales[idx] = val;
-            const num = grid.querySelector(`[data-stat-scale-num="${idx}"]`);
-            if (num) num.value = val;
-            saveState();
-          });
-        });
-        grid.querySelectorAll('[data-stat-scale-num]').forEach(el => {
-          el.addEventListener('input', () => {
-            const idx = Number(el.dataset.statScaleNum);
-            const val = Math.max(0, Math.min(3, Number(el.value) || 0));
-            state.ai.weights.statScales[idx] = val;
-            const rng = grid.querySelector(`[data-stat-scale-range="${idx}"]`);
-            if (rng) rng.value = val;
-            saveState();
-          });
-        });
-        grid.querySelectorAll('[data-stat-target]').forEach(el => {
-          el.addEventListener('input', () => {
-            const idx = Number(el.dataset.statTarget);
-            state.ai.weights.statTargets[idx] = Math.max(0, Math.min(2000, Number(el.value) || 0));
-            saveState();
-          });
-        });
-      }
-
-      const penEl = document.getElementById('aiStatTargetPenalty');
-      if (penEl) penEl.value = w.statTargetPenalty ?? 2.0;
-
-      const skRange = document.getElementById('aiSkillScoreScale');
-      const skNum = document.getElementById('aiSkillScoreScaleNum');
-      if (skRange && skNum) { skRange.value = w.skillScoreScale ?? 1.0; skNum.value = w.skillScoreScale ?? 1.0; }
-
-      const ptEl = document.getElementById('aiPtScoreRateOverride');
-      if (ptEl) ptEl.value = w.ptScoreRateOverride ?? 0;
-
-      const uafAll = document.getElementById('aiUafAllWinBonus');
-      if (uafAll) uafAll.value = w.uafAllWinBonus ?? 600;
-      const uafCol = document.getElementById('aiUafWinPerColorBonus');
-      if (uafCol) uafCol.value = w.uafWinPerColorBonus ?? 120;
-
-      applyScenarioVisibility();
-    }
-
-    // 绑定剧本切换与 AI 面板事件
     document.getElementById('headerScenarioSelect').addEventListener('change', (e) => {
       ensureAiAndScenarioState();
       state.env.scenario = e.target.value;
@@ -4618,138 +4119,80 @@
       showToast(state.env.scenario === 'uaf' ? '已切换至剧本卡带：U.A.F. Ready GO!' : '已切换至预留剧本卡带（已隐藏 U.A.F. 专属区）');
     });
 
-    document.getElementById('btnEngineCustom').addEventListener('click', () => {
-      ensureAiAndScenarioState();
-      state.ai.engine = 'custom';
-      saveState();
-      renderAiPanel();
-      showToast('已切换为自编译本地引擎 (custom)');
-    });
-    document.getElementById('btnEngineOfficial').addEventListener('click', () => {
-      ensureAiAndScenarioState();
-      state.ai.engine = 'official';
-      saveState();
-      renderAiPanel();
-      showToast('已切换为官方原版引擎 (official)');
-    });
-    document.getElementById('btnCopyEngineCmd').addEventListener('click', () => {
-      ensureAiAndScenarioState();
-      copyText(`python tools/umaai_profile.py --use ${state.ai.engine}`, `已复制引擎切换命令（${state.ai.engine}）`);
-    });
+    // ================= 蓝因子 5 维快捷编辑（同步至 strategy_config.json / state.json） =================
+    const BLUE_STAT_LABELS = ['速', '耐', '力', '根', '智'];
 
-    document.getElementById('btnDepthFast').addEventListener('click', () => {
-      ensureAiAndScenarioState();
-      state.ai.maxDepth = 16;
-      saveState();
-      renderAiPanel();
-      showToast('已切至快速模式（maxDepth = 16）');
-    });
-    document.getElementById('btnDepthDirect').addEventListener('click', () => {
-      ensureAiAndScenarioState();
-      state.ai.maxDepth = 78;
-      saveState();
-      renderAiPanel();
-      showToast('已切至权重直生效模式（maxDepth = 78）');
-    });
+    function getProfileBlueCount(prof) {
+      const raw = prof && Array.isArray(prof.blueCount) && prof.blueCount.length === 5
+        ? prof.blueCount
+        : [18, 0, 0, 0, 0];
+      return raw.map(v => Math.max(0, Math.min(18, Math.round(Number(v) || 0))));
+    }
 
-    document.getElementById('aiRadicalFactor').addEventListener('input', (e) => {
-      ensureAiAndScenarioState();
-      state.ai.radicalFactor = Number(e.target.value);
-      document.getElementById('aiRadicalFactorNum').value = state.ai.radicalFactor;
-      saveState();
-    });
-    document.getElementById('aiRadicalFactorNum').addEventListener('input', (e) => {
-      ensureAiAndScenarioState();
-      state.ai.radicalFactor = Math.max(0, Math.min(15, Number(e.target.value) || 0));
-      document.getElementById('aiRadicalFactor').value = state.ai.radicalFactor;
-      saveState();
-    });
+    function renderBlueFactorBadges(prof) {
+      const arr = getProfileBlueCount(prof);
+      const items = arr
+        .map((v, i) => (v > 0 ? `<span class="text-xs font-bold px-2.5 py-1 rounded-lg bg-blue-600 text-white">${BLUE_STAT_LABELS[i]} ★${v}</span>` : ''))
+        .filter(Boolean);
+      return items.length ? items.join('') : '<span class="text-[11px] text-slate-400">全 0（未设置蓝因子）</span>';
+    }
 
-    document.getElementById('aiSearchSingleMax').addEventListener('input', (e) => {
-      ensureAiAndScenarioState();
-      state.ai.searchSingleMax = Number(e.target.value);
-      document.getElementById('aiSearchSingleMaxNum').value = state.ai.searchSingleMax;
-      saveState();
-    });
-    document.getElementById('aiSearchSingleMaxNum').addEventListener('input', (e) => {
-      ensureAiAndScenarioState();
-      state.ai.searchSingleMax = Math.max(500, Math.min(50000, Number(e.target.value) || 5000));
-      document.getElementById('aiSearchSingleMax').value = Math.min(20000, state.ai.searchSingleMax);
-      saveState();
-    });
+    function syncBlueFactorInputs(prof) {
+      const arr = getProfileBlueCount(prof);
+      let sum = 0;
+      arr.forEach((v, i) => {
+        sum += v;
+        const inp = document.getElementById(`homeBlueInput${i}`);
+        if (inp && document.activeElement !== inp) {
+          inp.value = String(v);
+        }
+      });
+      const badge = document.getElementById('blueFactorSumBadge');
+      if (badge) {
+        badge.textContent = `${sum} / 18`;
+        badge.className = `font-mono text-[11px] font-bold px-2 py-0.5 rounded-full ${sum > 18 ? 'bg-amber-500 text-white' : 'bg-blue-600 text-white'}`;
+      }
+      const warn = document.getElementById('blueFactorWarn');
+      if (warn) warn.classList.toggle('hidden', sum <= 18);
+      const parentsList = Array.isArray(prof && prof.parents) ? prof.parents : [];
+      if (!parentsList.length) {
+        const bar = document.getElementById('factorTotalBar');
+        if (bar) bar.innerHTML = renderBlueFactorBadges(prof);
+      }
+    }
 
-    document.getElementById('aiStatTargetPenalty').addEventListener('input', (e) => {
-      ensureAiAndScenarioState();
-      state.ai.weights.statTargetPenalty = Math.max(0, Number(e.target.value) || 0);
-      saveState();
-    });
-    document.getElementById('aiSkillScoreScale').addEventListener('input', (e) => {
-      ensureAiAndScenarioState();
-      state.ai.weights.skillScoreScale = Number(e.target.value);
-      document.getElementById('aiSkillScoreScaleNum').value = state.ai.weights.skillScoreScale;
-      saveState();
-    });
-    document.getElementById('aiSkillScoreScaleNum').addEventListener('input', (e) => {
-      ensureAiAndScenarioState();
-      state.ai.weights.skillScoreScale = Math.max(0, Math.min(3, Number(e.target.value) || 0));
-      document.getElementById('aiSkillScoreScale').value = state.ai.weights.skillScoreScale;
-      saveState();
-    });
-    document.getElementById('aiPtScoreRateOverride').addEventListener('input', (e) => {
-      ensureAiAndScenarioState();
-      state.ai.weights.ptScoreRateOverride = Math.max(0, Number(e.target.value) || 0);
-      saveState();
-    });
-    document.getElementById('aiUafAllWinBonus').addEventListener('input', (e) => {
-      ensureAiAndScenarioState();
-      state.ai.weights.uafAllWinBonus = Math.max(0, Number(e.target.value) || 0);
-      saveState();
-    });
-    document.getElementById('aiUafWinPerColorBonus').addEventListener('input', (e) => {
-      ensureAiAndScenarioState();
-      state.ai.weights.uafWinPerColorBonus = Math.max(0, Number(e.target.value) || 0);
-      saveState();
-    });
+    function bindBlueFactorControls() {
+      for (let i = 0; i < 5; i++) {
+        const inp = document.getElementById(`homeBlueInput${i}`);
+        if (!inp) continue;
+        inp.addEventListener('change', () => {
+          const prof = getActiveProfile();
+          const arr = getProfileBlueCount(prof);
+          arr[i] = Math.max(0, Math.min(18, Math.round(Number(inp.value) || 0)));
+          prof.blueCount = arr;
+          inp.value = String(arr[i]);
+          saveState();
+          syncBlueFactorInputs(prof);
+        });
+      }
+      document.querySelectorAll('[data-blue-preset]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const parts = String(btn.dataset.bluePreset || '').split(',').map(x => Math.max(0, Math.min(18, Math.round(Number(x) || 0))));
+          if (parts.length !== 5) return;
+          const prof = getActiveProfile();
+          prof.blueCount = parts;
+          parts.forEach((v, i) => {
+            const inp = document.getElementById(`homeBlueInput${i}`);
+            if (inp) inp.value = String(v);
+          });
+          saveState();
+          syncBlueFactorInputs(prof);
+          showToast(`蓝因子已更新：${parts.join(' / ')}`);
+        });
+      });
+    }
 
-    document.getElementById('btnResetWeights').addEventListener('click', () => {
-      ensureAiAndScenarioState();
-      state.ai.weights = {
-        statScales: [1.0, 1.0, 1.0, 1.0, 1.0],
-        statTargets: [0, 0, 0, 0, 0],
-        statTargetPenalty: 2.0,
-        skillScoreScale: 1.0,
-        ptScoreRateOverride: 0,
-        uafAllWinBonus: 600,
-        uafWinPerColorBonus: 120
-      };
-      saveState();
-      renderAiPanel();
-      showToast('已重置为默认评分权重');
-    });
-
-    document.getElementById('btnCopyWeightConfig').addEventListener('click', () => {
-      copyText(JSON.stringify(buildWeightConfigPayload(), null, 2), '已复制 weightConfig.json');
-    });
-    document.getElementById('btnExportWeightConfig').addEventListener('click', () => {
-      downloadTextFile('weightConfig.json', JSON.stringify(buildWeightConfigPayload(), null, 2), 'application/json');
-      showToast('已导出 weightConfig.json');
-    });
-
-    document.getElementById('btnCopyAiConfig').addEventListener('click', () => {
-      copyText(JSON.stringify(buildAiConfigPayload(), null, 2), '已复制 aiConfig.json');
-    });
-    document.getElementById('btnExportAiConfig').addEventListener('click', () => {
-      downloadTextFile('aiConfig.json', JSON.stringify(buildAiConfigPayload(), null, 2), 'application/json');
-      showToast('已导出 aiConfig.json');
-    });
-
-    document.getElementById('btnCopyTrainSmoke').addEventListener('click', () => {
-      copyText(`python tools/train_pipeline.py --smoke`, '已复制快速冒烟测试命令');
-    });
-    document.getElementById('btnCopyTrainFull').addEventListener('click', () => {
-      copyText(`python tools/train_pipeline.py --selfplay --deploy`, '已复制正式自博弈训练并部署命令');
-    });
-
-    renderAiPanel();
+    bindBlueFactorControls();
+    applyScenarioVisibility();
 
     renderAll();

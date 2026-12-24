@@ -129,26 +129,43 @@ def get_person_index(state: dict | None = None, friend_card_id: int = FRIEND_CAR
     return FRIEND_PERSON_INDEX
 
 
-def mark_trained_with_friend() -> int:
-    """点了一次「凉花站着的那格训练」之后调用 → 3（并可继续升到 4）。"""
+def advance_stage(new_stage: int, *, trained_with_friend: bool | None = None) -> int:
+    """铁律：同局内友人卡阶段只增不减（2 → 3 → 4），绝不从大往小回退。"""
     d = load()
-    d["trained_with_friend"] = True
-    if d.get("stage") in (STAGE_NO_CARD, STAGE_BEFORE_FIRST_CLICK):
-        d["stage"] = STAGE_BEFORE_UNLOCK
-    save(d)
-    return int(d["stage"])
+    cur = int(d.get("stage") or STAGE_NO_CARD)
+    target = max(cur, int(new_stage))
+    changed = target != cur
+    d["stage"] = target
+    if trained_with_friend is True and not d.get("trained_with_friend"):
+        d["trained_with_friend"] = True
+        changed = True
+    if changed:
+        save(d)
+    return target
+
+
+def mark_trained_with_friend() -> int:
+    """点了一次「凉花站着的那格训练」：仅在阶段 < 3 时单调升到 3；已在阶段 3/4 时不再变动。"""
+    d = load()
+    cur = int(d.get("stage") or STAGE_NO_CARD)
+    if cur >= STAGE_BEFORE_UNLOCK:
+        # 已经是阶段 3 或阶段 4：不再触碰阶段
+        if not d.get("trained_with_friend"):
+            d["trained_with_friend"] = True
+            save(d)
+        return cur
+    return advance_stage(STAGE_BEFORE_UNLOCK, trained_with_friend=True)
+
+
+def mark_outing_unlocked() -> int:
+    """检测到友人出行解锁（红小人或进入友人外出面板）：单调升到阶段 4，此后只计出行次数不再变动阶段。"""
+    return advance_stage(STAGE_AFTER_UNLOCK, trained_with_friend=True)
 
 
 def mark_not_unlocked() -> int:
-    """实测发现外出弹窗仍为普通外出（无友人选人面板）时自动纠偏，打破「误判解锁后永久锁死」的死循环。"""
+    """兼容保留接口：遵守「友人阶段只增不减」铁律，绝不把已解锁阶段往回降级。"""
     d = load()
-    cur_stage = int(d.get("stage") or STAGE_NO_CARD)
-    if cur_stage >= STAGE_AFTER_UNLOCK:
-        new_stage = STAGE_BEFORE_UNLOCK if d.get("trained_with_friend") else STAGE_BEFORE_FIRST_CLICK
-        d["stage"] = new_stage
-        save(d)
-        return new_stage
-    return cur_stage
+    return int(d.get("stage") or STAGE_NO_CARD)
 
 
 def apply_to_dict(state: dict, friend_card_id: int = FRIEND_CARD_ID) -> dict:

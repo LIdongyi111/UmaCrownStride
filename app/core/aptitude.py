@@ -81,12 +81,32 @@ def read(shot: str | Path) -> dict:
                 if sc > score:
                     score, letter = sc, bank["labels"][k]
         if letter is None or score < 0.85:
-            out["ok"] = False
-            out["raw"][name] = None
-            continue
+            # 兜底：若 4 月继承出 S 级（字形库暂未收录 S）或字形轻微偏色，改用单格 OCR 补识
+            ocr_letter = _ocr_grade_slot(shot, (x - 4, y - 4, x + BOX[0] + 4, y + BOX[1] + 4))
+            if ocr_letter is not None:
+                letter = ocr_letter
+            else:
+                out["ok"] = False
+                out["raw"][name] = None
+                continue
         out[group][name] = letter
         out["raw"][name] = letter
     return out
+
+
+def _ocr_grade_slot(shot: str | Path, box: tuple[int, int, int, int]) -> str | None:
+    """单格适性字母 OCR 兜底（主要补齐字形库未收录的 S 级）。"""
+    try:
+        from app.core import ocr as _ocr
+
+        lines = _ocr.ocr_region(shot, box, scale=4)
+    except Exception:  # noqa: BLE001
+        return None
+    txt = "".join(ln.text for ln in lines).strip().upper()
+    for ch in txt:
+        if ch in GRADES:
+            return ch
+    return None
 
 
 def rank(letter: str | None) -> int | None:

@@ -52,16 +52,18 @@ class UafScenario(Scenario):
 
     # ------------------------------------------------------------ 1. 开局选剧本 & 新局重置
     def match_scenario_select(self, shot: str | Path, bot_txt: str) -> tuple[bool, dict[str, Any]]:
-        import cv2
-
-        tpl_path = vision.template_path("scenario_uaf_banner", scenario="uaf")
-        score = 0.0
-        if tpl_path.exists():
-            img = vision.load(shot).bgr[780:970, 100:620]
-            tpl = vision.load(tpl_path).bgr
-            if img.shape[0] >= tpl.shape[0] and img.shape[1] >= tpl.shape[1]:
-                score = float(cv2.matchTemplate(img, tpl, cv2.TM_CCOEFF_NORMED).max())
-        matched = (score >= 0.75) or ("靈魂共鳴" in bot_txt) or ("U.A.F" in bot_txt.upper())
+        try:
+            score = vision.match_score(vision.load(shot), "scenario_uaf_banner", scenario="uaf", roi=(100, 780, 620, 970))
+        except Exception:  # noqa: BLE001
+            score = 0.0
+        matched = (
+            (score >= 0.75)
+            or ("靈魂共鳴" in bot_txt)
+            or ("灵魂共鸣" in bot_txt)
+            or ("灵魂的共鸣" in bot_txt)
+            or ("综合性运动会" in bot_txt)
+            or ("U.A.F" in bot_txt.upper())
+        )
         return matched, {"is_uaf": matched, "uaf_score": round(score, 3)}
 
     def opening_popup_tap(self, shot: str | Path) -> tuple[int, int] | None:
@@ -161,6 +163,30 @@ class UafScenario(Scenario):
             state["uaf_phase"] = "URA"
             return prev_turn, {"countdown": uaf_rem, "phase": "URA", "warnings": warnings}
 
+        # 新日期回合逻辑：
+        # 1) 出道赛后（顶部有明确月份）：直接按顶部真实日期精确换算回合号（12..71）
+        # 2) 出道赛前（顶部含「出道」）：直接按左上角「还剩 N 回合」精确换算（turn = 11 - N，0..10）
+        # 3) 仅在两者都读不出时，才回退用 UAF 倒计时 / prev_turn 兜底
+        dt_txt = ""
+        exact_turn: int | None = None
+        try:
+            from app.core import ocr as _ocr, races as _races
+
+            dt_txt = "".join(ln.text for ln in _ocr.ocr_region(shot, (105, 22, 445, 92), scale=2))
+            exact_turn = _races.turn_from_date(dt_txt)
+        except Exception:  # noqa: BLE001
+            exact_turn = None
+
+        if exact_turn is None and ("出道" in dt_txt):
+            if rem is not None and 1 <= int(rem) <= 11:
+                exact_turn = 11 - int(rem)
+            elif rem is None and prev_turn is not None and prev_turn >= 10:
+                exact_turn = 11
+
+        if exact_turn is not None:
+            return exact_turn, {"countdown": uaf_rem, "phase": phase, "warnings": warnings}
+
+        # 兜底：日期与出道前均未读出时才回退 UAF 倒计时 / prev_turn
         hint = core_stats.turn_from_remaining(rem) if (prev_turn is None and rem is not None) else prev_turn
         t = uaf_turn.turn_from_uaf(uaf_rem, hint=hint)
         if t is None:
@@ -221,21 +247,31 @@ class UafScenario(Scenario):
 
             back = img_dir / "place_back.png"
             ev_back = {"is_training": False}
-            deadline = time.monotonic() + 2.2
-            while True:
-                adb.screenshot(back)
-                ev_back = core_screen.training_screen_evidence(
-                    back,
-                    extra_evidence=self.training_tile_evidence,
-                    extra_non_training=self.is_non_training_page,
-                )
-                if ev_back["is_training"] or core_screen.at_home(back):
+            returned = False
+            for attempt in range(3):
+                if attempt > 0:
+                    print(f"[warn] 等级弹窗未关闭，补点「关闭」({uaf_vision.PANEL_CLOSE}) 第 {attempt} 次")
+                    adb.tap(*uaf_vision.PANEL_CLOSE, settle=0.30)
+                deadline = time.monotonic() + (2.0 if attempt == 0 else 1.8)
+                while True:
+                    adb.screenshot(back)
+                    ev_back = core_screen.training_screen_evidence(
+                        back,
+                        extra_evidence=self.training_tile_evidence,
+                        extra_non_training=self.is_non_training_page,
+                    )
+                    if ev_back["is_training"] or core_screen.at_home(back):
+                        returned = True
+                        break
+                    if time.monotonic() >= deadline:
+                        break
+                    time.sleep(0.06)
+                if returned:
                     break
-                if time.monotonic() >= deadline:
-                    print("[stop] 读完等级没回到训练界面，上层别乱点")
-                    out["ok"] = False
-                    return out
-                time.sleep(0.06)
+            if not returned:
+                print("[stop] 读完等级没回到训练界面，上层别乱点")
+                out["ok"] = False
+                return out
             active_shot = back
 
         # 2) 商量角标（优先直接复用同一帧，读不到再快速补拍最多 3 帧）
@@ -254,8 +290,8 @@ class UafScenario(Scenario):
             state["uaf_xiangtanRemain"] = badge["value"]
             print(f"→ uaf_xiangtanRemain = {badge['value']}（角标，字形分 {badge['score']}）")
         else:
-            state["uaf_xiangtanRemain"] = int(state.get("uaf_xiangtanRemain") or consult.remaining())
-            print(f"[warn] 商量角标没读出来（rect={badge['rect']}），沿用账本值 {consult.remaining()}")
+            state["uaf_xiangtanRemain"] = int(consult.remaining())
+            print(f"[warn] 商量角标没读出来（rect={badge['rect']}），沿用账本值 {state['uaf_xiangtanRemain']}")
         out["consult"] = badge
 
         # 3) 3 色激化（buff：直接复用同一帧，不再重拍）
